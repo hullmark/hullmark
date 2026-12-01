@@ -4,6 +4,10 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: "build(deps)"
     groups:
       cargo-minor-patch:
         update-types:
@@ -14,6 +18,10 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: "ci"
     groups:
       actions-minor-patch:
         update-types:

@@ -20,6 +20,7 @@ Before opening a pull request, run:
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo deny check
 ```
 
 ## License

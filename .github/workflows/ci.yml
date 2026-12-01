@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -42,6 +42,8 @@ jobs:
       - name: Install toolchain
         run: rustup toolchain install && rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
@@ -64,23 +66,29 @@ jobs:
         shell: bash
         run: rustup toolchain install && rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --workspace --locked
 
   msrv:
     name: MSRV (1.98)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # RUSTUP_TOOLCHAIN overrides the channel pinned in rust-toolchain.toml for
+    # every step, so cargo and rust-cache both use 1.98.
+    env:
+      RUSTUP_TOOLCHAIN: "1.98"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # `cargo +1.98` overrides the channel pinned in rust-toolchain.toml.
       - name: Install MSRV toolchain
         run: rustup toolchain install 1.98 --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: msrv
-      - run: cargo +1.98 check --workspace --locked
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo check --workspace --locked
 
   wasm:
     name: wasm32 build
@@ -96,6 +104,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: wasm
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build -p hullmark-wasm --target wasm32-unknown-unknown --locked
 
   deny:
@@ -122,5 +131,5 @@ jobs:
         run: rustup toolchain install && rustup show
       - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
-          tool: cargo-audit
+          tool: cargo-audit@0.23.0
       - run: cargo audit
