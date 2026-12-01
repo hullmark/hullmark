@@ -1,0 +1,52 @@
+# cargo-deny policy for the Hullmark workspace.
+# Run locally with `cargo deny check`; CI runs the same checks.
+# Format: cargo-deny 0.22 (https://embarkstudios.github.io/cargo-deny/).
+
+[graph]
+all-features = true
+
+[advisories]
+# Vulnerability and unmaintained advisories come from the RustSec advisory
+# database and fail the check by default.
+# Yanked crates are denied: a yanked version in Cargo.lock usually means a
+# broken or unsound release, and updating the lockfile is cheap.
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Permissive licenses compatible with distributing Hullmark under Apache-2.0.
+# Copyleft licenses (including MPL-2.0) need an explicit decision first.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+]
+exceptions = []
+# The allow list is policy, not an inventory: do not warn about licenses
+# that no current dependency uses.
+unused-allowed-license = "allow"
+
+[licenses.private]
+# Workspace crates are `publish = false`; they still declare Apache-2.0 and
+# are checked like any other crate.
+ignore = false
+
+[bans]
+# Duplicate versions are reported but do not fail the build.
+multiple-versions = "warn"
+# Version requirements must be explicit; workspace path dependencies of
+# private crates are exempt.
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
