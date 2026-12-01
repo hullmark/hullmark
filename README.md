@@ -1,10 +1,10 @@
 # Hullmark
 
-Hullmark is an open-source command-line tool that helps small software and device makers prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847): reading and generating SBOMs, checking dependencies for known vulnerabilities, tracking a readiness checklist, and drafting security contact files. It runs as a single binary, works offline, and keeps your data on your machine.
+Hullmark is an open-source command-line tool that helps small software and device makers prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847): reading and generating SBOMs, checking dependencies for known vulnerabilities, tracking a readiness checklist, and drafting security contact files. It is designed to run as a single binary with no telemetry: the only data it will send over the network are package names and versions for vulnerability lookups, and an offline mode turns that off.
 
 **Status:** early development. Nothing is released yet, and the command-line interface will change. Today the binary only prints its help and version.
 
-**Disclaimer:** Hullmark is a tool, not legal advice. It does not certify products, does not guarantee compliance with any regulation, and does not make them compliant. You remain responsible for your own assessment.
+**Disclaimer:** Hullmark is a tool, not legal advice. It does not certify products or make them compliant with any regulation, and it is not a substitute for your own assessment.
 
 ## What we are building
 

@@ -14,5 +14,5 @@
 ## Checklist
 - [ ] Tests added or updated
 - [ ] Docs and CHANGELOG updated for user-visible changes
-- [ ] No new network hosts (or explained above and in docs/privacy.md)
+- [ ] No new network access (if this PR adds or changes network access, list the hosts and what data is sent)
 - [ ] No "compliant" / "certified" claims; disclaimer kept where needed

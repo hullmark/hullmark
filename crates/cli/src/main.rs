@@ -29,11 +29,15 @@ mod tests {
     }
 
     #[test]
-    fn version_flag_is_accepted() {
+    fn version_output_matches_cli_and_core_versions() {
+        let expected = format!("hullmark {}\n", env!("CARGO_PKG_VERSION"));
+        assert_eq!(Cli::command().render_version(), expected);
+        assert_eq!(hullmark_core::VERSION, env!("CARGO_PKG_VERSION"));
+
         let err = Cli::command()
             .try_get_matches_from(["hullmark", "--version"])
             .expect_err("--version exits early");
         assert_eq!(err.kind(), clap::error::ErrorKind::DisplayVersion);
-        assert!(err.to_string().contains(hullmark_core::VERSION));
+        assert_eq!(err.to_string(), expected);
     }
 }

@@ -11,8 +11,14 @@ mod tests {
     use super::VERSION;
 
     #[test]
-    fn version_matches_package_version() {
-        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
-        assert!(!VERSION.is_empty());
+    fn version_is_major_minor_patch() {
+        let parts: Vec<&str> = VERSION.split('.').collect();
+        assert_eq!(parts.len(), 3, "unexpected version format: {VERSION}");
+        for part in parts {
+            assert!(
+                !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()),
+                "unexpected version format: {VERSION}"
+            );
+        }
     }
 }
