@@ -1,0 +1,11 @@
+---
+source: crates/cli/src/main.rs
+expression: help
+---
+Helps small software and device makers prepare for the EU Cyber Resilience Act. A tool, not legal advice or certification
+
+Usage: hullmark
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version

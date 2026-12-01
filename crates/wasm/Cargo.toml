@@ -1,0 +1,18 @@
+[package]
+name = "hullmark-wasm"
+description = "WebAssembly wrapper over hullmark-core for the browser checker."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hullmark-core.workspace = true
+
+[lints]
+workspace = true

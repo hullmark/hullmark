@@ -1,0 +1,23 @@
+# Security policy
+
+## Supported versions
+
+We support only the latest released version of Hullmark. Fixes are not backported to older versions.
+
+## Reporting a vulnerability
+
+Please do not report security issues in public issues, pull requests or discussions.
+
+Report them privately through GitHub private vulnerability reporting: open the repository's **Security** tab and choose **Report a vulnerability**.
+
+Please include:
+
+- a description of the issue and its impact;
+- steps to reproduce, or a proof of concept;
+- the Hullmark version and your operating system.
+
+## What to expect
+
+Hullmark is maintained on a best-effort basis. We will acknowledge your report, investigate it, and keep you informed through the private advisory. We cannot guarantee response or fix times.
+
+Once a fix is released, we publish a GitHub security advisory and credit the reporter if they wish.

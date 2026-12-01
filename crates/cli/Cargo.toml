@@ -1,0 +1,23 @@
+[package]
+name = "hullmark"
+description = "Command-line tool that helps small software and device makers prepare for the EU Cyber Resilience Act."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "hullmark"
+path = "src/main.rs"
+
+[dependencies]
+hullmark-core.workspace = true
+clap.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+
+[lints]
+workspace = true
