@@ -4,8 +4,24 @@ expression: help
 ---
 Helps small software and device makers prepare for the EU Cyber Resilience Act. A tool, not legal advice or certification
 
-Usage: hullmark
+Usage: hullmark [OPTIONS] <COMMAND>
+
+Commands:
+  check  Run the CRA readiness checklist for a project (not implemented yet)
+  sbom   Read or generate a software bill of materials (not implemented yet)
+  vulns  Check SBOM components for known vulnerabilities (not implemented yet)
+  init   Create draft SECURITY.md and security.txt files (not implemented yet)
+  help   Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help     Print help
   -V, --version  Print version
+
+Global options:
+      --format <FORMAT>   Output format [default: table] [possible values: table, json, markdown]
+      --offline           Never use the network; work only with local and cached data
+      --cache-dir <PATH>  Directory for cached vulnerability data
+      --config <PATH>     Configuration file [default: ./hullmark.toml if it exists]
+      --no-color          Disable colored output (also when NO_COLOR is set)
+  -q, --quiet             Print only results and errors
+  -v, --verbose           Print extra progress details

@@ -1,0 +1,121 @@
+//! Exit codes and user-facing errors.
+
+use std::fmt;
+
+/// Process exit codes. See `docs/exit-codes.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    /// Success.
+    Ok = 0,
+    /// Findings above the threshold.
+    // Not returned yet: `check` and `vulns` will use it once implemented.
+    #[allow(dead_code)]
+    Findings = 1,
+    /// Usage or configuration error.
+    Usage = 2,
+    /// Network or I/O error.
+    Io = 3,
+}
+
+impl From<Exit> for std::process::ExitCode {
+    fn from(exit: Exit) -> Self {
+        Self::from(exit as u8)
+    }
+}
+
+/// Any error the command-line tool reports to the user.
+#[derive(Debug)]
+pub enum CliError {
+    /// An error from the core library.
+    Core(hullmark_core::Error),
+    /// The subcommand is a placeholder.
+    NotImplemented(&'static str),
+}
+
+impl From<hullmark_core::Error> for CliError {
+    fn from(err: hullmark_core::Error) -> Self {
+        Self::Core(err)
+    }
+}
+
+impl fmt::Display for CliError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Core(err) => err.fmt(f),
+            Self::NotImplemented(cmd) => write!(f, "`{cmd}` is not implemented yet"),
+        }
+    }
+}
+
+impl CliError {
+    /// The exit code for this error.
+    pub fn exit(&self) -> Exit {
+        use hullmark_core::Error as E;
+        match self {
+            Self::NotImplemented(_) => Exit::Usage,
+            Self::Core(E::Io { .. }) => Exit::Io,
+            Self::Core(_) => Exit::Usage,
+        }
+    }
+
+    /// A short suggestion on what to do next.
+    pub fn hint(&self) -> &'static str {
+        use hullmark_core::Error as E;
+        match self {
+            Self::NotImplemented(_) => {
+                "this command is a placeholder in this early version; see CHANGELOG.md for progress"
+            }
+            Self::Core(E::ConfigNotFound { .. }) => "check the path passed to --config",
+            Self::Core(E::ConfigTooLarge { .. }) => {
+                "configuration files are limited to 1 MiB; check that this is the right file"
+            }
+            Self::Core(E::ConfigInvalid { .. }) => {
+                "fix or remove the file; supported keys: format, offline, cache_dir"
+            }
+            Self::Core(E::Io { .. }) => "check that the path exists and is readable",
+            Self::Core(_) => "run `hullmark --help` for usage",
+        }
+    }
+
+    /// The text printed to stderr: the message and a hint.
+    pub fn report(&self) -> String {
+        format!("error: {self}\nhint: {}\n", self.hint())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hullmark_core::Error as E;
+    use std::path::PathBuf;
+
+    #[test]
+    fn exit_code_values() {
+        let codes = [Exit::Ok, Exit::Findings, Exit::Usage, Exit::Io].map(|e| e as u8);
+        assert_eq!(codes, [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn errors_map_to_exit_codes() {
+        let path = PathBuf::from("hullmark.toml");
+        let io = CliError::from(E::Io {
+            path: path.clone(),
+            source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+        });
+        assert_eq!(io.exit(), Exit::Io);
+        let invalid = CliError::from(E::ConfigInvalid {
+            path: path.clone(),
+            message: "unknown field".to_owned(),
+        });
+        assert_eq!(invalid.exit(), Exit::Usage);
+        let large = CliError::from(E::ConfigTooLarge { path, limit: 1 });
+        assert_eq!(large.exit(), Exit::Usage);
+        assert_eq!(CliError::NotImplemented("check").exit(), Exit::Usage);
+    }
+
+    #[test]
+    fn report_has_message_and_hint() {
+        let report = CliError::NotImplemented("vulns").report();
+        assert!(report.starts_with("error: `vulns` is not implemented yet\nhint: "));
+    }
+}
