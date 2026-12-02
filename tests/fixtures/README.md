@@ -47,6 +47,11 @@ Written by hand for cases syft does not produce:
   components, a `file` component, a license expression and a license name,
   and hashes.
 - `minimal.cdx-1.7.json`: a minimal CycloneDX 1.7 document.
+- `app.spdx.json`: the same for SPDX 2.2: `documentDescribes`,
+  `DEPENDS_ON`, `DEPENDENCY_OF` and `CONTAINS` relationships, `NOASSERTION`
+  and `NONE` licenses, a checksum.
+- `bad-purl.spdx.json`: invalid package URLs, control characters in a name
+  and a package without a name.
 - `no-components.cdx.json`, `spdx-3.json` (unsupported), `not-json.txt`,
   `truncated.cdx.json` (the first 1500 bytes of `cargo.cdx-1.6.json`).
 

@@ -6,7 +6,7 @@ use std::fmt;
 use serde::Deserialize;
 use serde::de::{self, DeserializeOwned};
 
-use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom, cyclonedx};
+use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom, cyclonedx, spdx};
 use crate::error::{Error, Result};
 use crate::purl::Purl;
 use crate::text::snippet;
@@ -122,7 +122,7 @@ impl fmt::Display for Warning {
 }
 
 impl Sbom {
-    /// Reads a CycloneDX JSON document with the default [`Limits`].
+    /// Reads a CycloneDX or SPDX JSON document with the default [`Limits`].
     /// See [`Sbom::from_json_bytes_with_limits`].
     ///
     /// # Errors
@@ -132,12 +132,13 @@ impl Sbom {
         Self::from_json_bytes_with_limits(bytes, &Limits::default())
     }
 
-    /// Reads a CycloneDX JSON (1.4 to 1.7) document.
+    /// Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) document.
     ///
     /// A UTF-8 byte order mark at the start is ignored. The format is
-    /// detected from the content: a top-level `bomFormat` of
-    /// `CycloneDX` with a `specVersion`. SPDX documents, CycloneDX XML and
-    /// other formats are recognised but not supported yet. Unknown fields
+    /// detected from the content: a top-level `bomFormat` of `CycloneDX`
+    /// with a `specVersion`, or an `spdxVersion`. CycloneDX XML, SPDX
+    /// tag-value, SPDX 3 and other formats are recognised but not
+    /// supported. Unknown fields
     /// are ignored. Components that cannot be used (no name, name too long)
     /// are skipped and invalid package URLs, versions, licenses and hashes
     /// are dropped; each such problem gives a [`Warning`]. The result is
@@ -147,13 +148,17 @@ impl Sbom {
     ///
     /// - [`Error::SbomTooLarge`] if the document is larger than
     ///   `limits.max_bytes`, has more than `limits.max_components`
-    ///   components, too many dependency references or direct dependencies,
+    ///   components (CycloneDX components or SPDX packages), too many
+    ///   dependency references (CycloneDX `dependencies`, SPDX
+    ///   `relationships` and `documentDescribes`), direct dependencies or
+    ///   described packages,
     ///   components nested deeper than `limits.max_nesting`, or more data
     ///   to keep than `limits.max_retained_bytes`;
     /// - [`Error::SbomInvalid`] if the document is not valid JSON, is
     ///   nested deeper than the JSON parser allows (128 levels), a field
-    ///   has the wrong type, or a key is repeated in a component, in an
-    ///   entry of `dependencies` or at the top level;
+    ///   has the wrong type, or a key is repeated in a component or
+    ///   package, in an entry of `dependencies` or `relationships`, or at
+    ///   the top level;
     /// - [`Error::SbomUnsupported`] if the format or version is not one of
     ///   the above.
     pub fn from_json_bytes_with_limits(
@@ -185,7 +190,12 @@ impl Sbom {
                 cyclonedx::read(bytes, &mut builder)?;
             }
             (Some(format), None) => return Err(unsupported("bomFormat", &format)),
-            (None, Some(version)) => return Err(unsupported("spdxVersion", &version)),
+            (None, Some(version)) => {
+                if !matches!(version.as_str(), "SPDX-2.2" | "SPDX-2.3") {
+                    return Err(unsupported("spdxVersion", &version));
+                }
+                spdx::read(bytes, &mut builder)?;
+            }
             (Some(_), Some(_)) => {
                 return Err(Error::SbomInvalid {
                     message: "document has both `bomFormat` and `spdxVersion`".to_owned(),
@@ -310,6 +320,10 @@ impl Builder {
             references: 0,
             fatal: None,
         }
+    }
+
+    pub fn limits(&self) -> &Limits {
+        &self.limits
     }
 
     /// Records a limit error and returns a parser error that stops reading.
@@ -465,7 +479,7 @@ impl Builder {
         }
         if raw.skipped_items > 0 {
             self.warn(format!(
-                "component `{label}`: skipped {} licenses or hashes beyond {MAX_LIST_ITEMS} each",
+                "component `{label}`: skipped {} list entries (licenses, hashes, references) beyond {MAX_LIST_ITEMS} per list",
                 raw.skipped_items
             ));
         }

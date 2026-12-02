@@ -1,0 +1,8 @@
+---
+source: crates/core/tests/sbom.rs
+expression: "render(fixture!(\"cargo.spdx.json\"))"
+---
+"anstyle-parse" Some("1.0.0") Some("pkg:cargo/anstyle-parse@1.0.0") Cargo licenses=[] hashes=[] direct=None
+"demo-app" Some("0.1.0") None Unknown licenses=[] hashes=[] direct=None
+"memchr" Some("2.8.3") Some("pkg:cargo/memchr@2.8.3") Cargo licenses=[] hashes=[] direct=None
+"utf8parse" Some("0.2.2") Some("pkg:cargo/utf8parse@0.2.2") Cargo licenses=[] hashes=[] direct=None

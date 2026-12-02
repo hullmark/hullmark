@@ -1,0 +1,61 @@
+{
+  "spdxVersion": "SPDX-2.2",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "demo-app",
+  "documentNamespace": "https://example.com/spdx/demo-app",
+  "creationInfo": {
+    "created": "2026-01-01T00:00:00Z",
+    "creators": ["Tool: handwritten"]
+  },
+  "documentDescribes": ["SPDXRef-app"],
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-app",
+      "name": "demo-app",
+      "versionInfo": "1.0.0",
+      "downloadLocation": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-requests",
+      "name": "requests",
+      "versionInfo": "2.32.3",
+      "downloadLocation": "NOASSERTION",
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "NOASSERTION",
+      "checksums": [
+        { "algorithm": "SHA256", "checksumValue": "70761cfe03c773ceb22aa2f671b4757976145175cdfca038c02654d061d6dcc6" }
+      ],
+      "externalRefs": [
+        { "referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:pypi/requests@2.32.3" }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-urllib3",
+      "name": "urllib3",
+      "versionInfo": "2.2.3",
+      "downloadLocation": "NOASSERTION",
+      "licenseConcluded": "NONE",
+      "licenseDeclared": "MIT",
+      "externalRefs": [
+        { "referenceCategory": "SECURITY", "referenceType": "cpe23Type", "referenceLocator": "cpe:2.3:a:python:urllib3:2.2.3:*:*:*:*:*:*:*" },
+        { "referenceCategory": "PACKAGE_MANAGER", "referenceType": "purl", "referenceLocator": "pkg:pypi/urllib3@2.2.3" }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Jinja2",
+      "name": "Jinja2",
+      "versionInfo": "3.1.4",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        { "referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:pypi/Jinja2@3.1.4" }
+      ]
+    }
+  ],
+  "relationships": [
+    { "spdxElementId": "SPDXRef-app", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "SPDXRef-requests" },
+    { "spdxElementId": "SPDXRef-Jinja2", "relationshipType": "DEPENDENCY_OF", "relatedSpdxElement": "SPDXRef-app" },
+    { "spdxElementId": "SPDXRef-requests", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "SPDXRef-urllib3" },
+    { "spdxElementId": "SPDXRef-app", "relationshipType": "CONTAINS", "relatedSpdxElement": "SPDXRef-urllib3" }
+  ]
+}
