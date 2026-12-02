@@ -1,0 +1,317 @@
+//! Internal SBOM model shared by the CycloneDX and SPDX readers.
+//!
+//! Values in the model come from untrusted files: escape them with
+//! [`crate::escape_for_terminal`] (or the Markdown/HTML equivalent) before
+//! rendering.
+
+use crate::purl::Purl;
+
+/// A software bill of materials reduced to what Hullmark needs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sbom {
+    /// Components listed in the SBOM.
+    pub components: Vec<Component>,
+}
+
+impl Sbom {
+    /// Sorts components, and the licenses and hashes of each component,
+    /// and removes duplicate licenses and hashes, so that output does not
+    /// depend on the order of the input file.
+    pub fn sort(&mut self) {
+        for component in &mut self.components {
+            component.licenses.sort();
+            component.licenses.dedup();
+            component.hashes.sort();
+            component.hashes.dedup();
+        }
+        self.components.sort();
+    }
+}
+
+/// A component (package) listed in an SBOM.
+///
+/// Components are ordered by name, then version, purl and the other fields.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Component {
+    /// Package name as written in the SBOM.
+    pub name: String,
+    /// Package version, if known.
+    pub version: Option<String>,
+    /// Normalised package URL, if the SBOM has a valid one.
+    pub purl: Option<Purl>,
+    /// Package ecosystem, derived from the purl type.
+    pub ecosystem: Ecosystem,
+    /// License identifiers or expressions as written in the SBOM.
+    pub licenses: Vec<String>,
+    /// Hashes of the package.
+    pub hashes: Vec<Hash>,
+    /// `Some(true)` for a direct dependency, `Some(false)` for a transitive
+    /// one, `None` if the SBOM does not say.
+    pub direct: Option<bool>,
+}
+
+impl Component {
+    /// Creates a component with only a name.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            version: None,
+            purl: None,
+            ecosystem: Ecosystem::Unknown,
+            licenses: Vec::new(),
+            hashes: Vec::new(),
+            direct: None,
+        }
+    }
+
+    /// Creates a component from a package URL: name, version and ecosystem
+    /// are taken from it. The name includes the namespace, joined with `/`
+    /// (for example `@angular/core` for npm, `org.slf4j/slf4j-api` for
+    /// Maven).
+    pub fn from_purl(purl: Purl) -> Self {
+        let name = match purl.namespace() {
+            Some(namespace) => format!("{namespace}/{}", purl.name()),
+            None => purl.name().to_owned(),
+        };
+        Self {
+            version: purl.version().map(str::to_owned),
+            ecosystem: Ecosystem::from_purl_type(purl.ty()),
+            purl: Some(purl),
+            ..Self::new(name)
+        }
+    }
+}
+
+/// A hash of a component.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Hash {
+    /// The hash algorithm.
+    pub alg: HashAlgorithm,
+    /// The hash value as written in the SBOM (usually hex).
+    pub value: String,
+}
+
+/// A hash algorithm used in CycloneDX or SPDX.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum HashAlgorithm {
+    /// MD5.
+    Md5,
+    /// SHA-1.
+    Sha1,
+    /// SHA-256.
+    Sha256,
+    /// SHA-384.
+    Sha384,
+    /// SHA-512.
+    Sha512,
+    /// SHA3-256.
+    Sha3_256,
+    /// SHA3-384.
+    Sha3_384,
+    /// SHA3-512.
+    Sha3_512,
+    /// BLAKE2b-256.
+    Blake2b256,
+    /// BLAKE2b-384.
+    Blake2b384,
+    /// BLAKE2b-512.
+    Blake2b512,
+    /// BLAKE3.
+    Blake3,
+    /// Any other algorithm, with the name as written in the SBOM.
+    Other(String),
+}
+
+impl HashAlgorithm {
+    /// Recognises an algorithm name in CycloneDX (`SHA-256`, `SHA3-256`,
+    /// `BLAKE2b-256`) or SPDX (`SHA256`, `BLAKE2b-256`) spelling, ignoring
+    /// case, `-` and `_`. Unknown names give [`HashAlgorithm::Other`].
+    pub fn from_name(name: &str) -> Self {
+        let key: String = name
+            .chars()
+            .filter(|c| *c != '-' && *c != '_')
+            .collect::<String>()
+            .to_ascii_uppercase();
+        match key.as_str() {
+            "MD5" => Self::Md5,
+            "SHA1" => Self::Sha1,
+            "SHA256" => Self::Sha256,
+            "SHA384" => Self::Sha384,
+            "SHA512" => Self::Sha512,
+            "SHA3256" => Self::Sha3_256,
+            "SHA3384" => Self::Sha3_384,
+            "SHA3512" => Self::Sha3_512,
+            "BLAKE2B256" => Self::Blake2b256,
+            "BLAKE2B384" => Self::Blake2b384,
+            "BLAKE2B512" => Self::Blake2b512,
+            "BLAKE3" => Self::Blake3,
+            _ => Self::Other(name.to_owned()),
+        }
+    }
+}
+
+/// The package ecosystem of a component.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Ecosystem {
+    /// Rust crates (purl type `cargo`).
+    Cargo,
+    /// npm (`npm`).
+    Npm,
+    /// Python Package Index (`pypi`).
+    PyPI,
+    /// Maven (`maven`).
+    Maven,
+    /// Go modules (`golang`).
+    Go,
+    /// NuGet (`nuget`).
+    NuGet,
+    /// RubyGems (`gem`).
+    RubyGems,
+    /// Packagist / Composer (`composer`).
+    Packagist,
+    /// Swift Package Manager (`swift`).
+    SwiftPM,
+    /// CocoaPods (`cocoapods`).
+    CocoaPods,
+    /// Dart and Flutter packages (`pub`).
+    Pub,
+    /// Erlang and Elixir packages (`hex`).
+    Hex,
+    /// Debian-style packages (`deb`).
+    Deb,
+    /// RPM packages (`rpm`).
+    Rpm,
+    /// Alpine packages (`apk`).
+    Apk,
+    /// Another purl type, lowercase.
+    Other(String),
+    /// The component has no purl.
+    Unknown,
+}
+
+impl Ecosystem {
+    /// Maps a purl type (case-insensitive) to an ecosystem.
+    pub fn from_purl_type(ty: &str) -> Self {
+        match ty.to_ascii_lowercase().as_str() {
+            "cargo" => Self::Cargo,
+            "npm" => Self::Npm,
+            "pypi" => Self::PyPI,
+            "maven" => Self::Maven,
+            "golang" => Self::Go,
+            "nuget" => Self::NuGet,
+            "gem" => Self::RubyGems,
+            "composer" => Self::Packagist,
+            "swift" => Self::SwiftPM,
+            "cocoapods" => Self::CocoaPods,
+            "pub" => Self::Pub,
+            "hex" => Self::Hex,
+            "deb" => Self::Deb,
+            "rpm" => Self::Rpm,
+            "apk" => Self::Apk,
+            other => Self::Other(other.to_owned()),
+        }
+    }
+
+    /// The ecosystem name used by the OSV API, if it does not depend on
+    /// more than the purl type.
+    ///
+    /// Returns `None` for ecosystems OSV does not cover (CocoaPods, other
+    /// types) and for Linux distributions: OSV names those by vendor and
+    /// release (`Debian:12`, `Ubuntu:22.04:LTS`, `Alpine:v3.20`, `Red Hat`,
+    /// ...), which the OSV client will derive from the purl namespace and
+    /// `distro` qualifier.
+    // TODO(1.5): check these names and the distribution mapping against the
+    // OSV ecosystem list when the OSV client is added.
+    pub fn osv_name(&self) -> Option<&'static str> {
+        match self {
+            Self::Cargo => Some("crates.io"),
+            Self::Npm => Some("npm"),
+            Self::PyPI => Some("PyPI"),
+            Self::Maven => Some("Maven"),
+            Self::Go => Some("Go"),
+            Self::NuGet => Some("NuGet"),
+            Self::RubyGems => Some("RubyGems"),
+            Self::Packagist => Some("Packagist"),
+            Self::SwiftPM => Some("SwiftURL"),
+            Self::Pub => Some("Pub"),
+            Self::Hex => Some("Hex"),
+            Self::CocoaPods
+            | Self::Deb
+            | Self::Rpm
+            | Self::Apk
+            | Self::Other(_)
+            | Self::Unknown => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom};
+    use crate::purl::Purl;
+
+    #[test]
+    fn component_from_purl() {
+        let Ok(purl) = Purl::parse("pkg:npm/%40Angular/core@17.0.0") else {
+            unreachable!("valid purl");
+        };
+        let component = Component::from_purl(purl);
+        // npm names keep their case (ECMA-427 npm type definition).
+        assert_eq!(component.name, "@Angular/core");
+        assert_eq!(component.version.as_deref(), Some("17.0.0"));
+        assert_eq!(component.ecosystem, Ecosystem::Npm);
+        assert_eq!(component.ecosystem.osv_name(), Some("npm"));
+    }
+
+    #[test]
+    fn ecosystems_from_purl_types() {
+        assert_eq!(Ecosystem::from_purl_type("PyPI").osv_name(), Some("PyPI"));
+        assert_eq!(
+            Ecosystem::from_purl_type("cargo").osv_name(),
+            Some("crates.io")
+        );
+        assert_eq!(Ecosystem::from_purl_type("golang"), Ecosystem::Go);
+        assert_eq!(Ecosystem::from_purl_type("deb").osv_name(), None);
+        assert_eq!(
+            Ecosystem::from_purl_type("Conan"),
+            Ecosystem::Other("conan".to_owned())
+        );
+    }
+
+    #[test]
+    fn hash_algorithm_names() {
+        assert_eq!(HashAlgorithm::from_name("SHA-256"), HashAlgorithm::Sha256);
+        assert_eq!(HashAlgorithm::from_name("sha256"), HashAlgorithm::Sha256);
+        assert_eq!(
+            HashAlgorithm::from_name("SHA3-512"),
+            HashAlgorithm::Sha3_512
+        );
+        assert_eq!(
+            HashAlgorithm::from_name("BLAKE2b-256"),
+            HashAlgorithm::Blake2b256
+        );
+        assert_eq!(
+            HashAlgorithm::from_name("ADLER32"),
+            HashAlgorithm::Other("ADLER32".to_owned())
+        );
+    }
+
+    #[test]
+    fn sort_is_deterministic() {
+        let hash = |v: &str| Hash {
+            alg: HashAlgorithm::Sha1,
+            value: v.to_owned(),
+        };
+        let mut b = Component::new("b");
+        b.licenses = vec!["MIT".into(), "Apache-2.0".into(), "MIT".into()];
+        b.hashes = vec![hash("2"), hash("1")];
+        let mut sbom = Sbom {
+            components: vec![b, Component::new("a")],
+        };
+        sbom.sort();
+        let names: Vec<&str> = sbom.components.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["a", "b"]);
+        assert_eq!(sbom.components[1].licenses, ["Apache-2.0", "MIT"]);
+        assert_eq!(sbom.components[1].hashes, [hash("1"), hash("2")]);
+    }
+}
