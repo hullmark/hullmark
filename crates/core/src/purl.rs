@@ -1,47 +1,49 @@
 //! Package URL (purl) parsing and normalisation.
 //!
-//! Follows the purl specification (`PURL-SPECIFICATION.rst` and
-//! `PURL-TYPES.rst` in <https://github.com/package-url/purl-spec>):
+//! Follows ECMA-427 (1st edition, December 2025) and the type definitions
+//! in `types/<type>-definition.json` of
+//! <https://github.com/package-url/purl-spec>:
 //! `pkg:type/namespace/name@version?qualifiers#subpath`.
 //!
-//! [`Purl::parse`] and [`Purl::new`] normalise their input, and
-//! [`Purl`]'s `Display` prints the canonical form, so
-//! `Purl::parse(&purl.to_string()) == Ok(purl)` for every value.
+//! [`Purl::parse`] and [`Purl::new`] normalise their input, and `Display`
+//! prints the canonical form, so `Purl::parse(&p.to_string()) == Ok(p)`.
 //!
-//! Normalisation for all types:
-//! - the scheme `pkg:` is matched case-insensitively and slashes after it
-//!   are ignored; the type is lowercased;
-//! - namespace and subpath segments are percent-decoded; empty segments are
-//!   dropped, and `.` and `..` segments are dropped from the subpath;
-//! - qualifier keys are lowercased and sorted; qualifiers with an empty
-//!   value are dropped; an empty version is treated as no version.
+//! We read SBOMs written by other tools, so parsing is lenient where the
+//! meaning is clear (the "validate" behaviour of the specification tests):
+//! - `pkg:` is matched case-insensitively and slashes after it are ignored;
+//!   the type and qualifier keys are lowercased;
+//! - empty namespace and subpath segments are dropped, and so are `.` and
+//!   `..` in the subpath; qualifiers with an empty value are dropped
+//!   before duplicate keys are checked; an empty version means no version.
 //!
-//! Type-specific rules (lowercasing is ASCII-only):
+//! Type-specific rules (ASCII lowercasing):
 //!
-//! | Type                                       | Namespace | Name                    |
-//! |--------------------------------------------|-----------|-------------------------|
-//! | `alpm`, `apk`, `bitbucket`, `composer`, `deb`, `github`, `hex`, `npm` | lowercase | lowercase |
-//! | `pub`                                      | as is     | lowercase               |
-//! | `pypi`                                     | as is     | lowercase, `_` -> `-`   |
-//! | `rpm`                                      | lowercase | as is                   |
-//! | `golang`                                   | as is     | as is (see below)       |
-//! | others (`cargo`, `maven`, `nuget`, `gem`, `swift`, `cocoapods`, `generic`, ...) | as is | as is |
+//! | Type | Namespace | Name | Version |
+//! |---|---|---|---|
+//! | `alpm`, `apk`, `bitbucket`, `brew`, `composer`, `deb`, `github`, `hex`, `luarocks` | lowercase | lowercase | as is |
+//! | `vscode-extension` | lowercase | lowercase | lowercase |
+//! | `bitnami`, `chrome-extension`, `oci`, `otp` | as is | lowercase | as is |
+//! | `pypi` | as is | lowercase, runs of `-_.` -> `-` | as is |
+//! | `pub` | as is | lowercase, other than `[a-z0-9_]` -> `_` | as is |
+//! | `qpkg`, `rpm`, `yocto` | lowercase | as is | as is |
+//! | `huggingface` | as is | as is | lowercase |
+//! | others (`npm`, `golang`, `maven`, `cargo`, `nuget`, `gem`, `swift`, ...) | as is | as is | as is |
 //!
-//! Points where the specification is ambiguous or has changed over time:
-//! - `golang`: older texts ask to lowercase namespace and name, but Go
-//!   module paths are case-sensitive (and so are OSV lookups), so case is
-//!   kept.
-//! - `npm`: names are lowercased as the specification asks, although a few
-//!   old npm packages have uppercase names.
-//! - Encoding: only ASCII letters, digits and `.-_~:` are left unencoded;
-//!   everything else (including `+` in versions and `/` in qualifier
-//!   values) is percent-encoded with uppercase hex digits. Older test
-//!   suites left some of these characters unencoded.
+//! Deliberate deviations:
+//! - `golang` keeps case: its definition says `case_sensitive: true` but a
+//!   note asks for lowercase; Go module paths and OSV are case-sensitive.
+//! - An `@` at the start of a path segment begins an npm scope; the version
+//!   separator is the last `@` that is not at the start of a segment, so
+//!   `pkg:npm/@angular/core` has no version. The version may contain `/`
+//!   (`pkg:github/org/repo@feature/branch`), as in the parsing guide.
+//! - Only ASCII letters, digits and `.-_~:` are left unencoded; hex digits
+//!   are uppercase.
 //!
-//! Package URLs come from untrusted SBOMs, so input is limited to
-//! [`MAX_PURL_LEN`] bytes and control characters (after percent-decoding)
-//! are rejected anywhere in the purl. Error messages contain a shortened
-//! copy of the input with control characters escaped.
+//! Package URLs come from untrusted SBOMs. Input and canonical form are
+//! limited to [`MAX_PURL_LEN`] bytes. Control characters, bidirectional
+//! and invisible formatting characters are rejected after decoding, and a
+//! decoded `/` inside a namespace segment, the name or a subpath segment is
+//! an error. Error messages quote a shortened, escaped copy of the input.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -49,7 +51,8 @@ use std::str::FromStr;
 
 use crate::text::escape_for_terminal;
 
-/// Maximum length of a package URL accepted by [`Purl::parse`], in bytes.
+/// Maximum length in bytes of a package URL, both as input to
+/// [`Purl::parse`] and in canonical form.
 pub const MAX_PURL_LEN: usize = 4096;
 
 /// Number of characters of the input quoted in a [`PurlError`].
@@ -59,27 +62,46 @@ const SNIPPET_CHARS: usize = 80;
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("invalid package URL `{input}`: {kind}")]
 pub struct PurlError {
+    kind: PurlErrorKind,
+    input: String,
+}
+
+impl PurlError {
+    fn new(kind: PurlErrorKind, input: &str) -> Self {
+        let mut snippet: String = input.chars().take(SNIPPET_CHARS).collect();
+        if snippet.len() < input.len() {
+            snippet.push_str("...");
+        }
+        Self {
+            kind,
+            input: escape_for_terminal(&snippet),
+        }
+    }
+
     /// What is wrong.
-    pub kind: PurlErrorKind,
+    pub fn kind(&self) -> PurlErrorKind {
+        self.kind
+    }
+
     /// The input, shortened to 80 characters, with control characters
-    /// escaped. Safe to print to a terminal.
-    pub input: String,
+    /// escaped. Safe to print to a terminal; escape it again for Markdown
+    /// or HTML.
+    pub fn input(&self) -> &str {
+        &self.input
+    }
 }
 
 /// The reason a package URL was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum PurlErrorKind {
-    /// The input is longer than [`MAX_PURL_LEN`].
-    #[error("longer than {limit} bytes")]
-    TooLong {
-        /// The limit in bytes.
-        limit: usize,
-    },
+    /// The input or the canonical form is longer than [`MAX_PURL_LEN`].
+    #[error("longer than {} bytes", MAX_PURL_LEN)]
+    TooLong,
     /// The input does not start with `pkg:`.
     #[error("it must start with `pkg:`")]
     MissingScheme,
-    /// The type is empty, starts with a digit or has characters other
-    /// than ASCII letters, digits, `.`, `+` and `-`.
+    /// The type is empty, does not start with an ASCII letter or has
+    /// characters other than ASCII letters, digits, `.`, `+` and `-`.
     #[error("invalid type")]
     InvalidType,
     /// The name is missing or empty.
@@ -89,20 +111,27 @@ pub enum PurlErrorKind {
     /// valid UTF-8.
     #[error("invalid percent-encoding")]
     InvalidEncoding,
+    /// A namespace segment, the name or a subpath segment contains `/`
+    /// after decoding, or a namespace segment is `.` or `..`.
+    #[error("invalid path segment")]
+    InvalidSegment,
     /// A qualifier has no `=` or its key is not made of ASCII letters,
     /// digits, `.`, `-` and `_` starting with a non-digit.
     #[error("invalid qualifier")]
     InvalidQualifier,
-    /// Two qualifiers have the same key.
+    /// Two qualifiers with non-empty values have the same key.
     #[error("duplicate qualifier")]
     DuplicateQualifier,
-    /// A component contains a control character after decoding.
-    #[error("control character")]
-    ControlCharacter,
+    /// A component contains a control, bidirectional or invisible
+    /// formatting character after decoding.
+    #[error("control or invisible character")]
+    ForbiddenCharacter,
 }
 
-/// A normalised package URL. See the [module documentation](self) for the
-/// normalisation rules.
+/// A normalised package URL. See the [module documentation](self).
+///
+/// All components are decoded, untrusted input: never use them as path
+/// components, and escape them before printing (also for Markdown and HTML).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Purl {
     ty: String,
@@ -118,19 +147,17 @@ impl Purl {
     ///
     /// # Errors
     ///
-    /// Returns a [`PurlError`] if the input is longer than
-    /// [`MAX_PURL_LEN`], does not start with `pkg:`, has an invalid type,
-    /// qualifier or percent-encoding, has no name, or contains control
-    /// characters.
+    /// Returns a [`PurlError`] if the input or its canonical form is longer
+    /// than [`MAX_PURL_LEN`], the input does not start with `pkg:`, has an
+    /// invalid type, qualifier, path segment or percent-encoding, has no
+    /// name, or contains forbidden characters.
     pub fn parse(input: &str) -> Result<Self, PurlError> {
         Self::parse_inner(input).map_err(|kind| PurlError::new(kind, input))
     }
 
     fn parse_inner(input: &str) -> Result<Self, PurlErrorKind> {
         if input.len() > MAX_PURL_LEN {
-            return Err(PurlErrorKind::TooLong {
-                limit: MAX_PURL_LEN,
-            });
+            return Err(PurlErrorKind::TooLong);
         }
         let (rest, subpath) = split_last(input, '#');
         let (rest, qualifiers) = split_last(rest, '?');
@@ -138,18 +165,17 @@ impl Purl {
         if !scheme.eq_ignore_ascii_case("pkg") {
             return Err(PurlErrorKind::MissingScheme);
         }
-        let (ty, rest) = rest
-            .trim_start_matches('/')
-            .split_once('/')
-            .ok_or(PurlErrorKind::MissingName)?;
-        // An `@` is the version separator only after the last `/`, so an
-        // unencoded npm scope (`@angular/core`) is not taken for a version.
-        let (path, version) = match rest.rsplit_once('@') {
-            Some((path, version)) if !version.contains('/') => (path, Some(version)),
-            _ => (rest, None),
+        let rest = rest.trim_start_matches('/');
+        let (ty, rest) = rest.split_once('/').unwrap_or((rest, ""));
+        let at = rest
+            .rmatch_indices('@')
+            .map(|(i, _)| i)
+            .find(|&i| i > 0 && !rest[..i].ends_with('/'));
+        let (path, version) = match at {
+            Some(i) => (&rest[..i], Some(decode(&rest[i + 1..])?)),
+            None => (rest, None),
         };
-        let path = path.trim_end_matches('/');
-        let (namespace, name) = split_last(path, '/');
+        let (namespace, name) = split_last(path.trim_matches('/'), '/');
         let (namespace, name) = match name {
             Some(name) => (Some(decode_segments(namespace)?), name),
             None => (None, namespace),
@@ -169,7 +195,7 @@ impl Purl {
             ty,
             namespace.as_deref(),
             &decode(name)?,
-            version.map(decode).transpose()?.as_deref(),
+            version.as_deref(),
             qualifiers,
             subpath.map(decode_segments).transpose()?.as_deref(),
         )
@@ -182,8 +208,9 @@ impl Purl {
     ///
     /// # Errors
     ///
-    /// Returns a [`PurlError`] if the type, a qualifier key or the name is
-    /// invalid, or a component contains control characters.
+    /// Returns a [`PurlError`] if the type, the name, a namespace segment
+    /// or a qualifier is invalid, a component contains forbidden
+    /// characters, or the canonical form is longer than [`MAX_PURL_LEN`].
     pub fn new(
         ty: &str,
         namespace: Option<&str>,
@@ -215,23 +242,43 @@ impl Purl {
         let mut namespace = namespace
             .map(|ns| clean_segments(ns, false))
             .filter(|ns| !ns.is_empty());
+        if namespace
+            .as_deref()
+            .is_some_and(|ns| ns.split('/').any(|seg| seg == "." || seg == ".."))
+            || name.contains('/')
+        {
+            return Err(PurlErrorKind::InvalidSegment);
+        }
         let mut name = name.to_owned();
-        let (lower_namespace, lower_name) = match ty.as_str() {
-            "alpm" | "apk" | "bitbucket" | "composer" | "deb" | "github" | "hex" | "npm" => {
-                (true, true)
-            }
-            "pub" | "pypi" => (false, true),
-            "rpm" => (true, false),
-            _ => (false, false),
+        let mut version = version.filter(|v| !v.is_empty()).map(str::to_owned);
+        let (lower_ns, lower_name, lower_version) = match ty.as_str() {
+            "alpm" | "apk" | "bitbucket" | "brew" | "composer" | "deb" | "github" | "hex"
+            | "luarocks" => (true, true, false),
+            "vscode-extension" => (true, true, true),
+            "bitnami" | "chrome-extension" | "oci" | "otp" | "pypi" | "pub" => (false, true, false),
+            "qpkg" | "rpm" | "yocto" => (true, false, false),
+            "huggingface" => (false, false, true),
+            _ => (false, false, false),
         };
-        if lower_namespace && let Some(ns) = namespace.as_mut() {
+        if lower_ns && let Some(ns) = namespace.as_mut() {
             ns.make_ascii_lowercase();
         }
         if lower_name {
             name.make_ascii_lowercase();
         }
+        if lower_version && let Some(v) = version.as_mut() {
+            v.make_ascii_lowercase();
+        }
         if ty == "pypi" {
-            name = name.replace('_', "-");
+            name = pypi_name(&name);
+        } else if ty == "pub" {
+            name = name
+                .chars()
+                .map(|c| match c {
+                    'a'..='z' | '0'..='9' | '_' => c,
+                    _ => '_',
+                })
+                .collect();
         }
         if name.is_empty() {
             return Err(PurlErrorKind::MissingName);
@@ -254,20 +301,23 @@ impl Purl {
             ty,
             namespace,
             name,
-            version: version.filter(|v| !v.is_empty()).map(str::to_owned),
+            version,
             qualifiers: map,
             subpath: subpath
                 .map(|sp| clean_segments(sp, true))
                 .filter(|sp| !sp.is_empty()),
         };
-        let has_control = [&purl.namespace, &purl.version, &purl.subpath]
+        let forbidden = [&purl.namespace, &purl.version, &purl.subpath]
             .into_iter()
             .flatten()
             .chain([&purl.name])
             .chain(purl.qualifiers.values())
-            .any(|s| s.chars().any(char::is_control));
-        if has_control {
-            return Err(PurlErrorKind::ControlCharacter);
+            .any(|s| s.chars().any(is_forbidden));
+        if forbidden {
+            return Err(PurlErrorKind::ForbiddenCharacter);
+        }
+        if purl.to_string().len() > MAX_PURL_LEN {
+            return Err(PurlErrorKind::TooLong);
         }
         Ok(purl)
     }
@@ -277,27 +327,27 @@ impl Purl {
         &self.ty
     }
 
-    /// The decoded namespace with `/` between segments, if any.
+    /// The namespace with `/` between segments, if any. Decoded, untrusted.
     pub fn namespace(&self) -> Option<&str> {
         self.namespace.as_deref()
     }
 
-    /// The decoded package name.
+    /// The package name. Decoded, untrusted.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// The decoded version, if any.
+    /// The version, if any. Decoded, untrusted.
     pub fn version(&self) -> Option<&str> {
         self.version.as_deref()
     }
 
-    /// Qualifiers with lowercase keys and decoded, non-empty values.
+    /// Qualifiers with lowercase keys and non-empty values. Decoded, untrusted.
     pub fn qualifiers(&self) -> &BTreeMap<String, String> {
         &self.qualifiers
     }
 
-    /// The decoded subpath with `/` between segments, if any.
+    /// The subpath with `/` between segments, if any. Decoded, untrusted.
     pub fn subpath(&self) -> Option<&str> {
         self.subpath.as_deref()
     }
@@ -340,19 +390,6 @@ impl fmt::Display for Purl {
     }
 }
 
-impl PurlError {
-    fn new(kind: PurlErrorKind, input: &str) -> Self {
-        let mut snippet: String = input.chars().take(SNIPPET_CHARS).collect();
-        if snippet.len() < input.len() {
-            snippet.push_str("...");
-        }
-        Self {
-            kind,
-            input: escape_for_terminal(&snippet),
-        }
-    }
-}
-
 /// Splits at the last `sep`; the part after it is `None` if there is none.
 fn split_last(s: &str, sep: char) -> (&str, Option<&str>) {
     match s.rsplit_once(sep) {
@@ -362,8 +399,12 @@ fn split_last(s: &str, sep: char) -> (&str, Option<&str>) {
 }
 
 /// Decodes each `/`-separated segment and joins them with `/` again.
+/// A decoded segment must not contain `/`.
 fn decode_segments(s: &str) -> Result<String, PurlErrorKind> {
     let segments = s.split('/').map(decode).collect::<Result<Vec<_>, _>>()?;
+    if segments.iter().any(|seg| seg.contains('/')) {
+        return Err(PurlErrorKind::InvalidSegment);
+    }
     Ok(segments.join("/"))
 }
 
@@ -373,6 +414,35 @@ fn clean_segments(s: &str, is_subpath: bool) -> String {
         .filter(|seg| !seg.is_empty() && !(is_subpath && (*seg == "." || *seg == "..")))
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// Replaces every run of `-`, `_` and `.` with a single `-`.
+fn pypi_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        match c {
+            '-' | '_' | '.' if out.ends_with('-') => {}
+            '-' | '_' | '.' => out.push('-'),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Control characters, bidirectional controls, line and paragraph
+/// separators, and invisible formatting characters.
+fn is_forbidden(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{61c}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{feff}'
+        )
 }
 
 /// Percent-decodes `s`. `+` is kept as it is.
@@ -437,28 +507,46 @@ mod tests {
                 "pkg:pypi/django-package@1.11.1.dev1",
             ),
             (
+                "pkg:pypi/My.PyPI_.--._Package@1.0",
+                "pkg:pypi/my-pypi-package@1.0",
+            ),
+            ("pkg:pypi/friendly.bard", "pkg:pypi/friendly-bard"),
+            ("pkg:pypi/friendly__bard", "pkg:pypi/friendly-bard"),
+            (
                 "pkg:npm/@Angular/Animation@12.3.1",
-                "pkg:npm/%40angular/animation@12.3.1",
+                "pkg:npm/%40Angular/Animation@12.3.1",
             ),
             ("pkg:npm/%40angular/core", "pkg:npm/%40angular/core"),
+            ("pkg:npm/@angular/core", "pkg:npm/%40angular/core"),
+            ("pkg:npm/JSONStream@1.3.5", "pkg:npm/JSONStream@1.3.5"),
+            ("pkg:npm/foo@1.0/x", "pkg:npm/foo@1.0%2Fx"),
             ("pkg:npm/foo@1.0.0+build", "pkg:npm/foo@1.0.0%2Bbuild"),
+            (
+                "pkg:github/org/repo@feature/branch",
+                "pkg:github/org/repo@feature%2Fbranch",
+            ),
+            ("pkg:brew/node@20@20.10.0", "pkg:brew/node%4020@20.10.0"),
+            (
+                "pkg:brew/Homebrew/Core/SQLite@3.43.2",
+                "pkg:brew/homebrew/core/sqlite@3.43.2",
+            ),
+            (
+                "pkg:huggingface/EleutherAI/gpt@79AE",
+                "pkg:huggingface/EleutherAI/gpt@79ae",
+            ),
+            ("pkg:pub/Flutter-Lints@1.0", "pkg:pub/flutter_lints@1.0"),
             (
                 "pkg:deb/Debian/curl@7.50.3-1?distro=jessie&ARCH=i386",
                 "pkg:deb/debian/curl@7.50.3-1?arch=i386&distro=jessie",
             ),
             (
-                "pkg:docker/customer/dockerimage@sha256:244fd47e07d10?repository_url=gcr.io",
+                "pkg:docker/customer/dockerimage@sha256%3A244fd47e07d10?repository_url=gcr.io",
                 "pkg:docker/customer/dockerimage@sha256:244fd47e07d10?repository_url=gcr.io",
             ),
             (
                 "pkg:maven/org.apache/batik-anim@1.9.1?classifier=&repository_url=repo.spring.io/release",
                 "pkg:maven/org.apache/batik-anim@1.9.1?repository_url=repo.spring.io%2Frelease",
             ),
-            (
-                "pkg:nuget/EnterpriseLibrary.Common@6.0.1304",
-                "pkg:nuget/EnterpriseLibrary.Common@6.0.1304",
-            ),
-            ("pkg:cargo/rand@0.7.2", "pkg:cargo/rand@0.7.2"),
             (
                 "pkg:composer/Laravel/Laravel@5.5.0",
                 "pkg:composer/laravel/laravel@5.5.0",
@@ -480,9 +568,9 @@ mod tests {
 
     #[test]
     fn decodes_components() {
-        let purl = Purl::parse("pkg:generic/a%2Fb/n%C3%A9@1%3A2?k=v%26w#s%20p").ok();
+        let purl = Purl::parse("pkg:generic/a%20b/n%C3%A9@1%3A2?k=v%26w#s%20p/q").ok();
         let purl = purl.as_ref();
-        assert_eq!(purl.and_then(Purl::namespace), Some("a/b"));
+        assert_eq!(purl.and_then(Purl::namespace), Some("a b"));
         assert_eq!(purl.map(Purl::name), Some("n\u{e9}"));
         assert_eq!(purl.and_then(Purl::version), Some("1:2"));
         assert_eq!(
@@ -490,43 +578,56 @@ mod tests {
                 .map(String::as_str),
             Some("v&w")
         );
-        assert_eq!(purl.and_then(Purl::subpath), Some("s p"));
+        assert_eq!(purl.and_then(Purl::subpath), Some("s p/q"));
+        let scoped = Purl::parse("pkg:npm/@angular/core@1.0").ok();
+        assert_eq!(scoped.as_ref().and_then(Purl::namespace), Some("@angular"));
+        assert_eq!(scoped.as_ref().and_then(Purl::version), Some("1.0"));
     }
 
     #[test]
     fn rejects_invalid_input() {
-        let too_long = format!("pkg:npm/{}", "a".repeat(MAX_PURL_LEN));
+        let long_input = format!("pkg:npm/{}", "a".repeat(MAX_PURL_LEN));
+        let long_canonical = format!("pkg:generic/{}", " a".repeat(2000));
+        let long_unicode = format!("pkg:generic/{}", "\u{e9}".repeat(2000));
+        let too_long = PurlErrorKind::TooLong;
         let cases = [
             ("npm/foo", PurlErrorKind::MissingScheme),
-            ("http:npm/foo", PurlErrorKind::MissingScheme),
+            ("pkg%3Anpm/foo", PurlErrorKind::MissingScheme),
+            ("pkg://", PurlErrorKind::InvalidType),
             ("pkg:npm", PurlErrorKind::MissingName),
             ("pkg:npm/", PurlErrorKind::MissingName),
-            ("pkg:npm/@1.0", PurlErrorKind::MissingName),
+            ("pkg:npm//?a=b", PurlErrorKind::MissingName),
             ("pkg:1npm/foo", PurlErrorKind::InvalidType),
             ("pkg:n%70m/foo", PurlErrorKind::InvalidType),
             ("pkg:npm/foo%zz", PurlErrorKind::InvalidEncoding),
             ("pkg:npm/foo%4", PurlErrorKind::InvalidEncoding),
             ("pkg:npm/%FF", PurlErrorKind::InvalidEncoding),
+            ("pkg:npm/%40angular%2Fcore", PurlErrorKind::InvalidSegment),
+            ("pkg:generic/a%2Fb/n", PurlErrorKind::InvalidSegment),
+            ("pkg:generic/n#a%2Fb", PurlErrorKind::InvalidSegment),
+            ("pkg:generic/../n", PurlErrorKind::InvalidSegment),
             ("pkg:npm/foo?bare", PurlErrorKind::InvalidQualifier),
             ("pkg:npm/foo?1a=b", PurlErrorKind::InvalidQualifier),
             ("pkg:npm/foo?a%62=b", PurlErrorKind::InvalidQualifier),
             ("pkg:npm/foo?a=1&A=2", PurlErrorKind::DuplicateQualifier),
-            ("pkg:npm/foo%0A", PurlErrorKind::ControlCharacter),
-            ("pkg:npm/foo?a=%1B[31m", PurlErrorKind::ControlCharacter),
-            (
-                too_long.as_str(),
-                PurlErrorKind::TooLong {
-                    limit: MAX_PURL_LEN,
-                },
-            ),
+            ("pkg:npm/foo%0A", PurlErrorKind::ForbiddenCharacter),
+            ("pkg:npm/foo?a=%1B[31m", PurlErrorKind::ForbiddenCharacter),
+            ("pkg:npm/foo%E2%80%AEcod", PurlErrorKind::ForbiddenCharacter),
+            ("pkg:npm/foo@1%E2%80%8B", PurlErrorKind::ForbiddenCharacter),
+            ("pkg:npm/f\u{2028}oo", PurlErrorKind::ForbiddenCharacter),
+            (long_input.as_str(), too_long),
+            (long_canonical.as_str(), too_long),
+            (long_unicode.as_str(), too_long),
         ];
         for (input, kind) in cases {
             assert_eq!(
-                Purl::parse(input).map_err(|e| e.kind),
+                Purl::parse(input).map_err(|e| e.kind()),
                 Err(kind),
                 "input: {input}"
             );
         }
+        let huge = Purl::new("generic", None, &"x".repeat(5000), None, [], None);
+        assert_eq!(huge.map_err(|e| e.kind()), Err(too_long));
     }
 
     #[test]
