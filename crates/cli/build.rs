@@ -21,7 +21,10 @@ fn main() {
 
     let info = root.filter(|_| in_repo).and_then(|root| {
         let commit = git(&root, &["rev-parse", "--short=12", "HEAD"])?;
-        let date = git(&root, &["log", "-1", "--format=%cs"])?;
+        let date = git(
+            &root,
+            &["show", "-s", "--no-show-signature", "--format=%cs", "HEAD"],
+        )?;
         let commit_ok = !commit.is_empty() && commit.bytes().all(|b| b.is_ascii_hexdigit());
         (commit_ok && is_date(&date)).then_some((commit, date))
     });
@@ -48,13 +51,16 @@ fn watch_git(git_dir: &Path) {
         return;
     }
     println!("cargo:rerun-if-changed={}", head.display());
+    let mut watched = vec![
+        git_dir.join("logs").join("HEAD"),
+        git_dir.join("packed-refs"),
+    ];
     let target = std::fs::read_to_string(&head).unwrap_or_default();
     if let Some(reference) = target.trim().strip_prefix("ref: ") {
-        for path in [git_dir.join(reference), git_dir.join("packed-refs")] {
-            if path.is_file() {
-                println!("cargo:rerun-if-changed={}", path.display());
-            }
-        }
+        watched.push(git_dir.join(reference));
+    }
+    for path in watched.iter().filter(|p| p.is_file()) {
+        println!("cargo:rerun-if-changed={}", path.display());
     }
 }
 

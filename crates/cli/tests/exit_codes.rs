@@ -1,43 +1,52 @@
 //! Exit codes of the `hullmark` binary. See `docs/exit-codes.md`.
 
-// Test-only crate: helpers outside `#[test]` functions may fail loudly.
-#![allow(clippy::unwrap_used, clippy::panic)]
-
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use assert_cmd::Command;
 
+// Test helpers below may fail loudly: a setup failure must fail the test.
+#[allow(clippy::unwrap_used)]
 fn hullmark() -> Command {
     let mut cmd = Command::cargo_bin("hullmark").unwrap();
     cmd.env_remove("NO_COLOR");
     cmd
 }
 
-/// A fresh, empty directory under the system temp directory.
-struct TempDir(PathBuf);
+/// A fresh directory under Cargo's per-target temp directory, removed on drop.
+struct TestDir(PathBuf);
 
-impl TempDir {
-    fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("hullmark-cli-{}-{name}", std::process::id()));
+#[allow(clippy::unwrap_used)]
+impl TestDir {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
 
-    fn with_config(name: &str, text: &str) -> Self {
-        let dir = Self::new(name);
+    fn with_config(text: &str) -> Self {
+        let dir = Self::new();
         std::fs::write(dir.0.join("hullmark.toml"), text).unwrap();
         dir
     }
+
+    fn run(&self, args: &[&str]) -> Output {
+        hullmark().current_dir(&self.0).args(args).output().unwrap()
+    }
 }
 
-impl Drop for TempDir {
+impl Drop for TestDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
-fn stderr(output: &std::process::Output) -> String {
+fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
@@ -53,25 +62,14 @@ fn version_exits_with_0_and_shows_commit_and_date() {
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8(output.stdout).unwrap();
     let prefix = format!("hullmark {} (", env!("CARGO_PKG_VERSION"));
-    let inner = stdout
-        .strip_prefix(&prefix)
-        .and_then(|s| s.strip_suffix(")\n"))
-        .unwrap_or_else(|| panic!("unexpected version: {stdout}"));
-    let (commit, date) = inner.split_once(' ').unwrap();
+    let inner = stdout.strip_prefix(&prefix).unwrap().strip_suffix(")\n");
+    let (commit, date) = inner.unwrap().split_once(' ').unwrap();
     assert!(
-        commit == "unknown"
-            || (commit.len() == 12 && commit.bytes().all(|b| b.is_ascii_hexdigit())),
+        commit == "unknown" || commit.len() == 12 && commit.bytes().all(|b| b.is_ascii_hexdigit()),
         "{stdout}"
     );
-    let date_ok = date.len() == 10
-        && date.bytes().enumerate().all(|(i, b)| {
-            if i == 4 || i == 7 {
-                b == b'-'
-            } else {
-                b.is_ascii_digit()
-            }
-        });
-    assert!(date == "unknown" || date_ok, "{stdout}");
+    // build.rs validates the full YYYY-MM-DD shape.
+    assert!(date == "unknown" || date.len() == 10, "{stdout}");
 }
 
 #[test]
@@ -88,13 +86,9 @@ fn usage_errors_exit_with_2() {
 
 #[test]
 fn stubs_exit_with_2_and_a_hint() {
-    let dir = TempDir::new("stubs");
+    let dir = TestDir::new();
     for name in ["check", "sbom", "vulns", "init"] {
-        let output = hullmark()
-            .current_dir(&dir.0)
-            .args([name, "--offline", "--no-color", "--format", "json"])
-            .output()
-            .unwrap();
+        let output = dir.run(&[name, "--offline", "--no-color", "--format", "json"]);
         assert_eq!(output.status.code(), Some(2));
         let err = stderr(&output);
         assert!(
@@ -107,24 +101,16 @@ fn stubs_exit_with_2_and_a_hint() {
 
 #[test]
 fn valid_config_file_is_accepted() {
-    let dir = TempDir::with_config("valid", "format = \"markdown\"\noffline = true\n");
-    let output = hullmark()
-        .current_dir(&dir.0)
-        .arg("check")
-        .output()
-        .unwrap();
+    let dir = TestDir::with_config("format = \"markdown\"\noffline = true\n");
+    let output = dir.run(&["check"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("not implemented yet"));
 }
 
 #[test]
 fn broken_config_file_exits_with_2() {
-    let dir = TempDir::with_config("broken", "format = \n");
-    let output = hullmark()
-        .current_dir(&dir.0)
-        .arg("check")
-        .output()
-        .unwrap();
+    let dir = TestDir::with_config("format = \n");
+    let output = dir.run(&["check"]);
     assert_eq!(output.status.code(), Some(2));
     let err = stderr(&output);
     assert!(
@@ -136,12 +122,8 @@ fn broken_config_file_exits_with_2() {
 
 #[test]
 fn unknown_config_key_exits_with_2() {
-    let dir = TempDir::with_config("unknown-key", "colour = true\n");
-    let output = hullmark()
-        .current_dir(&dir.0)
-        .arg("vulns")
-        .output()
-        .unwrap();
+    let dir = TestDir::with_config("colour = true\n");
+    let output = dir.run(&["vulns"]);
     assert_eq!(output.status.code(), Some(2));
     let err = stderr(&output);
     assert!(err.contains("hullmark.toml"), "{err}");
@@ -149,21 +131,60 @@ fn unknown_config_key_exits_with_2() {
 }
 
 #[test]
+fn config_text_cannot_inject_terminal_or_ci_commands() {
+    let payload = "\\u001b[31m\\u001b]8;;x\\u0007a\\n::error title=x::injected";
+    for text in [
+        format!("\"{payload}\" = 1\n"),
+        format!("format = \"{payload}\"\n"),
+    ] {
+        let dir = TestDir::with_config(&text);
+        let output = dir.run(&["check"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(!output.stderr.contains(&0x1b), "{}", stderr(&output));
+        let err = stderr(&output);
+        assert!(err.contains("injected"), "{err}");
+        assert!(!err.lines().any(|l| l.starts_with("::")), "{err}");
+    }
+}
+
+#[test]
+fn not_a_regular_file_exits_with_2() {
+    let dir = TestDir::new();
+    std::fs::create_dir(dir.0.join("hullmark.toml")).unwrap();
+    let output = dir.run(&["check"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("not a regular file"));
+}
+
+#[test]
+fn explicit_config_replaces_the_local_file() {
+    let dir = TestDir::with_config("this is not toml");
+    std::fs::write(dir.0.join("other.toml"), "offline = true\n").unwrap();
+    let output = dir.run(&["check", "--config", "other.toml"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("not implemented yet"));
+}
+
+#[test]
 fn missing_explicit_config_exits_with_2() {
-    let dir = TempDir::new("missing");
-    let output = hullmark()
-        .current_dir(&dir.0)
-        .args(["check", "--config", "other.toml"])
-        .output()
-        .unwrap();
+    let dir = TestDir::new();
+    let output = dir.run(&["check", "--config", "other.toml"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("other.toml not found"));
 }
 
+#[cfg(unix)]
 #[test]
 fn unreadable_config_exits_with_3() {
-    // A directory named like the configuration file cannot be read.
-    let dir = TempDir::new("is-a-dir");
-    std::fs::create_dir(dir.0.join("hullmark.toml")).unwrap();
-    hullmark().current_dir(&dir.0).arg("check").assert().code(3);
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TestDir::with_config("offline = true\n");
+    let path = dir.0.join("hullmark.toml");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&path).is_ok() {
+        eprintln!("running with permissions that ignore file modes; skipping");
+        return;
+    }
+    let output = dir.run(&["check"]);
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+    assert!(stderr(&output).contains("hint: check the file permissions"));
 }

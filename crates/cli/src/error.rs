@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use hullmark_core::escape_for_terminal;
+
 /// Process exit codes. See `docs/exit-codes.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
@@ -52,9 +54,11 @@ impl CliError {
     pub fn exit(&self) -> Exit {
         use hullmark_core::Error as E;
         match self {
-            Self::NotImplemented(_) => Exit::Usage,
+            Self::NotImplemented(_)
+            | Self::Core(E::ConfigNotFound { .. })
+            | Self::Core(E::ConfigTooLarge { .. })
+            | Self::Core(E::ConfigInvalid { .. }) => Exit::Usage,
             Self::Core(E::Io { .. }) => Exit::Io,
-            Self::Core(_) => Exit::Usage,
         }
     }
 
@@ -70,16 +74,21 @@ impl CliError {
                 "configuration files are limited to 1 MiB; check that this is the right file"
             }
             Self::Core(E::ConfigInvalid { .. }) => {
-                "fix or remove the file; supported keys: format, offline, cache_dir"
+                "fix, replace with a regular file, or remove it; supported keys: format, offline, cache_dir"
             }
-            Self::Core(E::Io { .. }) => "check that the path exists and is readable",
-            Self::Core(_) => "run `hullmark --help` for usage",
+            Self::Core(E::Io { .. }) => "check the file permissions",
         }
     }
 
-    /// The text printed to stderr: the message and a hint.
+    /// The text printed to stderr: the message and a hint, each on one line.
+    /// Messages can contain text from untrusted files, so control
+    /// characters are escaped and cannot start new lines.
     pub fn report(&self) -> String {
-        format!("error: {self}\nhint: {}\n", self.hint())
+        format!(
+            "error: {}\nhint: {}\n",
+            escape_for_terminal(&self.to_string()),
+            escape_for_terminal(self.hint())
+        )
     }
 }
 
@@ -108,8 +117,13 @@ mod tests {
             message: "unknown field".to_owned(),
         });
         assert_eq!(invalid.exit(), Exit::Usage);
-        let large = CliError::from(E::ConfigTooLarge { path, limit: 1 });
+        let large = CliError::from(E::ConfigTooLarge {
+            path: path.clone(),
+            limit: 1,
+        });
         assert_eq!(large.exit(), Exit::Usage);
+        let missing = CliError::from(E::ConfigNotFound { path });
+        assert_eq!(missing.exit(), Exit::Usage);
         assert_eq!(CliError::NotImplemented("check").exit(), Exit::Usage);
     }
 
@@ -117,5 +131,15 @@ mod tests {
     fn report_has_message_and_hint() {
         let report = CliError::NotImplemented("vulns").report();
         assert!(report.starts_with("error: `vulns` is not implemented yet\nhint: "));
+    }
+
+    #[test]
+    fn report_escapes_paths() {
+        let err = CliError::from(E::ConfigNotFound {
+            path: PathBuf::from("a\u{1b}[2J\n::error::x.toml"),
+        });
+        let report = err.report();
+        assert_eq!(report.lines().count(), 2, "{report}");
+        assert!(!report.contains('\u{1b}'), "{report}");
     }
 }

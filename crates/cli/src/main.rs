@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, ColorChoice, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
-use hullmark_core::config::CONFIG_FILE_NAME;
 use hullmark_core::{Config, OutputFormat};
 
 use crate::error::{CliError, Exit};
@@ -153,7 +152,8 @@ fn parse(args: Vec<OsString>, no_color_env: Option<&OsStr>) -> Result<Cli, clap:
 fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<(), CliError> {
     let file = match &cli.global.config {
         Some(path) => Config::load(path)?,
-        None => Config::load_optional(Path::new(CONFIG_FILE_NAME))?.unwrap_or_default(),
+        // An empty path means the current directory.
+        None => Config::discover_in(Path::new(""))?.unwrap_or_default(),
     };
     let _settings = settings::resolve(&cli.global, &file, no_color_env);
     Err(CliError::NotImplemented(cli.command.name()))
