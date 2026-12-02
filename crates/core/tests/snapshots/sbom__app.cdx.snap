@@ -1,0 +1,8 @@
+---
+source: crates/core/tests/sbom.rs
+expression: "render(fixture!(\"handwritten/app.cdx.json\"))"
+---
+"@Angular/core" Some("17.0.0") Some("pkg:npm/%40Angular/core@17.0.0") Npm licenses=["MIT OR Apache-2.0"] hashes=[] direct=Some(true)
+"no-ref" Some("0.1.0") None Unknown licenses=[] hashes=[] direct=None
+"org.slf4j/slf4j-api" Some("2.0.16") Some("pkg:maven/org.slf4j/slf4j-api@2.0.16") Maven licenses=["MIT"] hashes=["Sha1:0172931663a0", "Sha256:a12578dde1ba"] direct=Some(true)
+"tslib" Some("2.6.2") Some("pkg:npm/tslib@2.6.2") Npm licenses=["Zero-Clause BSD"] hashes=[] direct=Some(false)

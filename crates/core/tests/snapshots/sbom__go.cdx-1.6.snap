@@ -1,0 +1,7 @@
+---
+source: crates/core/tests/sbom.rs
+expression: "render(fixture!(\"go.cdx-1.6.json\"))"
+---
+"github.com/google/uuid" Some("v1.6.0") Some("pkg:golang/github.com/google/uuid@v1.6.0") Go licenses=[] hashes=[] direct=None
+"github.com/pkg/errors" Some("v0.9.1") Some("pkg:golang/github.com/pkg/errors@v0.9.1") Go licenses=[] hashes=[] direct=None
+"golang.org/x/text" Some("v0.14.0") Some("pkg:golang/golang.org/x/text@v0.14.0") Go licenses=[] hashes=[] direct=None

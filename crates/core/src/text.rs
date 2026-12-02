@@ -2,32 +2,86 @@
 
 /// Escapes text for safe output to a terminal or a CI log.
 ///
-/// Control characters (including `\n`, `\r`, `\t` and ESC) and Unicode
-/// bidirectional formatting characters are replaced with their escaped form
-/// (`\n`, `\u{1b}`, ...), so untrusted input cannot start new log lines
-/// (for example CI workflow commands such as `::error::`), emit ANSI or OSC
-/// sequences, or reorder the displayed text. Other characters, including
-/// backslashes, are kept as they are.
+/// Control characters (Cc), format characters (Cf), line and paragraph
+/// separators and other invisible characters (the set the package URL
+/// parser rejects) are replaced with their escaped form (`\n`, `\r`, `\t`, otherwise `\u{1b}`,
+/// `\u{2028}`, ...), so untrusted input cannot start new log lines (for
+/// example CI workflow commands such as `::error::`), emit ANSI or OSC
+/// sequences, reorder the displayed text or hide characters. Other
+/// characters, including backslashes, are kept as they are.
 pub fn escape_for_terminal(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        if c.is_control() || is_bidi_control(c) {
-            out.extend(c.escape_debug());
-        } else {
-            out.push(c);
+        match c {
+            '\n' | '\r' | '\t' => out.extend(c.escape_debug()),
+            c if is_invisible_or_control(c) => out.extend(c.escape_unicode()),
+            c => out.push(c),
         }
     }
     out
 }
 
-/// Characters that change the direction of displayed text.
-fn is_bidi_control(c: char) -> bool {
-    matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+/// Escapes untrusted text with [`escape_for_terminal`] and shortens the
+/// result to `max_chars` characters, adding `...` if anything was cut, for
+/// quoting in messages. The result has at most `max_chars + 3` characters;
+/// an escape sequence may be cut in the middle.
+pub(crate) fn snippet(text: &str, max_chars: usize) -> String {
+    let head: String = text.chars().take(max_chars.saturating_add(1)).collect();
+    let escaped = escape_for_terminal(&head);
+    let mut out: String = escaped.chars().take(max_chars).collect();
+    if out.len() < escaped.len() || head.len() < text.len() {
+        out.push_str("...");
+    }
+    out
+}
+
+/// Control characters (Cc), format characters (Cf, Unicode 16), line and
+/// paragraph separators, variation selectors, and characters that render
+/// as blank (combining grapheme joiner, Hangul fillers).
+pub(crate) fn is_invisible_or_control(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{34f}'
+                | '\u{600}'..='\u{605}'
+                | '\u{61c}'
+                | '\u{6dd}'
+                | '\u{70f}'
+                | '\u{890}'..='\u{891}'
+                | '\u{8e2}'
+                | '\u{115f}'..='\u{1160}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206f}'
+                | '\u{3164}'
+                | '\u{fe00}'..='\u{fe0f}'
+                | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{110bd}'
+                | '\u{110cd}'
+                | '\u{13430}'..='\u{1343f}'
+                | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0000}'..='\u{e007f}'
+                | '\u{e0100}'..='\u{e01ef}'
+        )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::escape_for_terminal;
+    use super::{escape_for_terminal, snippet};
+
+    #[test]
+    fn snippets_are_short_and_escaped() {
+        assert_eq!(snippet("abc", 3), "abc");
+        assert_eq!(snippet("abcd\n", 4), "abcd...");
+        assert_eq!(snippet("a\nb", 10), "a\\nb");
+        assert_eq!(snippet("\u{e9}\u{e9}", 1), "\u{e9}...");
+    }
 
     #[test]
     fn escapes_control_and_bidi_characters() {
@@ -37,6 +91,22 @@ mod tests {
             "x\\n::error::y\\r\\t"
         );
         assert_eq!(escape_for_terminal("\u{9b}\u{202e}"), "\\u{9b}\\u{202e}");
+    }
+
+    #[test]
+    fn escapes_separators_and_invisible_characters() {
+        assert_eq!(
+            escape_for_terminal("a\u{2028}b\u{2029}c\u{200b}d\u{3164}e\u{feff}"),
+            "a\\u{2028}b\\u{2029}c\\u{200b}d\\u{3164}e\\u{feff}"
+        );
+    }
+
+    #[test]
+    fn snippets_are_bounded_after_escaping() {
+        let text = "\u{1b}".repeat(1000);
+        let short = snippet(&text, 10);
+        assert_eq!(short, "\\u{1b}\\u{1...");
+        assert!(!short.chars().any(char::is_control));
     }
 
     #[test]

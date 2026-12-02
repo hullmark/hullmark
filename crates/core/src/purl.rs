@@ -40,7 +40,8 @@
 //! - Only ASCII letters, digits and `.-_~:` are left unencoded; hex digits
 //!   are uppercase.
 //!
-//! Package URLs come from untrusted SBOMs. Input and canonical form are
+//! Package URLs come from untrusted SBOMs. At most [`MAX_QUALIFIERS`]
+//! qualifiers are kept. Input and canonical form are
 //! limited to [`MAX_PURL_LEN`] bytes; components whose total length is
 //! already over the limit are rejected before normalisation, even if it
 //! would shorten them (pypi names). Control, format (bidirectional,
@@ -53,11 +54,16 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
-use crate::text::escape_for_terminal;
+use crate::text::{is_invisible_or_control as is_forbidden, snippet};
 
 /// Maximum length in bytes of a package URL, both as input to
 /// [`Purl::parse`] and in canonical form.
 pub const MAX_PURL_LEN: usize = 4096;
+
+/// Maximum number of qualifiers with non-empty values. Real package URLs
+/// have a few (`arch`, `distro`, `repository_url`, ...); each kept
+/// qualifier costs memory, so many short ones are rejected.
+pub const MAX_QUALIFIERS: usize = 32;
 
 /// Number of characters of the input quoted in a [`PurlError`].
 const SNIPPET_CHARS: usize = 80;
@@ -72,13 +78,9 @@ pub struct PurlError {
 
 impl PurlError {
     fn new(kind: PurlErrorKind, input: &str) -> Self {
-        let mut snippet: String = input.chars().take(SNIPPET_CHARS).collect();
-        if snippet.len() < input.len() {
-            snippet.push_str("...");
-        }
         Self {
             kind,
-            input: escape_for_terminal(&snippet),
+            input: snippet(input, SNIPPET_CHARS),
         }
     }
 
@@ -87,8 +89,8 @@ impl PurlError {
         self.kind
     }
 
-    /// The input, shortened to 80 characters, with control characters
-    /// escaped. Safe to print to a terminal; escape it again for Markdown
+    /// The input with control and invisible characters escaped, shortened
+    /// to 80 characters. Safe to print to a terminal; escape it again for Markdown
     /// or HTML.
     pub fn input(&self) -> &str {
         &self.input
@@ -126,6 +128,9 @@ pub enum PurlErrorKind {
     /// Two qualifiers with non-empty values have the same key.
     #[error("duplicate qualifier")]
     DuplicateQualifier,
+    /// More than [`MAX_QUALIFIERS`] qualifiers have non-empty values.
+    #[error("more than {} qualifiers", MAX_QUALIFIERS)]
+    TooManyQualifiers,
     /// A component contains a control, bidirectional or invisible
     /// formatting character after decoding.
     #[error("control or invisible character")]
@@ -321,9 +326,16 @@ impl Purl {
             if !valid_key {
                 return Err(PurlErrorKind::InvalidQualifier);
             }
-            if !value.is_empty() && map.insert(key, value).is_some() {
+            if value.is_empty() {
+                continue;
+            }
+            if map.contains_key(&key) {
                 return Err(PurlErrorKind::DuplicateQualifier);
             }
+            if map.len() >= MAX_QUALIFIERS {
+                return Err(PurlErrorKind::TooManyQualifiers);
+            }
+            map.insert(key, value);
         }
         let purl = Self {
             ty,
@@ -457,42 +469,6 @@ fn pypi_name(name: &str) -> String {
     out
 }
 
-/// Control characters (Cc), format characters (Cf, Unicode 16), line and
-/// paragraph separators, variation selectors, and characters that render
-/// as blank (combining grapheme joiner, Hangul fillers).
-fn is_forbidden(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{ad}'
-                | '\u{34f}'
-                | '\u{600}'..='\u{605}'
-                | '\u{61c}'
-                | '\u{6dd}'
-                | '\u{70f}'
-                | '\u{890}'..='\u{891}'
-                | '\u{8e2}'
-                | '\u{115f}'..='\u{1160}'
-                | '\u{180e}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{2066}'..='\u{206f}'
-                | '\u{3164}'
-                | '\u{fe00}'..='\u{fe0f}'
-                | '\u{feff}'
-                | '\u{ffa0}'
-                | '\u{fff9}'..='\u{fffb}'
-                | '\u{110bd}'
-                | '\u{110cd}'
-                | '\u{13430}'..='\u{1343f}'
-                | '\u{1bca0}'..='\u{1bca3}'
-                | '\u{1d173}'..='\u{1d17a}'
-                | '\u{e0000}'..='\u{e007f}'
-                | '\u{e0100}'..='\u{e01ef}'
-        )
-}
-
 /// Percent-decodes `s`. `+` is kept as it is.
 fn decode(s: &str) -> Result<String, PurlErrorKind> {
     let hex = |b: Option<u8>| b.and_then(|b| char::from(b).to_digit(16));
@@ -526,7 +502,7 @@ fn encode(f: &mut fmt::Formatter<'_>, s: &str) -> fmt::Result {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_PURL_LEN, Purl, PurlErrorKind};
+    use super::{MAX_PURL_LEN, MAX_QUALIFIERS, Purl, PurlErrorKind};
 
     fn canonical(input: &str) -> String {
         match Purl::parse(input) {
@@ -639,6 +615,8 @@ mod tests {
         let long_input = format!("pkg:npm/{}", "a".repeat(MAX_PURL_LEN));
         let long_canonical = format!("pkg:generic/{}", " a".repeat(2000));
         let long_unicode = format!("pkg:generic/{}", "\u{e9}".repeat(2000));
+        let pairs: Vec<String> = (0..=MAX_QUALIFIERS).map(|i| format!("k{i}=v")).collect();
+        let many_qualifiers = format!("pkg:npm/foo?{}", pairs.join("&"));
         let too_long = PurlErrorKind::TooLong;
         let cases = [
             ("npm/foo", PurlErrorKind::MissingScheme),
@@ -669,6 +647,7 @@ mod tests {
             ("pkg:npm/foo?1a=b", PurlErrorKind::InvalidQualifier),
             ("pkg:npm/foo?a%62=b", PurlErrorKind::InvalidQualifier),
             ("pkg:npm/foo?a=1&A=2", PurlErrorKind::DuplicateQualifier),
+            (&many_qualifiers, PurlErrorKind::TooManyQualifiers),
             ("pkg:npm/foo%0A", PurlErrorKind::ForbiddenCharacter),
             ("pkg:npm/foo?a=%1B[31m", PurlErrorKind::ForbiddenCharacter),
             ("pkg:npm/foo%E2%80%AEcod", PurlErrorKind::ForbiddenCharacter),

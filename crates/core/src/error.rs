@@ -41,6 +41,34 @@ pub enum Error {
         message: String,
     },
 
+    /// An SBOM is not valid JSON, is truncated, or does not have the
+    /// structure of its format.
+    #[error("invalid SBOM: {message}")]
+    SbomInvalid {
+        /// What is wrong, including the line and column when known.
+        /// Control characters are already escaped and the text is
+        /// shortened to a few hundred characters.
+        message: String,
+    },
+
+    /// An SBOM exceeds a safety limit (see [`crate::sbom::Limits`]).
+    #[error("SBOM exceeds the limit of {limit} {what}")]
+    SbomTooLarge {
+        /// What is limited: `bytes`, `components` or
+        /// `levels of nested components`.
+        what: &'static str,
+        /// The limit.
+        limit: usize,
+    },
+
+    /// An SBOM is in a format or format version that is not supported.
+    #[error("unsupported SBOM: {what}")]
+    SbomUnsupported {
+        /// The format or version found. Text from the file is escaped and
+        /// shortened.
+        what: String,
+    },
+
     /// Reading a file failed.
     #[error("cannot read {}: {source}", path.display())]
     Io {

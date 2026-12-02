@@ -1,0 +1,8 @@
+---
+source: crates/core/tests/sbom.rs
+expression: "render(fixture!(\"npm.cdx-1.6.json\"))"
+---
+"@babel/runtime" Some("7.26.0") Some("pkg:npm/%40babel/runtime@7.26.0") Npm licenses=["MIT"] hashes=[] direct=None
+"demo-web" Some("1.0.0") Some("pkg:npm/demo-web@1.0.0") Npm licenses=["MIT"] hashes=[] direct=None
+"lodash" Some("4.17.21") Some("pkg:npm/lodash@4.17.21") Npm licenses=["MIT"] hashes=[] direct=None
+"regenerator-runtime" Some("0.14.1") Some("pkg:npm/regenerator-runtime@0.14.1") Npm licenses=["MIT"] hashes=[] direct=None

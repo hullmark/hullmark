@@ -16,4 +16,6 @@ error: `check` is not implemented yet
 hint: this command is a placeholder in this early version; see CHANGELOG.md for progress
 ```
 
-Text taken from files, such as keys and values from `hullmark.toml`, is printed with control characters escaped (for example `\n` or `\u{1b}`), so it cannot add lines to a CI log or change the terminal.
+Once the `sbom` commands read SBOM files, an SBOM that is not valid JSON, repeats a key (in a component, in an entry of `dependencies` or at the top level), is in an unsupported format or version, or exceeds a safety limit (50 MiB, 250,000 components, 2,500,000 dependency references, 250,000 direct dependencies, components nested deeper than 32 levels, or 128 MiB of data kept in memory) will exit with code 2.
+
+Text taken from files, such as keys and values from `hullmark.toml`, is printed with control and invisible characters escaped (for example `\n`, `\u{1b}` or `\u{2028}`), so it cannot add lines to a CI log or change the terminal.

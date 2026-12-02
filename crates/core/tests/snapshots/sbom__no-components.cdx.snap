@@ -1,0 +1,5 @@
+---
+source: crates/core/tests/sbom.rs
+expression: "render(fixture!(\"handwritten/no-components.cdx.json\"))"
+---
+warning: the SBOM lists no components
