@@ -6,6 +6,7 @@
 pub mod config;
 mod error;
 pub mod purl;
+pub mod sbom;
 mod text;
 
 pub use config::{Config, OutputFormat};
