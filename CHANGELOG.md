@@ -10,6 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Cargo workspace skeleton: `hullmark-core` library, `hullmark` command-line tool (`--help` and `--version` only) and a placeholder `hullmark-wasm` crate.
-- Core library: an error type and parsing of the optional `hullmark.toml` configuration file (`format`, `offline`, `cache_dir`); unknown keys and files over 1 MiB are rejected.
+- Core library: an error type and reading of the optional `hullmark.toml` configuration file (`format`, `offline`, `cache_dir`). Unknown keys, files over 1 MiB, files that are not regular files, and a `cache_dir` that is absolute or contains `..` are rejected; a relative `cache_dir` is resolved against the directory of the file. Error messages escape control characters taken from the file.
 - README, contributing guide, security policy and this changelog.
 - Continuous integration (formatting, clippy, tests, MSRV 1.98 check, wasm32 build, cargo-deny and cargo-audit) and a dependency policy in `deny.toml`: permissive licenses only, crates.io as the only source, advisories and yanked crates fail the check. Dependabot proposes weekly Cargo and GitHub Actions updates.

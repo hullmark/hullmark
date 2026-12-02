@@ -6,8 +6,12 @@ use std::path::PathBuf;
 ///
 /// The command-line tool maps each variant to an exit code and a hint, so
 /// variants describe what went wrong rather than how to present it.
+///
+/// The enum is deliberately not `#[non_exhaustive]`: the command-line tool
+/// matches it exhaustively, so a new variant cannot silently get a wrong
+/// exit code. Paths are shown as given; callers escape the whole message
+/// with [`crate::escape_for_terminal`] before printing it.
 #[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
 pub enum Error {
     /// A configuration file passed explicitly does not exist.
     #[error("configuration file {} not found", path.display())]
@@ -25,13 +29,15 @@ pub enum Error {
         limit: u64,
     },
 
-    /// A configuration file is not valid UTF-8, not valid TOML, or contains
-    /// unknown keys or values of the wrong type.
+    /// A configuration file is not a regular file, is not valid UTF-8 or
+    /// TOML, or contains unknown keys or invalid values.
     #[error("invalid configuration file {}: {message}", path.display())]
     ConfigInvalid {
         /// Path of the file.
         path: PathBuf,
-        /// Parser message, including the line and column when known.
+        /// What is wrong, including the line and column when known.
+        /// Control characters are already escaped and the text is
+        /// shortened to a few hundred characters.
         message: String,
     },
 
