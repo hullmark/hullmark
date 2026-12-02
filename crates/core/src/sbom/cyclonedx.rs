@@ -3,7 +3,10 @@
 //! Reads `components` (including nested `components`), skipping components
 //! of type `file`: they describe files such as lockfiles, not packages.
 //! A `group` is joined to the name with `/` (`org.slf4j/slf4j-api`), as in
-//! [`Component::from_purl`](super::Component::from_purl).
+//! [`Component::from_purl`](super::Component::from_purl). A key repeated
+//! in a component, or in an entry of `dependencies`, is an error, as with
+//! derived `Deserialize`: tools that keep the first or the last value
+//! would otherwise read different packages from the same file.
 //!
 //! Direct dependencies: if `metadata.component` has a `bom-ref` and the
 //! `dependencies` graph lists at least one dependency for it, components
@@ -13,17 +16,17 @@
 //!
 //! Components and dependencies are streamed: each list element is counted
 //! and reduced to a [`RawComponent`] as it is read (see [`super::stream`]).
-//! The document is read twice: first for the root `bom-ref`, which may
-//! come after the graph, then for the components and the graph.
+//! With the format probe, the document is read three times: the probe,
+//! the root `bom-ref` (which may come after the graph), and the components
+//! and graph.
 
-use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::Deserialize;
-use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
-use super::read::{Builder, MAX_LIST_ITEMS, RawComponent, from_json, stream};
-use super::stream::{BoundedList, References};
+use super::read::{Builder, MAX_LIST_ITEMS, RawComponent, entry_cost, from_json, stream};
+use super::stream::{BoundedList, OrNull, References, SeenFields};
 use crate::error::Result;
 
 /// The parts of the document read in the first pass.
@@ -65,28 +68,21 @@ struct CdxHash {
 pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
     let head: Head = from_json(bytes)?;
     let root = head.metadata.and_then(|m| m.component?.bom_ref);
-    let mut direct = BTreeSet::new();
     stream(bytes, builder, |deserializer, builder| {
         deserializer.deserialize_map(Document {
             builder,
             root: root.as_deref(),
-            direct: &mut direct,
         })
-    })?;
-    if root.is_some() && !direct.is_empty() {
-        builder.set_direct(direct);
-    }
-    Ok(())
+    })
 }
 
 /// Visits the top-level object.
 struct Document<'a> {
     builder: &'a mut Builder,
     root: Option<&'a str>,
-    direct: &'a mut BTreeSet<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(field_identifier, rename_all = "camelCase")]
 enum TopField {
     Components,
@@ -94,6 +90,8 @@ enum TopField {
     #[serde(other)]
     Other,
 }
+
+const TOP_FIELDS: [&str; 2] = ["components", "dependencies"];
 
 impl<'de> Visitor<'de> for Document<'_> {
     type Value = ();
@@ -103,17 +101,20 @@ impl<'de> Visitor<'de> for Document<'_> {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        let mut seen = SeenFields::default();
         while let Some(key) = map.next_key()? {
+            if key != TopField::Other {
+                seen.check(key as usize, &TOP_FIELDS)?;
+            }
             match key {
-                TopField::Components => map.next_value_seed(ComponentList {
+                TopField::Components => map.next_value_seed(OrNull(ComponentList {
                     builder: &mut *self.builder,
                     depth: 1,
-                })?,
-                TopField::Dependencies => map.next_value_seed(DependencyList {
+                }))?,
+                TopField::Dependencies => map.next_value_seed(OrNull(DependencyList {
                     builder: &mut *self.builder,
                     root: self.root,
-                    direct: &mut *self.direct,
-                })?,
+                }))?,
                 TopField::Other => {
                     map.next_value::<IgnoredAny>()?;
                 }
@@ -123,7 +124,7 @@ impl<'de> Visitor<'de> for Document<'_> {
     }
 }
 
-/// A list of components (or `null`) at nesting `depth`.
+/// A list of components at nesting `depth`. Wrap in [`OrNull`].
 struct ComponentList<'a> {
     builder: &'a mut Builder,
     depth: usize,
@@ -133,7 +134,7 @@ impl<'de> DeserializeSeed<'de> for ComponentList<'_> {
     type Value = ();
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
-        deserializer.deserialize_option(self)
+        deserializer.deserialize_seq(self)
     }
 }
 
@@ -141,19 +142,7 @@ impl<'de> Visitor<'de> for ComponentList<'_> {
     type Value = ();
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("an array of components or null")
-    }
-
-    fn visit_unit<E: de::Error>(self) -> Result<(), E> {
-        Ok(())
-    }
-
-    fn visit_none<E: de::Error>(self) -> Result<(), E> {
-        Ok(())
-    }
-
-    fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
-        deserializer.deserialize_seq(self)
+        f.write_str("an array of components")
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
@@ -172,7 +161,7 @@ struct ComponentSeed<'a> {
     depth: usize,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(field_identifier, rename_all = "camelCase")]
 enum Field {
     #[serde(rename = "type")]
@@ -189,6 +178,18 @@ enum Field {
     #[serde(other)]
     Other,
 }
+
+const FIELDS: [&str; 9] = [
+    "type",
+    "bom-ref",
+    "name",
+    "group",
+    "version",
+    "purl",
+    "licenses",
+    "hashes",
+    "components",
+];
 
 impl<'de> DeserializeSeed<'de> for ComponentSeed<'_> {
     type Value = ();
@@ -209,7 +210,11 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
         let mut raw = RawComponent::default();
         let (mut ty, mut group) = (None::<String>, None::<String>);
+        let mut seen = SeenFields::default();
         while let Some(key) = map.next_key()? {
+            if key != Field::Other {
+                seen.check(key as usize, &FIELDS)?;
+            }
             match key {
                 Field::Type => ty = map.next_value()?,
                 Field::BomRef => raw.key = map.next_value()?,
@@ -239,10 +244,10 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
                         .collect();
                     raw.skipped_items += skipped;
                 }
-                Field::Components => map.next_value_seed(ComponentList {
+                Field::Components => map.next_value_seed(OrNull(ComponentList {
                     builder: &mut *self.builder,
                     depth: self.depth + 1,
-                })?,
+                }))?,
                 Field::Other => {
                     map.next_value::<IgnoredAny>()?;
                 }
@@ -257,20 +262,18 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
         {
             *name = format!("{group}/{name}");
         }
-        self.builder.add(raw);
-        Ok(())
+        self.builder.add(raw)
     }
 }
 
-/// The `dependencies` list (or `null`). Entries and the references in
-/// them are counted; only the dependencies of `root` are kept.
+/// The `dependencies` list. Entries and the references in them are
+/// counted; only the dependencies of `root` are kept. Wrap in [`OrNull`].
 struct DependencyList<'a> {
     builder: &'a mut Builder,
     root: Option<&'a str>,
-    direct: &'a mut BTreeSet<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(field_identifier, rename_all = "camelCase")]
 enum DependencyField {
     Ref,
@@ -279,11 +282,13 @@ enum DependencyField {
     Other,
 }
 
+const DEPENDENCY_FIELDS: [&str; 2] = ["ref", "dependsOn"];
+
 impl<'de> DeserializeSeed<'de> for DependencyList<'_> {
     type Value = ();
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
-        deserializer.deserialize_option(self)
+        deserializer.deserialize_seq(self)
     }
 }
 
@@ -291,26 +296,13 @@ impl<'de> Visitor<'de> for DependencyList<'_> {
     type Value = ();
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("an array of dependencies or null")
-    }
-
-    fn visit_unit<E: de::Error>(self) -> Result<(), E> {
-        Ok(())
-    }
-
-    fn visit_none<E: de::Error>(self) -> Result<(), E> {
-        Ok(())
-    }
-
-    fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
-        deserializer.deserialize_seq(self)
+        f.write_str("an array of dependencies")
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
         while let Some(()) = seq.next_element_seed(Dependency {
             builder: &mut *self.builder,
             root: self.root,
-            direct: &mut *self.direct,
         })? {}
         Ok(())
     }
@@ -320,7 +312,6 @@ impl<'de> Visitor<'de> for DependencyList<'_> {
 struct Dependency<'a> {
     builder: &'a mut Builder,
     root: Option<&'a str>,
-    direct: &'a mut BTreeSet<String>,
 }
 
 impl<'de> DeserializeSeed<'de> for Dependency<'_> {
@@ -342,25 +333,35 @@ impl<'de> Visitor<'de> for Dependency<'_> {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
         let mut reference = None::<String>;
         let mut depends_on = Vec::new();
+        let mut seen = SeenFields::default();
         while let Some(key) = map.next_key()? {
+            if key != DependencyField::Other {
+                seen.check(key as usize, &DEPENDENCY_FIELDS)?;
+            }
             match key {
                 DependencyField::Ref => reference = map.next_value()?,
                 DependencyField::DependsOn => {
                     // Kept if this may be the root: `ref` may come later.
                     let keep = self.root.is_some()
                         && reference.as_deref().is_none_or(|r| Some(r) == self.root);
-                    depends_on = map.next_value_seed(References {
+                    depends_on = map.next_value_seed(OrNull(References {
                         builder: &mut *self.builder,
                         keep,
-                    })?;
+                    }))?;
                 }
                 DependencyField::Other => {
                     map.next_value::<IgnoredAny>()?;
                 }
             }
         }
+        // The buffer was charged to the budget; direct keys are charged
+        // again when they are recorded.
+        let buffered: usize = depends_on.iter().map(|r| entry_cost(r)).sum();
+        self.builder.release(buffered);
         if self.root.is_some() && reference.as_deref() == self.root {
-            self.direct.extend(depends_on);
+            for key in depends_on {
+                self.builder.add_direct(key)?;
+            }
         }
         Ok(())
     }

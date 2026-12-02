@@ -16,11 +16,27 @@ pub const MAX_SBOM_SIZE: usize = 50 * 1024 * 1024;
 
 /// Default maximum number of components in an SBOM.
 ///
-/// A kept component takes about 0.5 to 1 KiB of memory (strings, package
-/// URL, licenses, hashes), so this bounds the model to a few hundred MiB
-/// even when the input packs components into a few bytes each. Real SBOMs,
-/// including large container images, list far fewer components.
+/// Real SBOMs, including large container images, list far fewer
+/// components. Memory is bounded separately by [`MAX_RETAINED_BYTES`].
 pub const MAX_COMPONENTS: usize = 250_000;
+
+/// Default budget for the data kept while an SBOM is read, in bytes.
+///
+/// Each kept component is charged its fixed size (about 320 bytes) plus,
+/// for every string in it (name, version, package URL parts including each
+/// qualifier, licenses, hashes, the `bom-ref`), its length and
+/// [`STRING_COST`], and list entries their size; kept dependency
+/// references and direct dependency keys are charged the same way. The
+/// estimate is close to the real allocation, so peak memory stays near the
+/// input size plus this budget (measured: at most about 150 MiB more than
+/// the input). 128 MiB holds about 150,000 typical components (name,
+/// version, package URL, a license and a hash).
+pub const MAX_RETAINED_BYTES: usize = 128 * 1024 * 1024;
+
+/// Charge for one kept string on top of its length: the minimum
+/// allocation and allocator overhead. Strings in lists are also
+/// charged the size of a `String`.
+pub const STRING_COST: usize = 32;
 
 /// Default maximum nesting depth of CycloneDX `components`.
 pub const MAX_NESTING: usize = 32;
@@ -54,8 +70,8 @@ const MESSAGE_CHARS: usize = 200;
 ///
 /// A JSON document can describe many objects in few bytes (`{},` is three
 /// bytes), so the size limit alone does not bound memory. Array elements
-/// are counted while the document is read, and only a compact form of
-/// each component is kept.
+/// are counted while the document is read, only a compact form of each
+/// component is kept, and the kept data is charged to a memory budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Maximum size of the document in bytes.
@@ -66,6 +82,8 @@ pub struct Limits {
     pub max_components: usize,
     /// Maximum nesting depth of CycloneDX `components` (top level is 1).
     pub max_nesting: usize,
+    /// Budget for the data kept while reading (see [`MAX_RETAINED_BYTES`]).
+    pub max_retained_bytes: usize,
 }
 
 impl Default for Limits {
@@ -74,6 +92,7 @@ impl Default for Limits {
             max_bytes: MAX_SBOM_SIZE,
             max_components: MAX_COMPONENTS,
             max_nesting: MAX_NESTING,
+            max_retained_bytes: MAX_RETAINED_BYTES,
         }
     }
 }
@@ -113,7 +132,8 @@ impl Sbom {
 
     /// Reads a CycloneDX JSON (1.4 to 1.7) document.
     ///
-    /// The format is detected from the content: a top-level `bomFormat` of
+    /// A UTF-8 byte order mark at the start is ignored. The format is
+    /// detected from the content: a top-level `bomFormat` of
     /// `CycloneDX` with a `specVersion`. SPDX documents, CycloneDX XML and
     /// other formats are recognised but not supported yet. Unknown fields
     /// are ignored. Components that cannot be used (no name, name too long)
@@ -125,11 +145,12 @@ impl Sbom {
     ///
     /// - [`Error::SbomTooLarge`] if the document is larger than
     ///   `limits.max_bytes`, has more than `limits.max_components`
-    ///   components or too many dependency references, or components are
-    ///   nested deeper than `limits.max_nesting`;
+    ///   components, too many dependency references or direct dependencies,
+    ///   components nested deeper than `limits.max_nesting`, or more data
+    ///   to keep than `limits.max_retained_bytes`;
     /// - [`Error::SbomInvalid`] if the document is not valid JSON, is
-    ///   nested deeper than the JSON parser allows (128 levels), or a field
-    ///   has the wrong type;
+    ///   nested deeper than the JSON parser allows (128 levels), a field
+    ///   has the wrong type, or a key is repeated in a component;
     /// - [`Error::SbomUnsupported`] if the format or version is not one of
     ///   the above.
     pub fn from_json_bytes_with_limits(
@@ -142,6 +163,7 @@ impl Sbom {
                 limit: limits.max_bytes,
             });
         }
+        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
         if let Some(format) = non_json_format(bytes) {
             return Err(Error::SbomUnsupported {
                 what: format!("{format}; export the SBOM as JSON"),
@@ -179,8 +201,7 @@ impl Sbom {
 
 /// Recognises common SBOM formats that are not JSON.
 fn non_json_format(bytes: &[u8]) -> Option<&'static str> {
-    let start = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    let start = start.trim_ascii_start();
+    let start = bytes.trim_ascii_start();
     if start.starts_with(b"<?xml") || start.starts_with(b"<bom") {
         Some("XML (CycloneDX XML is not supported)")
     } else if start.starts_with(b"SPDXVersion:") {
@@ -261,7 +282,10 @@ pub(super) struct Builder {
     components: Vec<Component>,
     /// The key of each component, in the same order.
     keys: Vec<Option<String>>,
-    direct_keys: Option<BTreeSet<String>>,
+    /// Keys of direct dependencies; empty if the SBOM does not say.
+    direct_keys: BTreeSet<String>,
+    /// Bytes charged with [`Builder::retain`].
+    retained: usize,
     warnings: Vec<Warning>,
     suppressed: usize,
     elements: usize,
@@ -275,17 +299,14 @@ impl Builder {
             limits,
             components: Vec::new(),
             keys: Vec::new(),
-            direct_keys: None,
+            direct_keys: BTreeSet::new(),
+            retained: 0,
             warnings: Vec::new(),
             suppressed: 0,
             elements: 0,
             references: 0,
             fatal: None,
         }
-    }
-
-    pub fn limits(&self) -> &Limits {
-        &self.limits
     }
 
     /// Records a limit error and returns a parser error that stops reading.
@@ -331,10 +352,40 @@ impl Builder {
         Ok(())
     }
 
-    /// Marks components whose key is in `keys` as direct dependencies and
-    /// all other components with a key as not direct.
-    pub fn set_direct(&mut self, keys: BTreeSet<String>) {
-        self.direct_keys = Some(keys);
+    /// Charges `bytes` to the memory budget.
+    pub fn retain<E: de::Error>(&mut self, bytes: usize) -> Result<(), E> {
+        self.retained = self.retained.saturating_add(bytes);
+        if self.retained > self.limits.max_retained_bytes {
+            return Err(self.fail(Error::SbomTooLarge {
+                what: "bytes of data kept in memory",
+                limit: self.limits.max_retained_bytes,
+            }));
+        }
+        Ok(())
+    }
+
+    /// Returns `bytes` charged with [`Builder::retain`] to the budget.
+    pub fn release(&mut self, bytes: usize) {
+        self.retained = self.retained.saturating_sub(bytes);
+    }
+
+    /// Records `key` as a direct dependency of the SBOM's subject. If any
+    /// is recorded, components whose key is recorded are marked direct and
+    /// all other components with a key are marked not direct. Keys longer
+    /// than [`MAX_FIELD_LEN`] are ignored, as for components.
+    pub fn add_direct<E: de::Error>(&mut self, key: String) -> Result<(), E> {
+        if key.len() > MAX_FIELD_LEN || self.direct_keys.contains(&key) {
+            return Ok(());
+        }
+        if self.direct_keys.len() >= self.limits.max_components {
+            return Err(self.fail(Error::SbomTooLarge {
+                what: "direct dependencies",
+                limit: self.limits.max_components,
+            }));
+        }
+        self.retain(str_cost(&key) + 2 * size_of::<String>())?;
+        self.direct_keys.insert(key);
+        Ok(())
     }
 
     /// Records a warning; `message` must already be escaped.
@@ -347,21 +398,24 @@ impl Builder {
     }
 
     /// Validates and adds a component; problems give warnings.
-    pub fn add(&mut self, raw: RawComponent) {
+    ///
+    /// Fails with [`Error::SbomTooLarge`] (through [`Builder::fail`]) if the
+    /// component does not fit in the memory budget.
+    pub fn add<E: de::Error>(&mut self, raw: RawComponent) -> Result<(), E> {
         let Some(name) = raw.name.filter(|n| !n.trim().is_empty()) else {
             let purl = raw.purl.as_deref().unwrap_or("none");
             let purl = snippet(purl, SNIPPET_CHARS);
             self.warn(format!(
                 "skipped a component without a name (package URL: {purl})"
             ));
-            return;
+            return Ok(());
         };
         let label = snippet(&name, SNIPPET_CHARS);
         if name.len() > MAX_FIELD_LEN {
             self.warn(format!(
                 "skipped component `{label}`: name longer than {MAX_FIELD_LEN} bytes"
             ));
-            return;
+            return Ok(());
         }
         let mut component = Component::new(name);
         if let Some(purl) = raw.purl.filter(|p| !p.is_empty()) {
@@ -413,8 +467,10 @@ impl Builder {
             ));
         }
         let key = raw.key.filter(|k| k.len() <= MAX_FIELD_LEN);
+        self.retain(component_cost(&component, key.as_deref()))?;
         self.components.push(component);
         self.keys.push(key);
+        Ok(())
     }
 
     /// Returns a non-empty value of at most [`MAX_FIELD_LEN`] bytes, or
@@ -439,10 +495,10 @@ impl Builder {
                 message: format!("{} more warnings not shown", self.suppressed),
             });
         }
-        if let Some(direct_keys) = &self.direct_keys {
+        if !self.direct_keys.is_empty() {
             for (component, key) in self.components.iter_mut().zip(&self.keys) {
                 // A component without a key cannot be in the graph.
-                component.direct = key.as_ref().map(|k| direct_keys.contains(k));
+                component.direct = key.as_ref().map(|k| self.direct_keys.contains(k));
             }
         }
         let mut sbom = Sbom {
@@ -451,4 +507,59 @@ impl Builder {
         sbom.sort();
         (sbom, self.warnings)
     }
+}
+
+/// The budget charge for keeping `text` in a field of a struct already
+/// charged (see [`MAX_RETAINED_BYTES`]): its heap allocation.
+pub(super) fn str_cost(text: &str) -> usize {
+    text.len() + STRING_COST
+}
+
+/// The budget charge for keeping `text` as an entry of a list: the
+/// allocation and the `String` in the list.
+pub(super) fn entry_cost(text: &str) -> usize {
+    str_cost(text) + size_of::<String>()
+}
+
+/// The budget charge for keeping `component` and its `key`.
+fn component_cost(component: &Component, key: Option<&str>) -> usize {
+    let optional = |text: Option<&str>| text.map_or(0, str_cost);
+    let mut cost = size_of::<Component>()
+        + size_of::<Option<String>>()
+        + str_cost(&component.name)
+        + optional(component.version.as_deref())
+        + optional(key);
+    if let Some(purl) = &component.purl {
+        cost += str_cost(purl.ty())
+            + str_cost(purl.name())
+            + optional(purl.namespace())
+            + optional(purl.version())
+            + optional(purl.subpath());
+        // Key, value and the map entry; B-tree nodes are often half full.
+        cost += purl
+            .qualifiers()
+            .iter()
+            .map(|(key, value)| str_cost(key) + str_cost(value) + 2 * size_of::<(String, String)>())
+            .sum::<usize>();
+    }
+    if let Ecosystem::Other(ty) = &component.ecosystem {
+        cost += str_cost(ty);
+    }
+    cost += component
+        .licenses
+        .iter()
+        .map(|l| entry_cost(l))
+        .sum::<usize>();
+    cost += component
+        .hashes
+        .iter()
+        .map(|hash| {
+            let alg = match &hash.alg {
+                HashAlgorithm::Other(name) => str_cost(name),
+                _ => 0,
+            };
+            size_of::<Hash>() + str_cost(&hash.value) + alg
+        })
+        .sum::<usize>();
+    cost
 }

@@ -11,12 +11,14 @@ the output. The output is then normalised: timestamps become
 2026-01-01T00:00:00Z, the CycloneDX serialNumber and the UUID in the SPDX
 documentNamespace become the nil UUID, and the JSON is pretty-printed.
 The script fails if the output still contains a home or temporary
-directory path or the current user name.
+directory path, the current user name or the host name.
 """
+import getpass
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -42,12 +44,11 @@ FORMATS = {
 }
 
 
-def forbidden_strings(tmp):
-    strings = ["/home/", "/Users/", "/tmp/", tmp]
-    user = os.environ.get("USER", "")
-    if user:
-        strings.append(user)
-    return strings
+def forbidden_strings(*dirs):
+    """Strings that must not appear in a committed SBOM."""
+    strings = ["/home/", "/Users/", "/tmp/", os.path.expanduser("~"), *dirs]
+    strings += [os.environ.get("USER", ""), getpass.getuser(), socket.gethostname()]
+    return [s for s in strings if s]
 
 
 def scrub(path, forbidden):
@@ -72,8 +73,9 @@ def main():
     for project, formats in sorted(FORMATS.items()):
         source = os.path.join(PROJECTS, project)
         tmp = tempfile.mkdtemp(prefix="hullmark-fixture-")
-        out_dir = tempfile.mkdtemp(prefix="hullmark-sbom-")
+        out_dir = None
         try:
+            out_dir = tempfile.mkdtemp(prefix="hullmark-sbom-")
             for name in os.listdir(source):
                 if name.endswith(SUFFIX):
                     shutil.copyfile(
@@ -86,11 +88,12 @@ def main():
                 args += ["-o", f"{fmt}={out}"]
             subprocess.run(args, cwd=tmp, env=env, check=True, timeout=300)
             for (fmt, suffix), (_, out) in zip(formats, raw):
-                scrub(out, forbidden_strings(tmp) + [out_dir])
+                scrub(out, forbidden_strings(tmp, out_dir))
                 shutil.copyfile(out, os.path.join(OUTPUT, f"{project}.{suffix}"))
         finally:
             shutil.rmtree(tmp)
-            shutil.rmtree(out_dir)
+            if out_dir:
+                shutil.rmtree(out_dir)
 
 
 if __name__ == "__main__":

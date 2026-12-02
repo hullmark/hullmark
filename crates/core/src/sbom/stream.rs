@@ -1,4 +1,4 @@
-//! Deserialization seeds that bound memory while an SBOM is read.
+//! Deserialization helpers that bound memory while an SBOM is read.
 //!
 //! Lists from the document are never collected whole: component lists are
 //! streamed into the [`Builder`] (see the format readers), lists of
@@ -11,22 +11,77 @@ use std::marker::PhantomData;
 use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, SeqAccess, Visitor};
 
-use super::read::Builder;
-use crate::error::Error;
+use super::read::{Builder, entry_cost};
 
-/// A list that may be `null` (read as empty) and keeps at most `max`
-/// entries; the value is the entries kept and the number skipped.
+/// Reads `null` as the default value and anything else with the seed `S`,
+/// which reads an array.
+pub(super) struct OrNull<S>(pub S);
+
+impl<'de, S> DeserializeSeed<'de> for OrNull<S>
+where
+    S: DeserializeSeed<'de>,
+    S::Value: Default,
+{
+    type Value = S::Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<S::Value, D::Error> {
+        deserializer.deserialize_option(self)
+    }
+}
+
+impl<'de, S> Visitor<'de> for OrNull<S>
+where
+    S: DeserializeSeed<'de>,
+    S::Value: Default,
+{
+    type Value = S::Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an array or null")
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<S::Value, E> {
+        Ok(S::Value::default())
+    }
+
+    fn visit_none<E: de::Error>(self) -> Result<S::Value, E> {
+        Ok(S::Value::default())
+    }
+
+    fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<S::Value, D::Error> {
+        self.0.deserialize(deserializer)
+    }
+}
+
+/// Fields already seen in an object, to reject repeated keys as derived
+/// `Deserialize` implementations do. `names[i]` is the name of field `i`.
+#[derive(Default)]
+pub(super) struct SeenFields(u64);
+
+impl SeenFields {
+    pub fn check<E: de::Error>(&mut self, index: usize, names: &[&'static str]) -> Result<(), E> {
+        let bit = 1u64 << (index % 64);
+        if self.0 & bit != 0 {
+            return Err(E::duplicate_field(names.get(index).copied().unwrap_or("?")));
+        }
+        self.0 |= bit;
+        Ok(())
+    }
+}
+
+/// An array that keeps at most `max` entries; the value is the entries
+/// kept and the number skipped. Wrap in [`OrNull`].
 pub(super) struct BoundedList<T> {
     max: usize,
     marker: PhantomData<T>,
 }
 
 impl<T> BoundedList<T> {
-    pub fn new(max: usize) -> Self {
-        Self {
+    pub fn new(max: usize) -> OrNull<Self> {
+        OrNull(Self {
             max,
             marker: PhantomData,
-        }
+        })
     }
 }
 
@@ -34,7 +89,7 @@ impl<'de, T: Deserialize<'de>> DeserializeSeed<'de> for BoundedList<T> {
     type Value = (Vec<T>, usize);
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
-        deserializer.deserialize_option(self)
+        deserializer.deserialize_seq(self)
     }
 }
 
@@ -42,19 +97,7 @@ impl<'de, T: Deserialize<'de>> Visitor<'de> for BoundedList<T> {
     type Value = (Vec<T>, usize);
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("an array or null")
-    }
-
-    fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
-        Ok((Vec::new(), 0))
-    }
-
-    fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
-        Ok((Vec::new(), 0))
-    }
-
-    fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
-        deserializer.deserialize_seq(self)
+        f.write_str("an array")
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
@@ -77,10 +120,10 @@ impl<'de, T: Deserialize<'de>> Visitor<'de> for BoundedList<T> {
     }
 }
 
-/// A list of strings that may be `null`; each entry is counted with
+/// An array of strings; each entry is counted with
 /// [`Builder::count_reference`] as it is read. Entries are kept only if
-/// `keep` is true, and then at most `max_components` of them: one
-/// component cannot depend on more components than the limit allows.
+/// `keep` is true; kept entries are charged to the memory budget with
+/// [`Builder::retain`], and the caller releases them. Wrap in [`OrNull`].
 pub(super) struct References<'b> {
     pub builder: &'b mut Builder,
     pub keep: bool,
@@ -90,7 +133,7 @@ impl<'de> DeserializeSeed<'de> for References<'_> {
     type Value = Vec<String>;
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
-        deserializer.deserialize_option(self)
+        deserializer.deserialize_seq(self)
     }
 }
 
@@ -98,19 +141,7 @@ impl<'de> Visitor<'de> for References<'_> {
     type Value = Vec<String>;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("an array of strings or null")
-    }
-
-    fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
-        Ok(Vec::new())
-    }
-
-    fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
-        Ok(Vec::new())
-    }
-
-    fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
-        deserializer.deserialize_seq(self)
+        f.write_str("an array of strings")
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
@@ -121,15 +152,9 @@ impl<'de> Visitor<'de> for References<'_> {
             }
             return Ok(out);
         }
-        let max = self.builder.limits().max_components;
-        while let Some(item) = seq.next_element()? {
+        while let Some(item) = seq.next_element::<String>()? {
             self.builder.count_reference()?;
-            if out.len() >= max {
-                return Err(self.builder.fail(Error::SbomTooLarge {
-                    what: "dependencies of one component",
-                    limit: max,
-                }));
-            }
+            self.builder.retain(entry_cost(&item))?;
             out.push(item);
         }
         Ok(out)

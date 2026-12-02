@@ -36,8 +36,7 @@ original file names, runs `syft scan dir:.` there with update checks off
 replaces timestamps with `2026-01-01T00:00:00Z`, the CycloneDX
 `serialNumber` and the UUID in the SPDX `documentNamespace` with the nil
 UUID, and pretty-prints the JSON. It fails if the output contains a home or
-temporary directory path or the current user name. Check the result for
-host names before committing.
+temporary directory path, the current user name or the host name.
 
 ## `sbom/handwritten/`
 

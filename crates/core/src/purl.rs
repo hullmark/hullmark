@@ -40,7 +40,8 @@
 //! - Only ASCII letters, digits and `.-_~:` are left unencoded; hex digits
 //!   are uppercase.
 //!
-//! Package URLs come from untrusted SBOMs. Input and canonical form are
+//! Package URLs come from untrusted SBOMs. At most [`MAX_QUALIFIERS`]
+//! qualifiers are kept. Input and canonical form are
 //! limited to [`MAX_PURL_LEN`] bytes; components whose total length is
 //! already over the limit are rejected before normalisation, even if it
 //! would shorten them (pypi names). Control, format (bidirectional,
@@ -58,6 +59,11 @@ use crate::text::{is_invisible_or_control as is_forbidden, snippet};
 /// Maximum length in bytes of a package URL, both as input to
 /// [`Purl::parse`] and in canonical form.
 pub const MAX_PURL_LEN: usize = 4096;
+
+/// Maximum number of qualifiers with non-empty values. Real package URLs
+/// have a few (`arch`, `distro`, `repository_url`, ...); each kept
+/// qualifier costs memory, so many short ones are rejected.
+pub const MAX_QUALIFIERS: usize = 32;
 
 /// Number of characters of the input quoted in a [`PurlError`].
 const SNIPPET_CHARS: usize = 80;
@@ -122,6 +128,9 @@ pub enum PurlErrorKind {
     /// Two qualifiers with non-empty values have the same key.
     #[error("duplicate qualifier")]
     DuplicateQualifier,
+    /// More than [`MAX_QUALIFIERS`] qualifiers have non-empty values.
+    #[error("more than {} qualifiers", MAX_QUALIFIERS)]
+    TooManyQualifiers,
     /// A component contains a control, bidirectional or invisible
     /// formatting character after decoding.
     #[error("control or invisible character")]
@@ -317,9 +326,16 @@ impl Purl {
             if !valid_key {
                 return Err(PurlErrorKind::InvalidQualifier);
             }
-            if !value.is_empty() && map.insert(key, value).is_some() {
+            if value.is_empty() {
+                continue;
+            }
+            if map.contains_key(&key) {
                 return Err(PurlErrorKind::DuplicateQualifier);
             }
+            if map.len() >= MAX_QUALIFIERS {
+                return Err(PurlErrorKind::TooManyQualifiers);
+            }
+            map.insert(key, value);
         }
         let purl = Self {
             ty,
@@ -486,7 +502,7 @@ fn encode(f: &mut fmt::Formatter<'_>, s: &str) -> fmt::Result {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_PURL_LEN, Purl, PurlErrorKind};
+    use super::{MAX_PURL_LEN, MAX_QUALIFIERS, Purl, PurlErrorKind};
 
     fn canonical(input: &str) -> String {
         match Purl::parse(input) {
@@ -599,6 +615,8 @@ mod tests {
         let long_input = format!("pkg:npm/{}", "a".repeat(MAX_PURL_LEN));
         let long_canonical = format!("pkg:generic/{}", " a".repeat(2000));
         let long_unicode = format!("pkg:generic/{}", "\u{e9}".repeat(2000));
+        let pairs: Vec<String> = (0..=MAX_QUALIFIERS).map(|i| format!("k{i}=v")).collect();
+        let many_qualifiers = format!("pkg:npm/foo?{}", pairs.join("&"));
         let too_long = PurlErrorKind::TooLong;
         let cases = [
             ("npm/foo", PurlErrorKind::MissingScheme),
@@ -629,6 +647,7 @@ mod tests {
             ("pkg:npm/foo?1a=b", PurlErrorKind::InvalidQualifier),
             ("pkg:npm/foo?a%62=b", PurlErrorKind::InvalidQualifier),
             ("pkg:npm/foo?a=1&A=2", PurlErrorKind::DuplicateQualifier),
+            (&many_qualifiers, PurlErrorKind::TooManyQualifiers),
             ("pkg:npm/foo%0A", PurlErrorKind::ForbiddenCharacter),
             ("pkg:npm/foo?a=%1B[31m", PurlErrorKind::ForbiddenCharacter),
             ("pkg:npm/foo%E2%80%AEcod", PurlErrorKind::ForbiddenCharacter),

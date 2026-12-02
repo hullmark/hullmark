@@ -346,32 +346,136 @@ fn dependency_references_are_limited() {
     );
 }
 
+/// A CycloneDX document with root `root` and the given `dependencies`.
+fn graph(dependencies: &str) -> String {
+    format!(
+        "{{\"bomFormat\": \"CycloneDX\", \"specVersion\": \"1.6\",
+          \"metadata\": {{\"component\": {{\"bom-ref\": \"root\"}}}},
+          \"components\": [{{\"bom-ref\": \"a\", \"name\": \"a\"}},
+                           {{\"bom-ref\": \"b\", \"name\": \"b\"}}],
+          \"dependencies\": {dependencies}}}"
+    )
+}
+
 #[test]
-fn dependencies_of_one_component_are_limited() {
+fn direct_dependencies_are_limited_across_root_entries() {
     let limits = Limits {
         max_components: 2,
         ..Limits::default()
     };
-    // `dependsOn` before `ref`: kept until the entry is known to be the root.
-    let doc = |refs: usize| {
-        let refs = vec!["\"x\""; refs].join(",");
-        format!(
-            "{{\"bomFormat\": \"CycloneDX\", \"specVersion\": \"1.6\",
-              \"metadata\": {{\"component\": {{\"bom-ref\": \"root\"}}}},
-              \"dependencies\": [{{\"dependsOn\": [{refs}], \"ref\": \"root\"}}]}}"
-        )
-    };
-    assert!(Sbom::from_json_bytes_with_limits(doc(2).as_bytes(), &limits).is_ok());
-    let err = Sbom::from_json_bytes_with_limits(doc(3).as_bytes(), &limits).unwrap_err();
+    // `dependsOn` before `ref`, two entries for the root; repeats count once.
+    let fits =
+        graph(r#"[{"dependsOn": ["a", "b"], "ref": "root"}, {"ref": "root", "dependsOn": ["a"]}]"#);
+    let (sbom, _) = Sbom::from_json_bytes_with_limits(fits.as_bytes(), &limits).unwrap();
+    assert!(sbom.components.iter().all(|c| c.direct == Some(true)));
+    let over =
+        graph(r#"[{"dependsOn": ["a", "b"], "ref": "root"}, {"ref": "root", "dependsOn": ["c"]}]"#);
+    let err = Sbom::from_json_bytes_with_limits(over.as_bytes(), &limits).unwrap_err();
     assert!(
         matches!(
             err,
             Error::SbomTooLarge {
-                what: "dependencies of one component",
+                what: "direct dependencies",
                 limit: 2
             }
         ),
         "{err:?}"
+    );
+}
+
+#[test]
+fn only_root_entries_mark_direct_dependencies() {
+    let direct = |dependencies: &str| -> Vec<Option<bool>> {
+        let (sbom, _) = parse(graph(dependencies).as_bytes()).unwrap();
+        sbom.components.iter().map(|c| c.direct).collect()
+    };
+    assert_eq!(
+        direct(r#"[{"dependsOn": ["a"], "ref": "b"}]"#),
+        [None, None]
+    );
+    assert_eq!(
+        direct(r#"[{"dependsOn": ["b"], "ref": "a"}, {"ref": "root", "dependsOn": ["a"]}]"#),
+        [Some(true), Some(false)]
+    );
+    assert_eq!(direct("null"), [None, None]);
+    assert_eq!(
+        direct(r#"[{"ref": "root", "dependsOn": null}]"#),
+        [None, None]
+    );
+    let long = "x".repeat(MAX_FIELD_LEN + 1);
+    assert_eq!(
+        direct(&format!(r#"[{{"ref": "root", "dependsOn": ["{long}"]}}]"#)),
+        [None, None]
+    );
+}
+
+#[test]
+fn repeated_keys_are_invalid() {
+    let docs = [
+        cdx(&[r#"{"name": "a", "purl": "pkg:npm/a@1", "purl": "pkg:npm/evil@2"}"#]),
+        cdx(&[r#"{"name": "a", "name": "b"}"#]),
+        cdx(&[r#"{"name": "a", "components": [], "components": [{"name": "b"}]}"#]),
+        graph(r#"[{"ref": "a", "dependsOn": [], "ref": "root"}]"#),
+        r#"{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [], "components": []}"#
+            .to_owned(),
+    ];
+    for doc in docs {
+        let err = parse(doc.as_bytes()).unwrap_err();
+        assert!(matches!(err, Error::SbomInvalid { .. }), "{err:?}");
+        assert!(err.to_string().contains("duplicate field"), "{err}");
+    }
+}
+
+#[test]
+fn purls_with_many_qualifiers_are_not_kept() {
+    let qualifiers: Vec<String> = (0..300).map(|i| format!("q{i}=1")).collect();
+    let component = format!(
+        r#"{{"name": "a", "purl": "pkg:npm/a@1?{}"}}"#,
+        qualifiers.join("&")
+    );
+    let (sbom, warnings) = parse(cdx(&vec![component.as_str(); 200]).as_bytes()).unwrap();
+    assert_eq!(sbom.components.len(), 200);
+    assert!(sbom.components.iter().all(|c| c.purl.is_none()));
+    assert!(
+        warnings[0].message().contains("more than 32 qualifiers"),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn kept_data_is_limited_by_the_budget() {
+    let limits = |max_retained_bytes| Limits {
+        max_retained_bytes,
+        ..Limits::default()
+    };
+    let bytes = fixture!("npm.cdx-1.6.json");
+    assert!(Sbom::from_json_bytes_with_limits(bytes, &limits(64 * 1024)).is_ok());
+    let err = Sbom::from_json_bytes_with_limits(bytes, &limits(1000)).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::SbomTooLarge {
+                what: "bytes of data kept in memory",
+                limit: 1000
+            }
+        ),
+        "{err:?}"
+    );
+    // Long license lists count as well.
+    let licenses = vec![r#"{"expression": "MIT"}"#; MAX_LIST_ITEMS].join(",");
+    let component = format!(r#"{{"name": "a", "licenses": [{licenses}]}}"#);
+    let doc = cdx(&[component.as_str(); 10]);
+    let err = Sbom::from_json_bytes_with_limits(doc.as_bytes(), &limits(20_000)).unwrap_err();
+    assert!(matches!(err, Error::SbomTooLarge { .. }), "{err:?}");
+}
+
+#[test]
+fn byte_order_mark_is_ignored() {
+    let mut bytes = b"\xEF\xBB\xBF".to_vec();
+    bytes.extend_from_slice(fixture!("cargo.cdx-1.6.json"));
+    assert_eq!(
+        parse(&bytes).unwrap(),
+        parse(fixture!("cargo.cdx-1.6.json")).unwrap()
     );
 }
 
