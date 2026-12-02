@@ -1,0 +1,190 @@
+//! Exit codes of the `hullmark` binary. See `docs/exit-codes.md`.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use assert_cmd::Command;
+
+// Test helpers below may fail loudly: a setup failure must fail the test.
+#[allow(clippy::unwrap_used)]
+fn hullmark() -> Command {
+    let mut cmd = Command::cargo_bin("hullmark").unwrap();
+    cmd.env_remove("NO_COLOR");
+    cmd
+}
+
+/// A fresh directory under Cargo's per-target temp directory, removed on drop.
+struct TestDir(PathBuf);
+
+#[allow(clippy::unwrap_used)]
+impl TestDir {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn with_config(text: &str) -> Self {
+        let dir = Self::new();
+        std::fs::write(dir.0.join("hullmark.toml"), text).unwrap();
+        dir
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        hullmark().current_dir(&self.0).args(args).output().unwrap()
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn help_exits_with_0() {
+    hullmark().arg("--help").assert().code(0);
+    hullmark().args(["check", "--help"]).assert().code(0);
+}
+
+#[test]
+fn version_exits_with_0_and_shows_commit_and_date() {
+    let output = hullmark().arg("--version").output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let prefix = format!("hullmark {} (", env!("CARGO_PKG_VERSION"));
+    let inner = stdout.strip_prefix(&prefix).unwrap().strip_suffix(")\n");
+    let (commit, date) = inner.unwrap().split_once(' ').unwrap();
+    assert!(
+        commit == "unknown" || commit.len() == 12 && commit.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{stdout}"
+    );
+    // build.rs validates the full YYYY-MM-DD shape.
+    assert!(date == "unknown" || date.len() == 10, "{stdout}");
+}
+
+#[test]
+fn usage_errors_exit_with_2() {
+    hullmark().arg("--no-such-flag").assert().code(2);
+    hullmark()
+        .args(["check", "--format", "sarif"])
+        .assert()
+        .code(2);
+    hullmark().args(["check", "-q", "-v"]).assert().code(2);
+    // Without a subcommand the help goes to stderr as a usage error.
+    hullmark().assert().code(2);
+}
+
+#[test]
+fn stubs_exit_with_2_and_a_hint() {
+    let dir = TestDir::new();
+    for name in ["check", "sbom", "vulns", "init"] {
+        let output = dir.run(&[name, "--offline", "--no-color", "--format", "json"]);
+        assert_eq!(output.status.code(), Some(2));
+        let err = stderr(&output);
+        assert!(
+            err.contains(&format!("`{name}` is not implemented yet")),
+            "{err}"
+        );
+        assert!(err.contains("hint: "), "{err}");
+    }
+}
+
+#[test]
+fn valid_config_file_is_accepted() {
+    let dir = TestDir::with_config("format = \"markdown\"\noffline = true\n");
+    let output = dir.run(&["check"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("not implemented yet"));
+}
+
+#[test]
+fn broken_config_file_exits_with_2() {
+    let dir = TestDir::with_config("format = \n");
+    let output = dir.run(&["check"]);
+    assert_eq!(output.status.code(), Some(2));
+    let err = stderr(&output);
+    assert!(
+        err.contains("invalid configuration file hullmark.toml"),
+        "{err}"
+    );
+    assert!(err.contains("hint: "), "{err}");
+}
+
+#[test]
+fn unknown_config_key_exits_with_2() {
+    let dir = TestDir::with_config("colour = true\n");
+    let output = dir.run(&["vulns"]);
+    assert_eq!(output.status.code(), Some(2));
+    let err = stderr(&output);
+    assert!(err.contains("hullmark.toml"), "{err}");
+    assert!(err.contains("colour"), "{err}");
+}
+
+#[test]
+fn config_text_cannot_inject_terminal_or_ci_commands() {
+    let payload = "\\u001b[31m\\u001b]8;;x\\u0007a\\n::error title=x::injected";
+    for text in [
+        format!("\"{payload}\" = 1\n"),
+        format!("format = \"{payload}\"\n"),
+    ] {
+        let dir = TestDir::with_config(&text);
+        let output = dir.run(&["check"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(!output.stderr.contains(&0x1b), "{}", stderr(&output));
+        let err = stderr(&output);
+        assert!(err.contains("injected"), "{err}");
+        assert!(!err.lines().any(|l| l.starts_with("::")), "{err}");
+    }
+}
+
+#[test]
+fn not_a_regular_file_exits_with_2() {
+    let dir = TestDir::new();
+    std::fs::create_dir(dir.0.join("hullmark.toml")).unwrap();
+    let output = dir.run(&["check"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("not a regular file"));
+}
+
+#[test]
+fn explicit_config_replaces_the_local_file() {
+    let dir = TestDir::with_config("this is not toml");
+    std::fs::write(dir.0.join("other.toml"), "offline = true\n").unwrap();
+    let output = dir.run(&["check", "--config", "other.toml"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("not implemented yet"));
+}
+
+#[test]
+fn missing_explicit_config_exits_with_2() {
+    let dir = TestDir::new();
+    let output = dir.run(&["check", "--config", "other.toml"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("other.toml not found"));
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_config_exits_with_3() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TestDir::with_config("offline = true\n");
+    let path = dir.0.join("hullmark.toml");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&path).is_ok() {
+        eprintln!("running with permissions that ignore file modes; skipping");
+        return;
+    }
+    let output = dir.run(&["check"]);
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+    assert!(stderr(&output).contains("hint: check the file permissions"));
+}

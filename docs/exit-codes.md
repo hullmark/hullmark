@@ -1,0 +1,19 @@
+# Exit codes
+
+`hullmark` uses a small, stable set of exit codes so that scripts and CI jobs can react to the result.
+
+| Code | Meaning | When |
+|---:|---|---|
+| 0 | Success | The command finished. `--help` and `--version` also exit with 0. |
+| 1 | Findings above the threshold | The command ran and found issues above the threshold. Reserved for `check` and `vulns`; no command returns it yet. |
+| 2 | Usage or configuration error | Unknown flag or subcommand, invalid flag value, conflicting flags (`--quiet` with `--verbose`), no subcommand, a subcommand that is not implemented yet, a missing file passed with `--config`, or an invalid [configuration file](configuration.md): bad TOML, unknown key, invalid value, not UTF-8, larger than 1 MiB, not a regular file, or a symbolic link found in the current directory. |
+| 3 | Network or I/O error | A file could not be read, for example because of its permissions. Network failures will use this code once vulnerability lookups exist. |
+
+Errors are printed to standard error as two lines: the message and a hint on what to do next.
+
+```text
+error: `check` is not implemented yet
+hint: this command is a placeholder in this early version; see CHANGELOG.md for progress
+```
+
+Text taken from files, such as keys and values from `hullmark.toml`, is printed with control characters escaped (for example `\n` or `\u{1b}`), so it cannot add lines to a CI log or change the terminal.
