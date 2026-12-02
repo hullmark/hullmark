@@ -467,6 +467,26 @@ fn kept_data_is_limited_by_the_budget() {
     let doc = cdx(&[component.as_str(); 10]);
     let err = Sbom::from_json_bytes_with_limits(doc.as_bytes(), &limits(20_000)).unwrap_err();
     assert!(matches!(err, Error::SbomTooLarge { .. }), "{err:?}");
+    let without_licenses = cdx(&[r#"{"name": "a"}"#; 10]);
+    assert!(
+        Sbom::from_json_bytes_with_limits(without_licenses.as_bytes(), &limits(20_000)).is_ok()
+    );
+}
+
+#[test]
+fn depends_on_must_hold_strings_in_any_key_order() {
+    for dependencies in [
+        r#"[{"ref": "a", "dependsOn": [1]}]"#,
+        r#"[{"dependsOn": [1], "ref": "a"}]"#,
+        r#"[{"ref": "root", "dependsOn": [1]}]"#,
+        r#"[{"dependsOn": [1], "ref": "root"}]"#,
+    ] {
+        let err = parse(graph(dependencies).as_bytes()).unwrap_err();
+        assert!(
+            matches!(err, Error::SbomInvalid { .. }),
+            "{dependencies}: {err:?}"
+        );
+    }
 }
 
 #[test]

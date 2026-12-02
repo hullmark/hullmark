@@ -47,8 +47,17 @@ FORMATS = {
 def forbidden_strings(*dirs):
     """Strings that must not appear in a committed SBOM."""
     strings = ["/home/", "/Users/", "/tmp/", os.path.expanduser("~"), *dirs]
-    strings += [os.environ.get("USER", ""), getpass.getuser(), socket.gethostname()]
-    return [s for s in strings if s]
+    strings += [os.environ.get("USER", ""), getpass.getuser()]
+    strings += [socket.gethostname(), socket.getfqdn()]
+    return sorted({s.lower() for s in strings if s})
+
+
+def contains(text, needle):
+    """Case-insensitive search; names of up to 3 characters only as whole
+    words, so that a short login does not match ordinary text."""
+    if len(needle) <= 3:
+        return re.search(r"\b" + re.escape(needle) + r"\b", text) is not None
+    return needle in text
 
 
 def scrub(path, forbidden):
@@ -61,8 +70,9 @@ def scrub(path, forbidden):
         doc["creationInfo"]["created"] = FIXED_TIME
         doc["documentNamespace"] = UUID.sub(FIXED_UUID, doc["documentNamespace"])
     text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+    lowered = text.lower()
     for needle in forbidden:
-        if needle in text:
+        if contains(lowered, needle):
             sys.exit(f"{os.path.basename(path)} contains {needle!r}; not written")
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)

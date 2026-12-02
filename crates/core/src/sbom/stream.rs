@@ -147,7 +147,8 @@ impl<'de> Visitor<'de> for References<'_> {
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
         let mut out = Vec::new();
         if !self.keep {
-            while seq.next_element::<IgnoredAny>()?.is_some() {
+            // Still only strings: validity must not depend on key order.
+            while seq.next_element::<SkipString>()?.is_some() {
                 self.builder.count_reference()?;
             }
             return Ok(out);
@@ -158,5 +159,26 @@ impl<'de> Visitor<'de> for References<'_> {
             out.push(item);
         }
         Ok(out)
+    }
+}
+
+/// A string that is checked but not stored.
+struct SkipString;
+
+impl<'de> Deserialize<'de> for SkipString {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_str(SkipString)
+    }
+}
+
+impl Visitor<'_> for SkipString {
+    type Value = SkipString;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a string")
+    }
+
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<SkipString, E> {
+        Ok(SkipString)
     }
 }

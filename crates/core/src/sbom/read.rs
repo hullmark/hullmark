@@ -22,15 +22,17 @@ pub const MAX_COMPONENTS: usize = 250_000;
 
 /// Default budget for the data kept while an SBOM is read, in bytes.
 ///
-/// Each kept component is charged its fixed size (about 320 bytes) plus,
-/// for every string in it (name, version, package URL parts including each
-/// qualifier, licenses, hashes, the `bom-ref`), its length and
-/// [`STRING_COST`], and list entries their size; kept dependency
-/// references and direct dependency keys are charged the same way. The
-/// estimate is close to the real allocation, so peak memory stays near the
-/// input size plus this budget (measured: at most about 150 MiB more than
-/// the input). 128 MiB holds about 150,000 typical components (name,
-/// version, package URL, a license and a hash).
+/// Each kept component is charged 1.5 times its fixed size (272 bytes,
+/// plus its key) for list growth and sorting, and for every string in it
+/// (name, version, package URL parts, licenses, hashes, the `bom-ref`) its
+/// length and [`STRING_COST`]; list entries are charged their size, and
+/// package URL qualifiers whole B-tree nodes. Kept dependency references
+/// and direct dependency keys are charged the same way.
+///
+/// Measured with hostile 5 to 50 MiB inputs, peak memory stayed below the
+/// input size plus 130 MB. The budget holds about 190,000 components with
+/// a name, version, `bom-ref` and package URL, or about 85,000 that also
+/// have a license, a hash and a package URL qualifier.
 pub const MAX_RETAINED_BYTES: usize = 128 * 1024 * 1024;
 
 /// Charge for one kept string on top of its length: the minimum
@@ -150,7 +152,8 @@ impl Sbom {
     ///   to keep than `limits.max_retained_bytes`;
     /// - [`Error::SbomInvalid`] if the document is not valid JSON, is
     ///   nested deeper than the JSON parser allows (128 levels), a field
-    ///   has the wrong type, or a key is repeated in a component;
+    ///   has the wrong type, or a key is repeated in a component, in an
+    ///   entry of `dependencies` or at the top level;
     /// - [`Error::SbomUnsupported`] if the format or version is not one of
     ///   the above.
     pub fn from_json_bytes_with_limits(
@@ -466,6 +469,9 @@ impl Builder {
                 raw.skipped_items
             ));
         }
+        // Up to 64 entries were pushed one by one; keep only what is used.
+        component.licenses.shrink_to_fit();
+        component.hashes.shrink_to_fit();
         let key = raw.key.filter(|k| k.len() <= MAX_FIELD_LEN);
         self.retain(component_cost(&component, key.as_deref()))?;
         self.components.push(component);
@@ -524,8 +530,11 @@ pub(super) fn entry_cost(text: &str) -> usize {
 /// The budget charge for keeping `component` and its `key`.
 fn component_cost(component: &Component, key: Option<&str>) -> usize {
     let optional = |text: Option<&str>| text.map_or(0, str_cost);
-    let mut cost = size_of::<Component>()
-        + size_of::<Option<String>>()
+    // The component and its key are charged 1.5 times: the component list
+    // grows by doubling (unused capacity is not touched, so it costs little
+    // real memory) and sorting in `finish` takes a buffer of up to half the
+    // list.
+    let mut cost = (size_of::<Component>() + size_of::<Option<String>>()) * 3 / 2
         + str_cost(&component.name)
         + optional(component.version.as_deref())
         + optional(key);
@@ -535,16 +544,21 @@ fn component_cost(component: &Component, key: Option<&str>) -> usize {
             + optional(purl.namespace())
             + optional(purl.version())
             + optional(purl.subpath());
-        // Key, value and the map entry; B-tree nodes are often half full.
-        cost += purl
-            .qualifiers()
+        // A B-tree node holds up to 11 entries and, after splits, at least
+        // 5; a map with one entry already allocates a whole node.
+        let qualifiers = purl.qualifiers();
+        cost += qualifiers.len().div_ceil(5) * (11 * size_of::<(String, String)>() + 16);
+        cost += qualifiers
             .iter()
-            .map(|(key, value)| str_cost(key) + str_cost(value) + 2 * size_of::<(String, String)>())
+            .map(|(key, value)| str_cost(key) + str_cost(value))
             .sum::<usize>();
     }
     if let Ecosystem::Other(ty) = &component.ecosystem {
         cost += str_cost(ty);
     }
+    // The list allocations themselves (lists are shrunk to their length).
+    let lists = [component.licenses.len(), component.hashes.len()];
+    cost += lists.iter().filter(|len| **len > 0).count() * STRING_COST;
     cost += component
         .licenses
         .iter()

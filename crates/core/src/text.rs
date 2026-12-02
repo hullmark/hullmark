@@ -2,8 +2,9 @@
 
 /// Escapes text for safe output to a terminal or a CI log.
 ///
-/// Characters for which [`is_invisible_or_control`] is true are replaced
-/// with their escaped form (`\n`, `\r`, `\t`, otherwise `\u{1b}`,
+/// Control characters (Cc), format characters (Cf), line and paragraph
+/// separators and other invisible characters (the set the package URL
+/// parser rejects) are replaced with their escaped form (`\n`, `\r`, `\t`, otherwise `\u{1b}`,
 /// `\u{2028}`, ...), so untrusted input cannot start new log lines (for
 /// example CI workflow commands such as `::error::`), emit ANSI or OSC
 /// sequences, reorder the displayed text or hide characters. Other
