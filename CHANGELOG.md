@@ -15,5 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hullmark` reads `hullmark.toml` from the current directory, or the file passed with `--config`; command-line flags take precedence over the file. See `docs/configuration.md`.
 - `--version` shows the commit and the commit date.
 - Core library: an error type and reading of the optional `hullmark.toml` configuration file (`format`, `offline`, `cache_dir`). Unknown keys, files over 1 MiB, files that are not regular files, and a `cache_dir` that is absolute or contains `..` are rejected; a relative `cache_dir` is resolved against the directory of the file. Error messages escape control characters taken from the file.
+- Core library: a package URL (purl) parser that normalises purls to their canonical form, including type-specific rules for npm, PyPI, GitHub, Composer, Debian and other package types. Package URLs longer than 4096 bytes or containing control characters are rejected.
 - README, contributing guide, security policy and this changelog.
 - Continuous integration (formatting, clippy, tests, MSRV 1.98 check, wasm32 build, cargo-deny and cargo-audit) and a dependency policy in `deny.toml`: permissive licenses only, crates.io as the only source, advisories and yanked crates fail the check. Dependabot proposes weekly Cargo and GitHub Actions updates.
