@@ -5,3 +5,4 @@ expression: "render(fixture!(\"handwritten/app.spdx.json\"))"
 "Jinja2" Some("3.1.4") Some("pkg:pypi/jinja2@3.1.4") PyPI licenses=[] hashes=[] direct=Some(true)
 "requests" Some("2.32.3") Some("pkg:pypi/requests@2.32.3") PyPI licenses=["Apache-2.0"] hashes=["Sha256:70761cfe03c7"] direct=Some(true)
 "urllib3" Some("2.2.3") Some("pkg:pypi/urllib3@2.2.3") PyPI licenses=["MIT"] hashes=[] direct=Some(false)
+warning: the described package `demo-app` is treated as the product and not checked

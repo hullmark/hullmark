@@ -43,8 +43,9 @@ pub const STRING_COST: usize = 32;
 /// Default maximum nesting depth of CycloneDX `components`.
 pub const MAX_NESTING: usize = 32;
 
-/// Maximum number of licenses and of hashes kept per component. Further
-/// entries are skipped with one warning per component: they are not
+/// Maximum number of licenses, of hashes and of package URL references
+/// kept per component. Further entries are skipped with one warning per
+/// component: they are not
 /// needed to look up vulnerabilities, and rejecting the whole SBOM would
 /// be out of proportion.
 pub const MAX_LIST_ITEMS: usize = 64;
@@ -201,6 +202,11 @@ impl Sbom {
                     message: "document has both `bomFormat` and `spdxVersion`".to_owned(),
                 });
             }
+            (None, None) if probe.context.is_some_and(|c| c.0) => {
+                return Err(Error::SbomUnsupported {
+                    what: "SPDX 3 (JSON-LD); export the SBOM as SPDX 2.3 JSON".to_owned(),
+                });
+            }
             (None, None) => {
                 return Err(Error::SbomUnsupported {
                     what: "neither `bomFormat` (CycloneDX) nor `spdxVersion` (SPDX) found"
@@ -231,6 +237,69 @@ struct Probe {
     bom_format: Option<String>,
     spec_version: Option<String>,
     spdx_version: Option<String>,
+    /// JSON-LD context, as in SPDX 3.
+    #[serde(rename = "@context")]
+    context: Option<MentionsSpdx>,
+}
+
+/// Whether a JSON value contains a string mentioning `spdx.org`. Nothing
+/// is stored; nesting is bounded by the parser.
+struct MentionsSpdx(bool);
+
+impl<'de> Deserialize<'de> for MentionsSpdx {
+    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(MentionsSpdxVisitor)
+    }
+}
+
+struct MentionsSpdxVisitor;
+
+impl<'de> de::Visitor<'de> for MentionsSpdxVisitor {
+    type Value = MentionsSpdx;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("any JSON value")
+    }
+
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<MentionsSpdx, E> {
+        Ok(MentionsSpdx(text.contains("spdx.org")))
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<MentionsSpdx, E> {
+        Ok(MentionsSpdx(false))
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<MentionsSpdx, E> {
+        Ok(MentionsSpdx(false))
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<MentionsSpdx, E> {
+        Ok(MentionsSpdx(false))
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<MentionsSpdx, E> {
+        Ok(MentionsSpdx(false))
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<MentionsSpdx, E> {
+        Ok(MentionsSpdx(false))
+    }
+
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<MentionsSpdx, A::Error> {
+        let mut found = false;
+        while let Some(MentionsSpdx(item)) = seq.next_element()? {
+            found |= item;
+        }
+        Ok(MentionsSpdx(found))
+    }
+
+    fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<MentionsSpdx, A::Error> {
+        let mut found = false;
+        while let Some((de::IgnoredAny, MentionsSpdx(value))) = map.next_entry()? {
+            found |= value;
+        }
+        Ok(MentionsSpdx(found))
+    }
 }
 
 /// Deserializes a whole document into `T`. Only for small types: unknown
@@ -284,7 +353,8 @@ pub(super) struct RawComponent {
     pub licenses: Vec<String>,
     /// Algorithm and value.
     pub hashes: Vec<(String, String)>,
-    /// Licenses and hashes skipped beyond [`MAX_LIST_ITEMS`].
+    /// Licenses, hashes and package URL references skipped beyond
+    /// [`MAX_LIST_ITEMS`].
     pub skipped_items: usize,
 }
 

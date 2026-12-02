@@ -645,7 +645,7 @@ fn cyclonedx_and_spdx_list_the_same_packages() {
         assert!(cdx_purls.len() >= 3, "{cdx_purls:?}");
         assert_eq!(cdx_purls, purls(spdx));
         // Same components, including the ones without a purl.
-        assert_eq!(parse(cdx).unwrap(), parse(spdx).unwrap());
+        assert_eq!(parse(cdx).unwrap().0, parse(spdx).unwrap().0);
     }
 }
 
@@ -682,26 +682,98 @@ fn spdx_relationships_may_come_first() {
                      {"SPDXID": "SPDXRef-lib", "name": "lib"},
                      {"SPDXID": "SPDXRef-other", "name": "other"}],
         "spdxVersion": "SPDX-2.3"}"#;
-    let (sbom, _) = parse(doc.as_bytes()).unwrap();
+    let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
     let direct: Vec<(&str, Option<bool>)> = sbom
         .components
         .iter()
         .map(|c| (c.name.as_str(), c.direct))
         .collect();
     assert_eq!(direct, [("lib", Some(true)), ("other", Some(false))]);
+    assert_eq!(
+        warnings[0].message(),
+        "the described package `app` is treated as the product and not checked"
+    );
 }
 
 #[test]
-fn spdx_with_two_described_packages_has_no_direct_flags() {
+fn spdx_with_two_described_packages_keeps_them_as_components() {
     let doc = r#"{"spdxVersion": "SPDX-2.3", "documentDescribes": ["SPDXRef-a", "SPDXRef-b"],
         "packages": [{"SPDXID": "SPDXRef-a", "name": "a"}, {"SPDXID": "SPDXRef-b", "name": "b"},
                      {"SPDXID": "SPDXRef-c", "name": "c"}],
         "relationships": [{"spdxElementId": "SPDXRef-a", "relationshipType": "DEPENDS_ON",
                            "relatedSpdxElement": "SPDXRef-c"}]}"#;
-    let (sbom, _) = parse(doc.as_bytes()).unwrap();
-    assert_eq!(sbom.components.len(), 1);
-    assert_eq!(sbom.components[0].name, "c");
-    assert_eq!(sbom.components[0].direct, None);
+    let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+    let names: Vec<&str> = sbom.components.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["a", "b", "c"]);
+    assert!(sbom.components.iter().all(|c| c.direct.is_none()));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // All packages described: all stay components.
+    let doc = r#"{"spdxVersion": "SPDX-2.3", "documentDescribes": ["SPDXRef-a", "SPDXRef-b"],
+        "packages": [{"SPDXID": "SPDXRef-a", "name": "a"}, {"SPDXID": "SPDXRef-b", "name": "b"}]}"#;
+    assert_eq!(parse(doc.as_bytes()).unwrap().0.components.len(), 2);
+}
+
+#[test]
+fn spdx_single_described_package_is_the_product() {
+    // The document itself is not a package, even if described.
+    let doc = r#"{"spdxVersion": "SPDX-2.3", "documentDescribes": ["SPDXRef-app"],
+        "packages": [{"SPDXID": "SPDXRef-app", "name": "app\u001b[2J",
+                      "externalRefs": [{"referenceType": "purl",
+                                        "referenceLocator": "pkg:npm/app@1"}]}],
+        "relationships": [{"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBED_BY",
+                           "relatedSpdxElement": "SPDXRef-DOCUMENT"}]}"#;
+    let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+    assert!(sbom.components.is_empty());
+    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
+    assert_eq!(
+        messages,
+        [
+            "the described package `app\\u{1b}[2J` is treated as the product and not checked",
+            "the SBOM lists no components"
+        ]
+    );
+}
+
+#[test]
+fn spdx_dependencies_in_any_scope_are_direct() {
+    let packages = r#"[{"SPDXID": "app", "name": "app"}, {"SPDXID": "a", "name": "a"},
+        {"SPDXID": "b", "name": "b"}, {"SPDXID": "c", "name": "c"}, {"SPDXID": "d", "name": "d"}]"#;
+    let relationships = r#"[
+        {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "app"},
+        {"spdxElementId": "app", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "a"},
+        {"spdxElementId": "b", "relationshipType": "RUNTIME_DEPENDENCY_OF", "relatedSpdxElement": "app"},
+        {"spdxElementId": "c", "relationshipType": "TEST_DEPENDENCY_OF", "relatedSpdxElement": "app"},
+        {"spdxElementId": "app", "relationshipType": "CONTAINS", "relatedSpdxElement": "d"}]"#;
+    let (sbom, _) = parse(spdx(packages, relationships).as_bytes()).unwrap();
+    let direct: Vec<Option<bool>> = sbom.components.iter().map(|c| c.direct).collect();
+    assert_eq!(direct, [Some(true), Some(true), Some(true), Some(false)]);
+}
+
+#[test]
+fn spdx_file_packages_are_skipped() {
+    let packages = r#"[{"name": "a"}, {"name": "f", "primaryPackagePurpose": "FILE"}]"#;
+    let (sbom, _) = parse(spdx(packages, "[]").as_bytes()).unwrap();
+    let names: Vec<&str> = sbom.components.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["a"]);
+}
+
+#[test]
+fn spdx_purl_after_many_other_references_is_kept() {
+    let cpe = r#"{"referenceType": "cpe23Type", "referenceLocator": "cpe:2.3:a:apache:log4j:2.14.1:*:*:*:*:*:*:*"}"#;
+    let mut refs = vec![cpe; MAX_LIST_ITEMS + 1];
+    let purl = r#"{"referenceType": "purl", "referenceLocator": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"}"#;
+    refs.push(purl);
+    let packages = format!(
+        r#"[{{"name": "log4j-core", "externalRefs": [{}]}}]"#,
+        refs.join(",")
+    );
+    let (sbom, warnings) = parse(spdx(&packages, "[]").as_bytes()).unwrap();
+    let purl = sbom.components[0].purl.as_ref().map(ToString::to_string);
+    assert_eq!(
+        purl.as_deref(),
+        Some("pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1")
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
 }
 
 #[test]
@@ -718,19 +790,74 @@ fn spdx_null_and_missing_lists() {
 }
 
 #[test]
-fn spdx_several_purls_use_the_first_with_a_warning() {
+fn spdx_several_purls_use_the_first_valid_with_a_warning() {
     let packages = r#"[{"name": "a", "externalRefs": [
         {"referenceType": "cpe23Type", "referenceLocator": "cpe:2.3:a:x:a:1:*:*:*:*:*:*:*"},
+        {"referenceType": "purl", "referenceLocator": "npm/broken"},
         {"referenceType": "purl", "referenceLocator": "pkg:npm/a@1"},
         {"referenceType": "purl", "referenceLocator": "pkg:npm/a@1"},
-        {"referenceType": "purl", "referenceLocator": "pkg:npm/evil@2"}]}]"#;
+        {"referenceType": "purl", "referenceLocator": "pkg:npm/evil@2"},
+        {"referenceType": "purl", "referenceLocator": "pkg:npm/evil@3"}]}]"#;
     let (sbom, warnings) = parse(spdx(packages, "[]").as_bytes()).unwrap();
     let purl = sbom.components[0].purl.as_ref().map(ToString::to_string);
     assert_eq!(purl.as_deref(), Some("pkg:npm/a@1"));
+    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
     assert_eq!(
-        warnings[0].message(),
-        "component `a`: 1 more package URLs ignored, using the first"
+        messages,
+        [
+            "component `a`: invalid package URL `npm/broken`: it must start with `pkg:`",
+            "component `a`: ignored 2 other package URL(s) that differ from the first valid one"
+        ]
     );
+}
+
+#[test]
+fn spdx_described_packages_are_limited() {
+    let limits = Limits {
+        max_components: 2,
+        ..Limits::default()
+    };
+    let read = |ids: &[&str]| {
+        let doc = format!(
+            r#"{{"spdxVersion": "SPDX-2.3", "documentDescribes": [{}]}}"#,
+            ids.iter()
+                .map(|id| format!("\"{id}\""))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        Sbom::from_json_bytes_with_limits(doc.as_bytes(), &limits)
+    };
+    assert!(read(&["a", "b"]).is_ok());
+    let err = read(&["a", "b", "c"]).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::SbomTooLarge {
+                what: "described packages",
+                limit: 2
+            }
+        ),
+        "{err:?}"
+    );
+    // Identifiers in documentDescribes count as references (10 per component).
+    let many: Vec<&str> = vec!["a"; 21];
+    let err = read(&many).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::SbomTooLarge {
+                what: "dependency references",
+                limit: 20
+            }
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn spdx_3_is_unsupported() {
+    let err = parse(fixture!("handwritten/spdx-3.json")).unwrap_err();
+    assert!(err.to_string().contains("SPDX 3"), "{err}");
 }
 
 #[test]
