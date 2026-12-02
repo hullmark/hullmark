@@ -9,10 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Cargo workspace skeleton: `hullmark-core` library, `hullmark` command-line tool (`--help` and `--version` only) and a placeholder `hullmark-wasm` crate.
+- Cargo workspace skeleton: `hullmark-core` library, `hullmark` command-line tool and a placeholder `hullmark-wasm` crate.
 - Command-line skeleton: placeholder subcommands `check`, `sbom`, `vulns` and `init`; global options `--format <table|json|markdown>`, `--offline`, `--cache-dir`, `--config`, `--no-color` (and the `NO_COLOR` environment variable), `-q/--quiet` and `-v/--verbose`.
-- Documented exit codes (0 ok, 1 findings, 2 usage or configuration error, 3 network or I/O error) in `docs/exit-codes.md`; errors are printed with a hint.
-- `hullmark` reads `hullmark.toml` from the current directory, or the file passed with `--config`; command-line flags take precedence over the file.
+- Documented exit codes (0 ok, 1 findings, 2 usage or configuration error, 3 network or I/O error) in `docs/exit-codes.md`. Errors are printed with a hint, and control characters from files are escaped.
+- `hullmark` reads `hullmark.toml` from the current directory, or the file passed with `--config`; command-line flags take precedence over the file. See `docs/configuration.md`.
 - `--version` shows the commit and the commit date.
 - Core library: an error type and reading of the optional `hullmark.toml` configuration file (`format`, `offline`, `cache_dir`). Unknown keys, files over 1 MiB, files that are not regular files, and a `cache_dir` that is absolute or contains `..` are rejected; a relative `cache_dir` is resolved against the directory of the file. Error messages escape control characters taken from the file.
 - README, contributing guide, security policy and this changelog.
