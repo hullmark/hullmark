@@ -3,6 +3,14 @@
 //! Domain logic lives here: SBOM model and parsers, vulnerability lookups,
 //! the readiness checklist and reports. This crate has no terminal code.
 
+pub mod config;
+mod error;
+mod text;
+
+pub use config::{Config, OutputFormat};
+pub use error::{Error, Result};
+pub use text::escape_for_terminal;
+
 /// The version of this crate, taken from `Cargo.toml` at build time.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

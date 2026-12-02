@@ -8,5 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+toml.workspace = true
+
 [lints]
 workspace = true
