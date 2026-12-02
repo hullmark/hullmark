@@ -256,7 +256,8 @@ mod tests {
             unreachable!("valid purl");
         };
         let component = Component::from_purl(purl);
-        assert_eq!(component.name, "@angular/core");
+        // npm names keep their case (ECMA-427 npm type definition).
+        assert_eq!(component.name, "@Angular/core");
         assert_eq!(component.version.as_deref(), Some("17.0.0"));
         assert_eq!(component.ecosystem, Ecosystem::Npm);
         assert_eq!(component.ecosystem.osv_name(), Some("npm"));
