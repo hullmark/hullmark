@@ -5,10 +5,12 @@
 
 pub mod config;
 mod error;
+pub mod purl;
 mod text;
 
 pub use config::{Config, OutputFormat};
 pub use error::{Error, Result};
+pub use purl::{Purl, PurlError};
 pub use text::escape_for_terminal;
 
 /// The version of this crate, taken from `Cargo.toml` at build time.
