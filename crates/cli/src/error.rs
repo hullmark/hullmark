@@ -80,14 +80,12 @@ impl CliError {
                 "fix, replace with a regular file, or remove it; supported keys: format, offline, cache_dir"
             }
             Self::Core(E::SbomInvalid { .. }) => {
-                "check that the file is a complete CycloneDX or SPDX JSON document"
+                "check that the file is a complete CycloneDX JSON document"
             }
             Self::Core(E::SbomTooLarge { .. }) => {
                 "the SBOM exceeds a safety limit; check that this is the right file"
             }
-            Self::Core(E::SbomUnsupported { .. }) => {
-                "supported formats: CycloneDX JSON 1.4 to 1.6 and SPDX JSON 2.2 and 2.3"
-            }
+            Self::Core(E::SbomUnsupported { .. }) => "supported format: CycloneDX JSON 1.4 to 1.7",
             Self::Core(E::Io { .. }) => "check the file permissions",
         }
     }

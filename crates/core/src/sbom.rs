@@ -8,9 +8,11 @@
 
 mod cyclonedx;
 mod read;
+mod stream;
 
 pub use read::{
-    Limits, MAX_COMPONENTS, MAX_FIELD_LEN, MAX_NESTING, MAX_SBOM_SIZE, MAX_WARNINGS, Warning,
+    Limits, MAX_COMPONENTS, MAX_FIELD_LEN, MAX_LIST_ITEMS, MAX_NESTING, MAX_SBOM_SIZE,
+    MAX_WARNINGS, REFERENCES_PER_COMPONENT, Warning,
 };
 
 use crate::purl::Purl;

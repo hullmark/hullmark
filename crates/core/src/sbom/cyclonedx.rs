@@ -1,4 +1,4 @@
-//! CycloneDX JSON (1.4 to 1.6) reader.
+//! CycloneDX JSON (1.4 to 1.7) reader.
 //!
 //! Reads `components` (including nested `components`), skipping components
 //! of type `file`: they describe files such as lockfiles, not packages.
@@ -8,24 +8,28 @@
 //! Direct dependencies: if `metadata.component` has a `bom-ref` and the
 //! `dependencies` graph lists at least one dependency for it, components
 //! it depends on are direct and all other components with a `bom-ref` are
-//! not. Otherwise
-//! (no root, no graph, or the root has no listed dependencies, as in SBOMs
-//! of a directory) `direct` is unknown.
+//! not. Otherwise (no root, no graph, or the root has no listed
+//! dependencies, as in SBOMs of a directory) `direct` is unknown.
+//!
+//! Components and dependencies are streamed: each list element is counted
+//! and reduced to a [`RawComponent`] as it is read (see [`super::stream`]).
+//! The document is read twice: first for the root `bom-ref`, which may
+//! come after the graph, then for the components and the graph.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use serde::Deserialize;
+use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
-use super::read::{Builder, RawComponent};
-use crate::error::{Error, Result};
+use super::read::{Builder, MAX_LIST_ITEMS, RawComponent, from_json, stream};
+use super::stream::{BoundedList, References};
+use crate::error::Result;
 
+/// The parts of the document read in the first pass.
 #[derive(Deserialize)]
-pub(super) struct Bom {
+struct Head {
     metadata: Option<Metadata>,
-    #[serde(default)]
-    components: Vec<CdxComponent>,
-    #[serde(default)]
-    dependencies: Vec<Dependency>,
 }
 
 #[derive(Deserialize)]
@@ -37,24 +41,6 @@ struct Metadata {
 struct Root {
     #[serde(rename = "bom-ref")]
     bom_ref: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct CdxComponent {
-    #[serde(rename = "type")]
-    ty: Option<String>,
-    #[serde(rename = "bom-ref")]
-    bom_ref: Option<String>,
-    name: Option<String>,
-    group: Option<String>,
-    version: Option<String>,
-    purl: Option<String>,
-    #[serde(default)]
-    licenses: Vec<LicenseChoice>,
-    #[serde(default)]
-    hashes: Vec<CdxHash>,
-    #[serde(default)]
-    components: Vec<CdxComponent>,
 }
 
 #[derive(Deserialize)]
@@ -75,82 +61,307 @@ struct CdxHash {
     content: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Dependency {
-    #[serde(rename = "ref")]
-    reference: Option<String>,
-    #[serde(default)]
-    depends_on: Vec<String>,
-}
-
-/// Adds the components of `bom` to `builder`.
-pub(super) fn read(bom: Bom, builder: &mut Builder) -> Result<()> {
-    let direct = direct_refs(bom.metadata.as_ref(), &bom.dependencies);
-    let max_nesting = builder.limits().max_nesting;
-    // Depth-first with an explicit stack, so nesting cannot overflow the
-    // call stack here; the JSON parser already bounds the depth.
-    let mut stack: Vec<(CdxComponent, usize)> =
-        bom.components.into_iter().rev().map(|c| (c, 1)).collect();
-    while let Some((mut component, depth)) = stack.pop() {
-        if depth > max_nesting {
-            return Err(Error::SbomTooLarge {
-                what: "levels of nested components",
-                limit: max_nesting,
-            });
-        }
-        let children = std::mem::take(&mut component.components);
-        stack.extend(children.into_iter().rev().map(|c| (c, depth + 1)));
-        if component.ty.as_deref() == Some("file") {
-            continue;
-        }
-        builder.add(raw_component(component, direct.as_ref()))?;
+/// Adds the components of the CycloneDX document in `bytes` to `builder`.
+pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
+    let head: Head = from_json(bytes)?;
+    let root = head.metadata.and_then(|m| m.component?.bom_ref);
+    let mut direct = BTreeSet::new();
+    stream(bytes, builder, |deserializer, builder| {
+        deserializer.deserialize_map(Document {
+            builder,
+            root: root.as_deref(),
+            direct: &mut direct,
+        })
+    })?;
+    if root.is_some() && !direct.is_empty() {
+        builder.set_direct(direct);
     }
     Ok(())
 }
 
-/// The `bom-ref`s the root component depends on, if the graph says.
-fn direct_refs<'a>(
-    metadata: Option<&Metadata>,
-    dependencies: &'a [Dependency],
-) -> Option<BTreeSet<&'a str>> {
-    let root = metadata?.component.as_ref()?.bom_ref.as_deref()?;
-    let refs: BTreeSet<&str> = dependencies
-        .iter()
-        .filter(|d| d.reference.as_deref() == Some(root))
-        .flat_map(|d| d.depends_on.iter().map(String::as_str))
-        .collect();
-    (!refs.is_empty()).then_some(refs)
+/// Visits the top-level object.
+struct Document<'a> {
+    builder: &'a mut Builder,
+    root: Option<&'a str>,
+    direct: &'a mut BTreeSet<String>,
 }
 
-fn raw_component(component: CdxComponent, direct: Option<&BTreeSet<&str>>) -> RawComponent {
-    let name = match (component.group, component.name) {
-        (Some(group), Some(name)) if !group.is_empty() && !name.is_empty() => {
-            Some(format!("{group}/{name}"))
+#[derive(Deserialize)]
+#[serde(field_identifier, rename_all = "camelCase")]
+enum TopField {
+    Components,
+    Dependencies,
+    #[serde(other)]
+    Other,
+}
+
+impl<'de> Visitor<'de> for Document<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a CycloneDX document")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while let Some(key) = map.next_key()? {
+            match key {
+                TopField::Components => map.next_value_seed(ComponentList {
+                    builder: &mut *self.builder,
+                    depth: 1,
+                })?,
+                TopField::Dependencies => map.next_value_seed(DependencyList {
+                    builder: &mut *self.builder,
+                    root: self.root,
+                    direct: &mut *self.direct,
+                })?,
+                TopField::Other => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
         }
-        (_, name) => name,
-    };
-    let licenses = component
-        .licenses
-        .into_iter()
-        .filter_map(|choice| {
-            choice
-                .expression
-                .or_else(|| choice.license.and_then(|l| l.id.or(l.name)))
-        })
-        .collect();
-    let hashes = component
-        .hashes
-        .into_iter()
-        .filter_map(|h| Some((h.alg?, h.content?)))
-        .collect();
-    RawComponent {
-        name,
-        version: component.version,
-        purl: component.purl,
-        licenses,
-        hashes,
-        // A component without a `bom-ref` cannot be in the graph.
-        direct: direct.and_then(|refs| component.bom_ref.as_deref().map(|r| refs.contains(r))),
+        Ok(())
+    }
+}
+
+/// A list of components (or `null`) at nesting `depth`.
+struct ComponentList<'a> {
+    builder: &'a mut Builder,
+    depth: usize,
+}
+
+impl<'de> DeserializeSeed<'de> for ComponentList<'_> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_option(self)
+    }
+}
+
+impl<'de> Visitor<'de> for ComponentList<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an array of components or null")
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_none<E: de::Error>(self) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while let Some(()) = seq.next_element_seed(ComponentSeed {
+            builder: &mut *self.builder,
+            depth: self.depth,
+        })? {}
+        Ok(())
+    }
+}
+
+/// One component at nesting `depth`. It is counted, and the depth
+/// checked, before its content is read.
+struct ComponentSeed<'a> {
+    builder: &'a mut Builder,
+    depth: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(field_identifier, rename_all = "camelCase")]
+enum Field {
+    #[serde(rename = "type")]
+    Type,
+    #[serde(rename = "bom-ref")]
+    BomRef,
+    Name,
+    Group,
+    Version,
+    Purl,
+    Licenses,
+    Hashes,
+    Components,
+    #[serde(other)]
+    Other,
+}
+
+impl<'de> DeserializeSeed<'de> for ComponentSeed<'_> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        self.builder.count_component(self.depth)?;
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for ComponentSeed<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a component object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        let mut raw = RawComponent::default();
+        let (mut ty, mut group) = (None::<String>, None::<String>);
+        while let Some(key) = map.next_key()? {
+            match key {
+                Field::Type => ty = map.next_value()?,
+                Field::BomRef => raw.key = map.next_value()?,
+                Field::Name => raw.name = map.next_value()?,
+                Field::Group => group = map.next_value()?,
+                Field::Version => raw.version = map.next_value()?,
+                Field::Purl => raw.purl = map.next_value()?,
+                Field::Licenses => {
+                    let (licenses, skipped) =
+                        map.next_value_seed(BoundedList::new(MAX_LIST_ITEMS))?;
+                    raw.licenses = licenses
+                        .into_iter()
+                        .filter_map(|choice: LicenseChoice| {
+                            choice
+                                .expression
+                                .or_else(|| choice.license.and_then(|l| l.id.or(l.name)))
+                        })
+                        .collect();
+                    raw.skipped_items += skipped;
+                }
+                Field::Hashes => {
+                    let (hashes, skipped) =
+                        map.next_value_seed(BoundedList::new(MAX_LIST_ITEMS))?;
+                    raw.hashes = hashes
+                        .into_iter()
+                        .filter_map(|h: CdxHash| Some((h.alg?, h.content?)))
+                        .collect();
+                    raw.skipped_items += skipped;
+                }
+                Field::Components => map.next_value_seed(ComponentList {
+                    builder: &mut *self.builder,
+                    depth: self.depth + 1,
+                })?,
+                Field::Other => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        if ty.as_deref() == Some("file") {
+            return Ok(());
+        }
+        if let (Some(group), Some(name)) = (group, &mut raw.name)
+            && !group.is_empty()
+            && !name.is_empty()
+        {
+            *name = format!("{group}/{name}");
+        }
+        self.builder.add(raw);
+        Ok(())
+    }
+}
+
+/// The `dependencies` list (or `null`). Entries and the references in
+/// them are counted; only the dependencies of `root` are kept.
+struct DependencyList<'a> {
+    builder: &'a mut Builder,
+    root: Option<&'a str>,
+    direct: &'a mut BTreeSet<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(field_identifier, rename_all = "camelCase")]
+enum DependencyField {
+    Ref,
+    DependsOn,
+    #[serde(other)]
+    Other,
+}
+
+impl<'de> DeserializeSeed<'de> for DependencyList<'_> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_option(self)
+    }
+}
+
+impl<'de> Visitor<'de> for DependencyList<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an array of dependencies or null")
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_none<E: de::Error>(self) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while let Some(()) = seq.next_element_seed(Dependency {
+            builder: &mut *self.builder,
+            root: self.root,
+            direct: &mut *self.direct,
+        })? {}
+        Ok(())
+    }
+}
+
+/// One entry of `dependencies`.
+struct Dependency<'a> {
+    builder: &'a mut Builder,
+    root: Option<&'a str>,
+    direct: &'a mut BTreeSet<String>,
+}
+
+impl<'de> DeserializeSeed<'de> for Dependency<'_> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        self.builder.count_reference()?;
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Dependency<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a dependency object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        let mut reference = None::<String>;
+        let mut depends_on = Vec::new();
+        while let Some(key) = map.next_key()? {
+            match key {
+                DependencyField::Ref => reference = map.next_value()?,
+                DependencyField::DependsOn => {
+                    // Kept if this may be the root: `ref` may come later.
+                    let keep = self.root.is_some()
+                        && reference.as_deref().is_none_or(|r| Some(r) == self.root);
+                    depends_on = map.next_value_seed(References {
+                        builder: &mut *self.builder,
+                        keep,
+                    })?;
+                }
+                DependencyField::Other => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        if self.root.is_some() && reference.as_deref() == self.root {
+            self.direct.extend(depends_on);
+        }
+        Ok(())
     }
 }

@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use hullmark_core::Error;
-use hullmark_core::sbom::{Limits, MAX_FIELD_LEN, MAX_NESTING, MAX_WARNINGS, Sbom, Warning};
+use hullmark_core::sbom::{
+    Limits, MAX_FIELD_LEN, MAX_LIST_ITEMS, MAX_NESTING, MAX_WARNINGS, Sbom, Warning,
+};
 use proptest::prelude::*;
 
 macro_rules! fixture {
@@ -72,6 +74,10 @@ fn syft_fixtures() {
 fn handwritten_fixtures() {
     insta::assert_snapshot!("app.cdx", render(fixture!("handwritten/app.cdx.json")));
     insta::assert_snapshot!(
+        "minimal.cdx-1.7",
+        render(fixture!("handwritten/minimal.cdx-1.7.json"))
+    );
+    insta::assert_snapshot!(
         "no-components.cdx",
         render(fixture!("handwritten/no-components.cdx.json"))
     );
@@ -131,6 +137,10 @@ fn broken_input_is_an_error() {
         fixture!("handwritten/spdx-3.json"),
         b"{}",
         b"{\"bomFormat\": \"CycloneDX\", \"specVersion\": \"1.3\"}",
+        b"{\"bomFormat\": \"CycloneDX\", \"specVersion\": \"2.0\"}",
+        b"\xEF\xBB\xBF <?xml version=\"1.0\"?><bom/>",
+        b"<bom xmlns=\"http://cyclonedx.org/schema/bom/1.6\"/>",
+        b"SPDXVersion: SPDX-2.3\nDataLicense: CC0-1.0\n",
         b"{\"bomFormat\": \"SWID\", \"specVersion\": \"1.6\"}",
         b"{\"spdxVersion\": \"SPDX-2.1\"}",
         b"{\"spdxVersion\": \"SPDX-2.3\"}",
@@ -183,14 +193,15 @@ fn component_limit() {
         max_components,
         ..Limits::default()
     };
-    assert!(Sbom::from_json_bytes_with_limits(bytes, &limits(4)).is_ok());
-    let err = Sbom::from_json_bytes_with_limits(bytes, &limits(3)).unwrap_err();
+    // Four packages and one `file` component: all five are counted.
+    assert!(Sbom::from_json_bytes_with_limits(bytes, &limits(5)).is_ok());
+    let err = Sbom::from_json_bytes_with_limits(bytes, &limits(4)).unwrap_err();
     assert!(
         matches!(
             err,
             Error::SbomTooLarge {
                 what: "components",
-                limit: 3
+                limit: 4
             }
         ),
         "{err:?}"
@@ -223,13 +234,198 @@ fn nesting_limit() {
         ),
         "{err:?}"
     );
-    // Deeper than the JSON parser allows: an error, not a stack overflow.
+    // Much deeper: the same error, not a stack overflow (the reader stops
+    // at the limit before it recurses further).
     for depth in [100, 5_000] {
         let err = parse(nested(depth).as_bytes()).unwrap_err();
-        assert!(matches!(err, Error::SbomInvalid { .. }), "{err:?}");
+        assert!(
+            matches!(
+                err,
+                Error::SbomTooLarge {
+                    what: "levels of nested components",
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
     }
     let deep_array = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
     assert!(parse(deep_array.as_bytes()).is_err());
+}
+
+#[test]
+fn nesting_close_to_the_parser_limit_fits_the_test_stack() {
+    // 60 levels of components are 120 levels of JSON, just below the
+    // parser's limit; this runs on the default 2 MiB test thread stack.
+    let limits = Limits {
+        max_nesting: 60,
+        ..Limits::default()
+    };
+    let (sbom, _) = Sbom::from_json_bytes_with_limits(nested(60).as_bytes(), &limits).unwrap();
+    assert_eq!(sbom.components.len(), 60);
+}
+
+/// A CycloneDX document with the given components, joined with `,`.
+fn cdx(components: &[&str]) -> String {
+    format!(
+        "{{\"bomFormat\": \"CycloneDX\", \"specVersion\": \"1.6\", \"components\": [{}]}}",
+        components.join(",")
+    )
+}
+
+#[test]
+fn every_list_element_counts_towards_the_limit() {
+    let limits = Limits {
+        max_components: 1000,
+        ..Limits::default()
+    };
+    for element in [
+        "{}",
+        "{\"type\": \"file\", \"name\": \"f\"}",
+        "{\"name\": \"\"}",
+    ] {
+        let fits = cdx(&vec![element; 1000]);
+        let (sbom, _) = Sbom::from_json_bytes_with_limits(fits.as_bytes(), &limits).unwrap();
+        assert!(sbom.components.is_empty());
+        let over = cdx(&vec![element; 1001]);
+        let err = Sbom::from_json_bytes_with_limits(over.as_bytes(), &limits).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::SbomTooLarge {
+                    what: "components",
+                    limit: 1000
+                }
+            ),
+            "{err:?}"
+        );
+    }
+    // Nested elements count too.
+    let nested_over = cdx(&[&format!(
+        "{{\"components\": [{}]}}",
+        vec!["{}"; 1000].join(",")
+    )]);
+    let err = Sbom::from_json_bytes_with_limits(nested_over.as_bytes(), &limits).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::SbomTooLarge {
+                what: "components",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn dependency_references_are_limited() {
+    let limits = Limits {
+        max_components: 1,
+        ..Limits::default()
+    };
+    let doc = |refs: usize| {
+        let refs = vec!["\"x\""; refs].join(",");
+        format!(
+            "{{\"bomFormat\": \"CycloneDX\", \"specVersion\": \"1.6\",
+              \"dependencies\": [{{\"ref\": \"a\", \"dependsOn\": [{refs}]}}]}}"
+        )
+    };
+    // One entry and nine references fit in 10.
+    assert!(Sbom::from_json_bytes_with_limits(doc(9).as_bytes(), &limits).is_ok());
+    let err = Sbom::from_json_bytes_with_limits(doc(10).as_bytes(), &limits).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::SbomTooLarge {
+                what: "dependency references",
+                limit: 10
+            }
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn dependencies_of_one_component_are_limited() {
+    let limits = Limits {
+        max_components: 2,
+        ..Limits::default()
+    };
+    // `dependsOn` before `ref`: kept until the entry is known to be the root.
+    let doc = |refs: usize| {
+        let refs = vec!["\"x\""; refs].join(",");
+        format!(
+            "{{\"bomFormat\": \"CycloneDX\", \"specVersion\": \"1.6\",
+              \"metadata\": {{\"component\": {{\"bom-ref\": \"root\"}}}},
+              \"dependencies\": [{{\"dependsOn\": [{refs}], \"ref\": \"root\"}}]}}"
+        )
+    };
+    assert!(Sbom::from_json_bytes_with_limits(doc(2).as_bytes(), &limits).is_ok());
+    let err = Sbom::from_json_bytes_with_limits(doc(3).as_bytes(), &limits).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::SbomTooLarge {
+                what: "dependencies of one component",
+                limit: 2
+            }
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn long_license_and_hash_lists_are_cut() {
+    let licenses = vec!["{\"license\": {\"id\": \"MIT\"}}"; MAX_LIST_ITEMS + 5].join(",");
+    let hashes = vec!["{\"alg\": \"SHA-1\", \"content\": \"ab\"}"; MAX_LIST_ITEMS + 1].join(",");
+    let component =
+        format!("{{\"name\": \"a\", \"licenses\": [{licenses}], \"hashes\": [{hashes}]}}");
+    let (sbom, warnings) = parse(cdx(&[&component]).as_bytes()).unwrap();
+    assert_eq!(sbom.components[0].licenses, ["MIT"]);
+    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
+    assert_eq!(
+        messages,
+        [format!(
+            "component `a`: skipped 6 licenses or hashes beyond {MAX_LIST_ITEMS} each"
+        )]
+    );
+}
+
+#[test]
+fn version_differing_from_the_purl_gives_a_warning() {
+    let (sbom, warnings) = parse(
+        cdx(&["{\"name\": \"lodash\", \"version\": \"4.17.20\", \"purl\": \"pkg:npm/lodash@4.17.21\"}"])
+            .as_bytes(),
+    )
+    .unwrap();
+    let component = &sbom.components[0];
+    assert_eq!(component.version.as_deref(), Some("4.17.20"));
+    assert_eq!(
+        component.purl.as_ref().and_then(|p| p.version()),
+        Some("4.17.21")
+    );
+    assert_eq!(
+        warnings[0].message(),
+        "component `lodash`: version `4.17.20` differs from the package URL version `4.17.21`"
+    );
+}
+
+#[test]
+fn null_lists_are_empty_and_graph_order_does_not_matter() {
+    let doc = r#"{"dependencies": [{"dependsOn": ["b"], "ref": "root"}],
+        "components": [{"bom-ref": "b", "name": "b", "licenses": null, "hashes": null,
+                        "components": null},
+                       {"bom-ref": "c", "name": "c"}],
+        "metadata": {"component": {"bom-ref": "root", "name": "app"}},
+        "specVersion": "1.5", "bomFormat": "CycloneDX"}"#;
+    let (sbom, _) = parse(doc.as_bytes()).unwrap();
+    let direct: Vec<Option<bool>> = sbom.components.iter().map(|c| c.direct).collect();
+    assert_eq!(direct, [Some(true), Some(false)]);
+    let (sbom, warnings) =
+        parse(br#"{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": null}"#).unwrap();
+    assert!(sbom.components.is_empty());
+    assert_eq!(warnings[0].message(), "the SBOM lists no components");
 }
 
 #[test]
