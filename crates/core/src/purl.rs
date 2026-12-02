@@ -32,18 +32,22 @@
 //! Deliberate deviations:
 //! - `golang` keeps case: its definition says `case_sensitive: true` but a
 //!   note asks for lowercase; Go module paths and OSV are case-sensitive.
-//! - An `@` at the start of a path segment begins an npm scope; the version
-//!   separator is the last `@` that is not at the start of a segment, so
-//!   `pkg:npm/@angular/core` has no version. The version may contain `/`
-//!   (`pkg:github/org/repo@feature/branch`), as in the parsing guide.
+//! - An unencoded `@` at the start of a path segment that is followed by
+//!   another segment begins an npm scope (`pkg:npm/@angular/core` has no
+//!   version). Otherwise the last `@` separates the version, which may
+//!   contain `/` (`pkg:github/org/repo@feature/branch`), as in the parsing
+//!   guide; if that `@` starts a segment, the name is empty (an error).
 //! - Only ASCII letters, digits and `.-_~:` are left unencoded; hex digits
 //!   are uppercase.
 //!
 //! Package URLs come from untrusted SBOMs. Input and canonical form are
-//! limited to [`MAX_PURL_LEN`] bytes. Control characters, bidirectional
-//! and invisible formatting characters are rejected after decoding, and a
-//! decoded `/` inside a namespace segment, the name or a subpath segment is
-//! an error. Error messages quote a shortened, escaped copy of the input.
+//! limited to [`MAX_PURL_LEN`] bytes; components whose total length is
+//! already over the limit are rejected before normalisation, even if it
+//! would shorten them (pypi names). Control, format (bidirectional,
+//! invisible) and other blank-looking characters are rejected after
+//! decoding. A decoded `/` in a namespace segment, the name or a subpath
+//! segment, and `.` or `..` as the name or a namespace segment, are
+//! errors. Error messages quote a shortened, escaped copy of the input.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -112,7 +116,7 @@ pub enum PurlErrorKind {
     #[error("invalid percent-encoding")]
     InvalidEncoding,
     /// A namespace segment, the name or a subpath segment contains `/`
-    /// after decoding, or a namespace segment is `.` or `..`.
+    /// after decoding, or the name or a namespace segment is `.` or `..`.
     #[error("invalid path segment")]
     InvalidSegment,
     /// A qualifier has no `=` or its key is not made of ASCII letters,
@@ -167,11 +171,15 @@ impl Purl {
         }
         let rest = rest.trim_start_matches('/');
         let (ty, rest) = rest.split_once('/').unwrap_or((rest, ""));
+        // An `@` at the start of a segment that is followed by another
+        // segment is an npm scope; any other `@` may separate the version.
+        let at_segment_start = |i: usize| i == 0 || rest[..i].ends_with('/');
         let at = rest
             .rmatch_indices('@')
             .map(|(i, _)| i)
-            .find(|&i| i > 0 && !rest[..i].ends_with('/'));
+            .find(|&i| !(at_segment_start(i) && rest[i..].contains('/')));
         let (path, version) = match at {
+            Some(i) if at_segment_start(i) => return Err(PurlErrorKind::MissingName),
             Some(i) => (&rest[..i], Some(decode(&rest[i + 1..])?)),
             None => (rest, None),
         };
@@ -219,8 +227,12 @@ impl Purl {
         qualifiers: impl IntoIterator<Item = (String, String)>,
         subpath: Option<&str>,
     ) -> Result<Self, PurlError> {
-        Self::build(ty, namespace, name, version, qualifiers, subpath)
-            .map_err(|kind| PurlError::new(kind, &format!("{ty}/{name}")))
+        Self::build(ty, namespace, name, version, qualifiers, subpath).map_err(|kind| {
+            // Shorten before copying: `name` may be very long.
+            let input = ty.chars().chain(['/']).chain(name.chars());
+            let input: String = input.take(SNIPPET_CHARS + 1).collect();
+            PurlError::new(kind, &input)
+        })
     }
 
     fn build(
@@ -231,6 +243,16 @@ impl Purl {
         qualifiers: impl IntoIterator<Item = (String, String)>,
         subpath: Option<&str>,
     ) -> Result<Self, PurlErrorKind> {
+        // Cheap early limit: the canonical form is at least this long,
+        // unless normalisation shortens a component (such as a pypi name).
+        let mut total = [Some(ty), namespace, Some(name), version, subpath]
+            .into_iter()
+            .flatten()
+            .map(str::len)
+            .sum::<usize>();
+        if total > MAX_PURL_LEN {
+            return Err(PurlErrorKind::TooLong);
+        }
         let ty = ty.to_ascii_lowercase();
         let valid_type = ty.starts_with(|c: char| c.is_ascii_alphabetic())
             && ty
@@ -246,6 +268,8 @@ impl Purl {
             .as_deref()
             .is_some_and(|ns| ns.split('/').any(|seg| seg == "." || seg == ".."))
             || name.contains('/')
+            || name == "."
+            || name == ".."
         {
             return Err(PurlErrorKind::InvalidSegment);
         }
@@ -285,6 +309,10 @@ impl Purl {
         }
         let mut map = BTreeMap::new();
         for (key, value) in qualifiers {
+            total += key.len() + value.len();
+            if total > MAX_PURL_LEN {
+                return Err(PurlErrorKind::TooLong);
+            }
             let key = key.to_ascii_lowercase();
             let valid_key = key.starts_with(|c: char| !c.is_ascii_digit())
                 && key
@@ -429,19 +457,39 @@ fn pypi_name(name: &str) -> String {
     out
 }
 
-/// Control characters, bidirectional controls, line and paragraph
-/// separators, and invisible formatting characters.
+/// Control characters (Cc), format characters (Cf, Unicode 16), line and
+/// paragraph separators, variation selectors, and characters that render
+/// as blank (combining grapheme joiner, Hangul fillers).
 fn is_forbidden(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
             '\u{ad}'
+                | '\u{34f}'
+                | '\u{600}'..='\u{605}'
                 | '\u{61c}'
+                | '\u{6dd}'
+                | '\u{70f}'
+                | '\u{890}'..='\u{891}'
+                | '\u{8e2}'
+                | '\u{115f}'..='\u{1160}'
+                | '\u{180e}'
                 | '\u{200b}'..='\u{200f}'
                 | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'
-                | '\u{2066}'..='\u{2069}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206f}'
+                | '\u{3164}'
+                | '\u{fe00}'..='\u{fe0f}'
                 | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{110bd}'
+                | '\u{110cd}'
+                | '\u{13430}'..='\u{1343f}'
+                | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0000}'..='\u{e007f}'
+                | '\u{e0100}'..='\u{e01ef}'
         )
 }
 
@@ -517,6 +565,8 @@ mod tests {
                 "pkg:npm/%40Angular/Animation@12.3.1",
             ),
             ("pkg:npm/%40angular/core", "pkg:npm/%40angular/core"),
+            ("pkg:npm/%40angular", "pkg:npm/%40angular"),
+            ("pkg:npm/@angular/core@1.0", "pkg:npm/%40angular/core@1.0"),
             ("pkg:npm/@angular/core", "pkg:npm/%40angular/core"),
             ("pkg:npm/JSONStream@1.3.5", "pkg:npm/JSONStream@1.3.5"),
             ("pkg:npm/foo@1.0/x", "pkg:npm/foo@1.0%2Fx"),
@@ -597,6 +647,15 @@ mod tests {
             ("pkg:npm", PurlErrorKind::MissingName),
             ("pkg:npm/", PurlErrorKind::MissingName),
             ("pkg:npm//?a=b", PurlErrorKind::MissingName),
+            ("pkg:npm/@1.0", PurlErrorKind::MissingName),
+            ("pkg:npm/@angular", PurlErrorKind::MissingName),
+            ("pkg:npm/@", PurlErrorKind::MissingName),
+            (
+                "pkg:swift/github.com/Alamofire/@5.4.3",
+                PurlErrorKind::MissingName,
+            ),
+            ("pkg:generic/a/..", PurlErrorKind::InvalidSegment),
+            ("pkg:generic/%2E@1", PurlErrorKind::InvalidSegment),
             ("pkg:1npm/foo", PurlErrorKind::InvalidType),
             ("pkg:n%70m/foo", PurlErrorKind::InvalidType),
             ("pkg:npm/foo%zz", PurlErrorKind::InvalidEncoding),
@@ -615,6 +674,9 @@ mod tests {
             ("pkg:npm/foo%E2%80%AEcod", PurlErrorKind::ForbiddenCharacter),
             ("pkg:npm/foo@1%E2%80%8B", PurlErrorKind::ForbiddenCharacter),
             ("pkg:npm/f\u{2028}oo", PurlErrorKind::ForbiddenCharacter),
+            ("pkg:npm/a%F3%A0%81%81b", PurlErrorKind::ForbiddenCharacter),
+            ("pkg:npm/a%EF%B8%8Fb", PurlErrorKind::ForbiddenCharacter),
+            ("pkg:npm/a%E3%85%A4b", PurlErrorKind::ForbiddenCharacter),
             (long_input.as_str(), too_long),
             (long_canonical.as_str(), too_long),
             (long_unicode.as_str(), too_long),
@@ -627,7 +689,33 @@ mod tests {
             );
         }
         let huge = Purl::new("generic", None, &"x".repeat(5000), None, [], None);
-        assert_eq!(huge.map_err(|e| e.kind()), Err(too_long));
+        assert_eq!(huge.as_ref().map_err(|e| e.kind()), Err(too_long));
+        assert!(huge.is_err_and(|e| e.input().len() < 100));
+        let dot = Purl::new("generic", None, "..", None, [], None);
+        assert_eq!(
+            dot.map_err(|e| e.kind()),
+            Err(PurlErrorKind::InvalidSegment)
+        );
+    }
+
+    #[test]
+    fn length_limit_boundaries() {
+        let kind = |s: &str| {
+            Purl::parse(s)
+                .map(|p| p.to_string().len())
+                .map_err(|e| e.kind())
+        };
+        // "pkg:generic/" is 12 bytes; a space is encoded as 3 bytes.
+        let input = |spaces: usize, letters: usize| {
+            format!("pkg:generic/{}{}", " ".repeat(spaces), "a".repeat(letters))
+        };
+        assert_eq!(kind(&input(0, MAX_PURL_LEN - 12)), Ok(MAX_PURL_LEN));
+        assert_eq!(
+            kind(&input(0, MAX_PURL_LEN - 11)),
+            Err(PurlErrorKind::TooLong)
+        );
+        assert_eq!(kind(&input(1360, 4)), Ok(MAX_PURL_LEN));
+        assert_eq!(kind(&input(1360, 5)), Err(PurlErrorKind::TooLong));
     }
 
     #[test]

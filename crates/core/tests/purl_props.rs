@@ -11,18 +11,19 @@ fn purl_like() -> impl Strategy<Value = String> {
         any::<String>(),
         "[pP][kK][gG]:[a-zA-Z0-9/@?#&=%.:_~+ -]{0,64}",
         "pkg:[a-z]{1,8}/[^\\p{Cc}]{0,32}",
-        "pkg:generic/[a-z \u{e9}%]{1360,1370}",
+        "pkg:generic/[a-z \u{e9}]{1360,1370}",
         "pkg:generic/[a-z]{4070,4100}",
     ]
 }
 
-/// Text without control, formatting or separator characters; `/` excluded
+/// Text without the characters `Purl` rejects (control, format,
+/// separator and blank-looking characters); `/` excluded
 /// when `slash` is false.
 fn text(slash: bool) -> BoxedStrategy<String> {
     if slash {
-        "[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]{1,12}".boxed()
+        "[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\x{34f}\\x{115f}\\x{1160}\\x{3164}\\x{fe00}-\\x{fe0f}\\x{ffa0}\\x{e0000}-\\x{e01ef}]{1,12}".boxed()
     } else {
-        "[^/\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]{1,8}"
+        "[^/\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\x{34f}\\x{115f}\\x{1160}\\x{3164}\\x{fe00}-\\x{fe0f}\\x{ffa0}\\x{e0000}-\\x{e01ef}]{1,8}"
             .prop_filter("not a dot segment", |s| s != "." && s != "..")
             .boxed()
     }
