@@ -3,6 +3,15 @@
 //! Values in the model come from untrusted files: escape them with
 //! [`crate::escape_for_terminal`] (or the Markdown/HTML equivalent) before
 //! rendering.
+//!
+//! [`Sbom::from_json_bytes`] reads CycloneDX JSON documents.
+
+mod cyclonedx;
+mod read;
+
+pub use read::{
+    Limits, MAX_COMPONENTS, MAX_FIELD_LEN, MAX_NESTING, MAX_SBOM_SIZE, MAX_WARNINGS, Warning,
+};
 
 use crate::purl::Purl;
 

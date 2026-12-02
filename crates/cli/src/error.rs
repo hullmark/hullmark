@@ -57,7 +57,10 @@ impl CliError {
             Self::NotImplemented(_)
             | Self::Core(E::ConfigNotFound { .. })
             | Self::Core(E::ConfigTooLarge { .. })
-            | Self::Core(E::ConfigInvalid { .. }) => Exit::Usage,
+            | Self::Core(E::ConfigInvalid { .. })
+            | Self::Core(E::SbomInvalid { .. })
+            | Self::Core(E::SbomTooLarge { .. })
+            | Self::Core(E::SbomUnsupported { .. }) => Exit::Usage,
             Self::Core(E::Io { .. }) => Exit::Io,
         }
     }
@@ -75,6 +78,15 @@ impl CliError {
             }
             Self::Core(E::ConfigInvalid { .. }) => {
                 "fix, replace with a regular file, or remove it; supported keys: format, offline, cache_dir"
+            }
+            Self::Core(E::SbomInvalid { .. }) => {
+                "check that the file is a complete CycloneDX or SPDX JSON document"
+            }
+            Self::Core(E::SbomTooLarge { .. }) => {
+                "the SBOM exceeds a safety limit; check that this is the right file"
+            }
+            Self::Core(E::SbomUnsupported { .. }) => {
+                "supported formats: CycloneDX JSON 1.4 to 1.6 and SPDX JSON 2.2 and 2.3"
             }
             Self::Core(E::Io { .. }) => "check the file permissions",
         }
@@ -125,6 +137,21 @@ mod tests {
         let missing = CliError::from(E::ConfigNotFound { path });
         assert_eq!(missing.exit(), Exit::Usage);
         assert_eq!(CliError::NotImplemented("check").exit(), Exit::Usage);
+        let sbom_errors = [
+            E::SbomInvalid {
+                message: "EOF".to_owned(),
+            },
+            E::SbomTooLarge {
+                what: "bytes",
+                limit: 1,
+            },
+            E::SbomUnsupported {
+                what: "SPDX-3.0".to_owned(),
+            },
+        ];
+        for err in sbom_errors {
+            assert_eq!(CliError::from(err).exit(), Exit::Usage);
+        }
     }
 
     #[test]

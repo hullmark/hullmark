@@ -1,0 +1,60 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "bom-ref": "app",
+      "type": "application",
+      "name": "demo-app",
+      "version": "1.0.0"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "slf4j",
+      "type": "library",
+      "group": "org.slf4j",
+      "name": "slf4j-api",
+      "version": "2.0.16",
+      "purl": "pkg:maven/org.slf4j/slf4j-api@2.0.16",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "hashes": [
+        { "alg": "SHA-256", "content": "a12578dde1ba00bd9b816d388a0b879928d00bab3c83c240f7013bf4196c579a" },
+        { "alg": "SHA-1", "content": "0172931663a09a1fa515567af5fbef00897d3c04" }
+      ]
+    },
+    {
+      "bom-ref": "core",
+      "type": "framework",
+      "name": "@Angular/core",
+      "version": "17.0.0",
+      "purl": "pkg:npm/%40Angular/core@17.0.0",
+      "licenses": [{ "expression": "MIT OR Apache-2.0" }],
+      "components": [
+        {
+          "bom-ref": "tslib",
+          "type": "library",
+          "name": "tslib",
+          "version": "2.6.2",
+          "purl": "pkg:npm/tslib@2.6.2",
+          "licenses": [{ "license": { "name": "Zero-Clause BSD" } }]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "no-ref",
+      "version": "0.1.0"
+    },
+    {
+      "bom-ref": "lockfile",
+      "type": "file",
+      "name": "package-lock.json"
+    }
+  ],
+  "dependencies": [
+    { "ref": "app", "dependsOn": ["slf4j", "core"] },
+    { "ref": "core", "dependsOn": ["tslib"] }
+  ]
+}

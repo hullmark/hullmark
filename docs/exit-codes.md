@@ -16,4 +16,6 @@ error: `check` is not implemented yet
 hint: this command is a placeholder in this early version; see CHANGELOG.md for progress
 ```
 
+Once the `sbom` commands read SBOM files, an SBOM that is not valid JSON, is in an unsupported format or version, or exceeds a safety limit (50 MiB, 1,000,000 components) will exit with code 2.
+
 Text taken from files, such as keys and values from `hullmark.toml`, is printed with control characters escaped (for example `\n` or `\u{1b}`), so it cannot add lines to a CI log or change the terminal.

@@ -20,6 +20,16 @@ pub fn escape_for_terminal(text: &str) -> String {
     out
 }
 
+/// Shortens untrusted text to `max_chars` characters (adding `...`) and
+/// escapes it with [`escape_for_terminal`], for quoting in messages.
+pub(crate) fn snippet(text: &str, max_chars: usize) -> String {
+    let mut short: String = text.chars().take(max_chars).collect();
+    if short.len() < text.len() {
+        short.push_str("...");
+    }
+    escape_for_terminal(&short)
+}
+
 /// Characters that change the direction of displayed text.
 fn is_bidi_control(c: char) -> bool {
     matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
@@ -27,7 +37,15 @@ fn is_bidi_control(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::escape_for_terminal;
+    use super::{escape_for_terminal, snippet};
+
+    #[test]
+    fn snippets_are_short_and_escaped() {
+        assert_eq!(snippet("abc", 3), "abc");
+        assert_eq!(snippet("abcd\n", 4), "abcd...");
+        assert_eq!(snippet("a\nb", 10), "a\\nb");
+        assert_eq!(snippet("\u{e9}\u{e9}", 1), "\u{e9}...");
+    }
 
     #[test]
     fn escapes_control_and_bidi_characters() {

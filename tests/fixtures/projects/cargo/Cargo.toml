@@ -1,0 +1,9 @@
+[package]
+name = "demo-app"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+anstyle-parse = "1.0.0"
+memchr = "2.8.3"
