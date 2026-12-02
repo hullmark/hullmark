@@ -36,7 +36,7 @@ projects. Then normalise the output and check it for leftovers:
 
 ```sh
 python3 -I tests/fixtures/scrub.py tests/fixtures/sbom/*.json
-grep -rnE '/home/|/Users/|/tmp/' tests/fixtures   # must print nothing
+grep -rnE '/home/|/Users/|/tmp/' tests/fixtures/sbom   # must print nothing
 ```
 
 `scrub.py` replaces timestamps with `2026-01-01T00:00:00Z`, the CycloneDX
