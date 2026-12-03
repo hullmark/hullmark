@@ -9,7 +9,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use serde::Deserialize;
-use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, SeqAccess, Visitor};
+use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use super::read::{Builder, entry_cost};
 
@@ -180,5 +180,64 @@ impl Visitor<'_> for SkipString {
 
     fn visit_str<E: de::Error>(self, _: &str) -> Result<SkipString, E> {
         Ok(SkipString)
+    }
+}
+
+/// Reads one object of a streamed list; see [`Each`].
+pub(super) trait MapElement {
+    /// Called before each element is read, for counting.
+    fn before<E: de::Error>(&mut self) -> Result<(), E>;
+
+    /// Reads the element.
+    fn visit<'de, A: MapAccess<'de>>(&mut self, map: A) -> Result<(), A::Error>;
+}
+
+/// An array of objects, each read with `T` as it is parsed, without
+/// collecting the array. Wrap in [`OrNull`].
+pub(super) struct Each<'a, T>(pub &'a mut T);
+
+impl<'de, T: MapElement> DeserializeSeed<'de> for Each<'_, T> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+}
+
+impl<'de, T: MapElement> Visitor<'de> for Each<'_, T> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an array of objects")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while let Some(()) = seq.next_element_seed(Element(&mut *self.0))? {}
+        Ok(())
+    }
+}
+
+/// One element of [`Each`]. Also usable as the visitor of a single
+/// object (then [`MapElement::before`] is not called).
+pub(super) struct Element<'a, T>(pub &'a mut T);
+
+impl<'de, T: MapElement> DeserializeSeed<'de> for Element<'_, T> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        self.0.before()?;
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de, T: MapElement> Visitor<'de> for Element<'_, T> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<(), A::Error> {
+        self.0.visit(map)
     }
 }

@@ -1,0 +1,446 @@
+//! SPDX JSON (2.2 and 2.3) reader.
+//!
+//! Each package becomes a component, with these exceptions:
+//! - If the document describes exactly one package (`SPDXRef-DOCUMENT
+//!   DESCRIBES x`, `x DESCRIBED_BY SPDXRef-DOCUMENT` or
+//!   `documentDescribes`), that package is the product the SBOM is about,
+//!   not a dependency: it is left out with a warning, as CycloneDX keeps
+//!   the product in `metadata.component`, outside the component list. If
+//!   several packages are described, they stay ordinary components. Only
+//!   the first package with the product's SPDXID is left out; others with
+//!   the same SPDXID are kept and counted in a warning.
+//! - Packages with `primaryPackagePurpose` `FILE` describe files, not
+//!   packages, and are skipped, like CycloneDX components of type `file`.
+//!
+//! `licenseConcluded` and `licenseDeclared` are both kept, except
+//! `NOASSERTION` and `NONE`; `checksums` become hashes. The package URL is
+//! the first valid external reference of type `purl`; invalid ones give a
+//! warning, and so do further valid ones that differ from it. Only purl
+//! references count towards the limit of [`MAX_LIST_ITEMS`]; other
+//! references are read and dropped.
+//!
+//! Direct dependencies: if exactly one package is described and
+//! relationships declare at least one dependency of it, those packages are
+//! direct and all others are not; otherwise `direct` is unknown. A
+//! declared dependency is `product DEPENDS_ON x` or `x *_DEPENDENCY_OF
+//! product` in any scope (plain, `BUILD_`, `DEV_`, `OPTIONAL_`,
+//! `PROVIDED_`, `RUNTIME_`, `TEST_`): direct means declared by the product,
+//! whatever the scope. `CONTAINS` is not a dependency: SBOMs of a
+//! directory use it for every package found, direct or not.
+//!
+//! Packages are streamed as in the CycloneDX reader. The document is read
+//! three times: the format probe; the described packages, from
+//! `documentDescribes` and `relationships` (which may come after
+//! `packages`); then the packages and the direct dependencies. Repeated
+//! keys in a package, a relationship or at the top level are errors.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use serde::Deserialize;
+use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+
+use super::read::{
+    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, SNIPPET_CHARS, entry_cost, stream,
+};
+use super::stream::{BoundedList, Each, Element, MapElement, OrNull, SeenFields};
+use crate::error::{Error, Result};
+use crate::purl::Purl;
+use crate::text::snippet;
+
+/// The SPDX identifier of the document itself.
+const DOCUMENT_ID: &str = "SPDXRef-DOCUMENT";
+
+/// Relationship types that declare that the related element is a
+/// dependency of the element (`x DEPENDENCY_OF product`).
+const DEPENDENCY_OF: [&str; 7] = [
+    "DEPENDENCY_OF",
+    "BUILD_DEPENDENCY_OF",
+    "DEV_DEPENDENCY_OF",
+    "OPTIONAL_DEPENDENCY_OF",
+    "PROVIDED_DEPENDENCY_OF",
+    "RUNTIME_DEPENDENCY_OF",
+    "TEST_DEPENDENCY_OF",
+];
+
+/// Adds the packages of the SPDX document in `bytes` to `builder`.
+pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
+    let mut described = BTreeSet::new();
+    stream(bytes, builder, |deserializer, builder| {
+        let mut document = Document {
+            builder,
+            described: &mut described,
+            root: None,
+            first_pass: true,
+        };
+        deserializer.deserialize_map(Element(&mut document))
+    })?;
+    let root = match described.first() {
+        Some(root) if described.len() == 1 => Some(root.clone()),
+        _ => None,
+    };
+    stream(bytes, builder, |deserializer, builder| {
+        let mut document = Document {
+            builder,
+            described: &mut described,
+            root: root.as_deref(),
+            first_pass: false,
+        };
+        deserializer.deserialize_map(Element(&mut document))
+    })
+}
+
+/// The top-level object, read in two passes.
+struct Document<'a> {
+    builder: &'a mut Builder,
+    described: &'a mut BTreeSet<String>,
+    /// The only described package, in the second pass.
+    root: Option<&'a str>,
+    first_pass: bool,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(field_identifier, rename_all = "camelCase")]
+enum TopField {
+    DocumentDescribes,
+    Packages,
+    Relationships,
+    #[serde(other)]
+    Other,
+}
+
+const TOP_FIELDS: [&str; 3] = ["documentDescribes", "packages", "relationships"];
+
+impl Document<'_> {
+    /// Records `id` as a described package.
+    fn describe<E: de::Error>(&mut self, id: String) -> Result<(), E> {
+        if id == DOCUMENT_ID || id.len() > MAX_FIELD_LEN || self.described.contains(&id) {
+            return Ok(());
+        }
+        let limit = self.builder.limits().max_components;
+        if self.described.len() >= limit {
+            return Err(self.builder.fail(Error::SbomTooLarge {
+                what: "described packages",
+                limit,
+            }));
+        }
+        self.builder.retain(entry_cost(&id) + size_of::<String>())?;
+        self.described.insert(id);
+        Ok(())
+    }
+}
+
+impl MapElement for Document<'_> {
+    fn before<E: de::Error>(&mut self) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit<'de, A: MapAccess<'de>>(&mut self, mut map: A) -> Result<(), A::Error> {
+        let mut seen = SeenFields::default();
+        while let Some(key) = map.next_key()? {
+            if key != TopField::Other {
+                seen.check(key as usize, &TOP_FIELDS)?;
+            }
+            match key {
+                TopField::DocumentDescribes if self.first_pass => {
+                    map.next_value_seed(OrNull(Described(&mut *self)))?;
+                }
+                TopField::Packages if !self.first_pass => {
+                    let mut packages = Packages {
+                        builder: &mut *self.builder,
+                        root: self.root,
+                        product_seen: false,
+                        sharing_product_id: 0,
+                    };
+                    map.next_value_seed(OrNull(Each(&mut packages)))?;
+                    let sharing = packages.sharing_product_id;
+                    if sharing > 0 {
+                        self.builder.warn(format!(
+                            "{sharing} packages share the SPDXID of the product and are checked"
+                        ));
+                    }
+                }
+                TopField::Relationships => {
+                    map.next_value_seed(OrNull(Each(&mut Relationships(&mut *self))))?;
+                }
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The `documentDescribes` array: each identifier is counted as a
+/// reference and recorded as it is read. Wrap in [`OrNull`].
+struct Described<'b, 'a>(&'b mut Document<'a>);
+
+impl<'de> DeserializeSeed<'de> for Described<'_, '_> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Described<'_, '_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an array of SPDX identifiers")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while let Some(id) = seq.next_element::<String>()? {
+            self.0.builder.count_reference()?;
+            self.0.describe(id)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(field_identifier, rename_all = "camelCase")]
+enum RelationshipField {
+    SpdxElementId,
+    RelatedSpdxElement,
+    RelationshipType,
+    #[serde(other)]
+    Other,
+}
+
+const RELATIONSHIP_FIELDS: [&str; 3] = ["spdxElementId", "relatedSpdxElement", "relationshipType"];
+
+/// The elements of `relationships`: the described packages in the first
+/// pass, the dependencies of the root in the second.
+struct Relationships<'b, 'a>(&'b mut Document<'a>);
+
+impl MapElement for Relationships<'_, '_> {
+    fn before<E: de::Error>(&mut self) -> Result<(), E> {
+        if self.0.first_pass {
+            self.0.builder.count_reference()?;
+        }
+        Ok(())
+    }
+
+    fn visit<'de, A: MapAccess<'de>>(&mut self, mut map: A) -> Result<(), A::Error> {
+        let (mut from, mut to, mut ty) = (None::<String>, None::<String>, None::<String>);
+        let mut seen = SeenFields::default();
+        while let Some(key) = map.next_key()? {
+            if key != RelationshipField::Other {
+                seen.check(key as usize, &RELATIONSHIP_FIELDS)?;
+            }
+            match key {
+                RelationshipField::SpdxElementId => from = map.next_value()?,
+                RelationshipField::RelatedSpdxElement => to = map.next_value()?,
+                RelationshipField::RelationshipType => ty = map.next_value()?,
+                RelationshipField::Other => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        let (Some(from), Some(to), Some(ty)) = (from, to, ty) else {
+            return Ok(());
+        };
+        let document = &mut *self.0;
+        let ty = ty.as_str();
+        if document.first_pass {
+            return match ty {
+                "DESCRIBES" if from == DOCUMENT_ID => document.describe(to),
+                "DESCRIBED_BY" if to == DOCUMENT_ID => document.describe(from),
+                _ => Ok(()),
+            };
+        }
+        if ty == "DEPENDS_ON" && Some(from.as_str()) == document.root {
+            document.builder.add_direct(to)
+        } else if DEPENDENCY_OF.contains(&ty) && Some(to.as_str()) == document.root {
+            document.builder.add_direct(from)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// The elements of `packages`.
+struct Packages<'a> {
+    builder: &'a mut Builder,
+    /// The only described package: the product. The first package with
+    /// this SPDXID is left out; any others are kept and counted.
+    root: Option<&'a str>,
+    product_seen: bool,
+    sharing_product_id: usize,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(field_identifier, rename_all = "camelCase")]
+enum PackageField {
+    #[serde(rename = "SPDXID")]
+    SpdxId,
+    Name,
+    VersionInfo,
+    ExternalRefs,
+    LicenseConcluded,
+    LicenseDeclared,
+    Checksums,
+    PrimaryPackagePurpose,
+    #[serde(other)]
+    Other,
+}
+
+const PACKAGE_FIELDS: [&str; 8] = [
+    "SPDXID",
+    "name",
+    "versionInfo",
+    "externalRefs",
+    "licenseConcluded",
+    "licenseDeclared",
+    "checksums",
+    "primaryPackagePurpose",
+];
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExternalRef {
+    reference_type: Option<String>,
+    reference_locator: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Checksum {
+    algorithm: Option<String>,
+    checksum_value: Option<String>,
+}
+
+impl MapElement for Packages<'_> {
+    fn before<E: de::Error>(&mut self) -> Result<(), E> {
+        self.builder.count_component(1)
+    }
+
+    fn visit<'de, A: MapAccess<'de>>(&mut self, mut map: A) -> Result<(), A::Error> {
+        let mut raw = RawComponent::default();
+        let (mut purls, mut purpose) = (Vec::new(), None::<String>);
+        let mut seen = SeenFields::default();
+        while let Some(key) = map.next_key()? {
+            if key != PackageField::Other {
+                seen.check(key as usize, &PACKAGE_FIELDS)?;
+            }
+            match key {
+                PackageField::SpdxId => raw.key = map.next_value()?,
+                PackageField::Name => raw.name = map.next_value()?,
+                PackageField::VersionInfo => raw.version = map.next_value()?,
+                PackageField::ExternalRefs => {
+                    let skipped;
+                    (purls, skipped) = map.next_value_seed(OrNull(PurlRefs))?;
+                    raw.skipped_items += skipped;
+                }
+                PackageField::LicenseConcluded | PackageField::LicenseDeclared => {
+                    if let Some(license) = map.next_value::<Option<String>>()? {
+                        raw.licenses.push(license);
+                    }
+                }
+                PackageField::Checksums => {
+                    let (checksums, skipped) =
+                        map.next_value_seed(BoundedList::new(MAX_LIST_ITEMS))?;
+                    raw.hashes = checksums
+                        .into_iter()
+                        .filter_map(|c: Checksum| Some((c.algorithm?, c.checksum_value?)))
+                        .collect();
+                    raw.skipped_items += skipped;
+                }
+                PackageField::PrimaryPackagePurpose => purpose = map.next_value()?,
+                PackageField::Other => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        if purpose.as_deref() == Some("FILE") {
+            return Ok(());
+        }
+        let label = snippet(raw.name.as_deref().unwrap_or(""), SNIPPET_CHARS);
+        if self.root.is_some() && raw.key.as_deref() == self.root {
+            if !self.product_seen {
+                self.product_seen = true;
+                self.builder.warn(format!(
+                    "the described package `{label}` is treated as the product and not checked"
+                ));
+                return Ok(());
+            }
+            self.sharing_product_id += 1;
+        }
+        raw.purl = if raw.name.as_deref().is_some_and(|n| !n.trim().is_empty()) {
+            self.choose_purl(&label, purls)
+        } else {
+            // Skipped with a warning of its own; no warnings about purls.
+            purls.into_iter().next()
+        };
+        self.builder.add(raw)
+    }
+}
+
+impl Packages<'_> {
+    /// The first valid package URL; warns about invalid ones and about
+    /// further valid ones that differ from it.
+    fn choose_purl(&mut self, label: &str, purls: Vec<String>) -> Option<String> {
+        let mut chosen: Option<(String, Purl)> = None;
+        let mut different = 0;
+        for text in purls {
+            match Purl::parse(&text) {
+                Err(err) => self.builder.warn(format!("component `{label}`: {err}")),
+                Ok(purl) => match &chosen {
+                    None => chosen = Some((text, purl)),
+                    Some((_, first)) if *first != purl => different += 1,
+                    Some(_) => {}
+                },
+            }
+        }
+        if let Some((text, _)) = &chosen
+            && different > 0
+        {
+            let chosen = snippet(text, SNIPPET_CHARS);
+            self.builder.warn(format!(
+                "component `{label}`: using `{chosen}`; ignored {different} other package URL(s)"
+            ));
+        }
+        chosen.map(|(text, _)| text)
+    }
+}
+
+/// The `externalRefs` array. Every entry is read; only the locators of
+/// `purl` references are kept, at most [`MAX_LIST_ITEMS`], so that other
+/// references listed first (such as CPEs) cannot push the purl out. The
+/// value is the kept locators and the number of purl references skipped.
+/// Wrap in [`OrNull`].
+struct PurlRefs;
+
+impl<'de> DeserializeSeed<'de> for PurlRefs {
+    type Value = (Vec<String>, usize);
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+}
+
+impl<'de> Visitor<'de> for PurlRefs {
+    type Value = (Vec<String>, usize);
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an array of external references")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let (mut kept, mut skipped) = (Vec::new(), 0);
+        while let Some(reference) = seq.next_element::<ExternalRef>()? {
+            if reference.reference_type.as_deref() != Some("purl") {
+                continue;
+            }
+            match reference.reference_locator {
+                Some(locator) if kept.len() < MAX_LIST_ITEMS => kept.push(locator),
+                Some(_) => skipped += 1,
+                None => {}
+            }
+        }
+        Ok((kept, skipped))
+    }
+}

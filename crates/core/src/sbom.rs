@@ -8,6 +8,7 @@
 
 mod cyclonedx;
 mod read;
+mod spdx;
 mod stream;
 
 pub use read::{

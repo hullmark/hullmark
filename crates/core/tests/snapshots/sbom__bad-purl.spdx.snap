@@ -1,0 +1,10 @@
+---
+source: crates/core/tests/sbom.rs
+expression: "render(fixture!(\"handwritten/bad-purl.spdx.json\"))"
+---
+"evil\u{1b}[31m\n::error::x" Some("1.0.0") None Unknown licenses=[] hashes=[] direct=None
+"left-pad" Some("1.3.0") None Unknown licenses=[] hashes=[] direct=None
+"lodash" Some("4.17.21") Some("pkg:npm/lodash@4.17.21") Npm licenses=[] hashes=[] direct=None
+warning: component `left-pad`: invalid package URL `npm/left-pad@1.3.0`: it must start with `pkg:`
+warning: component `evil\u{1b}[31m\n::error::x`: invalid package URL `pkg:npm/evil%1B%5B31m@1.0.0`: control or invisible character
+warning: skipped a component without a name (package URL: pkg:npm/nameless@2.0.0)

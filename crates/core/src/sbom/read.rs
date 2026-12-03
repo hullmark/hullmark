@@ -6,7 +6,7 @@ use std::fmt;
 use serde::Deserialize;
 use serde::de::{self, DeserializeOwned};
 
-use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom, cyclonedx};
+use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom, cyclonedx, spdx};
 use crate::error::{Error, Result};
 use crate::purl::Purl;
 use crate::text::snippet;
@@ -43,10 +43,10 @@ pub const STRING_COST: usize = 32;
 /// Default maximum nesting depth of CycloneDX `components`.
 pub const MAX_NESTING: usize = 32;
 
-/// Maximum number of licenses and of hashes kept per component. Further
-/// entries are skipped with one warning per component: they are not
-/// needed to look up vulnerabilities, and rejecting the whole SBOM would
-/// be out of proportion.
+/// Maximum number of licenses, of hashes and of package URL references
+/// kept per component. Further entries are skipped with one warning per
+/// component: they are not needed to look up vulnerabilities, and
+/// rejecting the whole SBOM would be out of proportion.
 pub const MAX_LIST_ITEMS: usize = 64;
 
 /// Dependency references (entries of the dependency graph and the
@@ -63,7 +63,7 @@ pub const MAX_FIELD_LEN: usize = 4096;
 pub const MAX_WARNINGS: usize = 100;
 
 /// Characters of untrusted text quoted in warnings and errors.
-const SNIPPET_CHARS: usize = 80;
+pub(super) const SNIPPET_CHARS: usize = 80;
 
 /// Characters of a JSON parser message quoted in [`Error::SbomInvalid`].
 const MESSAGE_CHARS: usize = 200;
@@ -122,7 +122,7 @@ impl fmt::Display for Warning {
 }
 
 impl Sbom {
-    /// Reads a CycloneDX JSON document with the default [`Limits`].
+    /// Reads a CycloneDX or SPDX JSON document with the default [`Limits`].
     /// See [`Sbom::from_json_bytes_with_limits`].
     ///
     /// # Errors
@@ -132,12 +132,13 @@ impl Sbom {
         Self::from_json_bytes_with_limits(bytes, &Limits::default())
     }
 
-    /// Reads a CycloneDX JSON (1.4 to 1.7) document.
+    /// Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) document.
     ///
     /// A UTF-8 byte order mark at the start is ignored. The format is
-    /// detected from the content: a top-level `bomFormat` of
-    /// `CycloneDX` with a `specVersion`. SPDX documents, CycloneDX XML and
-    /// other formats are recognised but not supported yet. Unknown fields
+    /// detected from the content: a top-level `bomFormat` of `CycloneDX`
+    /// with a `specVersion`, or an `spdxVersion`. CycloneDX XML, SPDX
+    /// tag-value, SPDX 3 and other formats are recognised but not
+    /// supported. Unknown fields
     /// are ignored. Components that cannot be used (no name, name too long)
     /// are skipped and invalid package URLs, versions, licenses and hashes
     /// are dropped; each such problem gives a [`Warning`]. The result is
@@ -147,13 +148,17 @@ impl Sbom {
     ///
     /// - [`Error::SbomTooLarge`] if the document is larger than
     ///   `limits.max_bytes`, has more than `limits.max_components`
-    ///   components, too many dependency references or direct dependencies,
+    ///   components (CycloneDX components or SPDX packages), too many
+    ///   dependency references (CycloneDX `dependencies`, SPDX
+    ///   `relationships` and `documentDescribes`), direct dependencies or
+    ///   described packages,
     ///   components nested deeper than `limits.max_nesting`, or more data
     ///   to keep than `limits.max_retained_bytes`;
     /// - [`Error::SbomInvalid`] if the document is not valid JSON, is
     ///   nested deeper than the JSON parser allows (128 levels), a field
-    ///   has the wrong type, or a key is repeated in a component, in an
-    ///   entry of `dependencies` or at the top level;
+    ///   has the wrong type, or a key is repeated in a component or
+    ///   package, in an entry of `dependencies` or `relationships`, or at
+    ///   the top level;
     /// - [`Error::SbomUnsupported`] if the format or version is not one of
     ///   the above.
     pub fn from_json_bytes_with_limits(
@@ -185,13 +190,25 @@ impl Sbom {
                 cyclonedx::read(bytes, &mut builder)?;
             }
             (Some(format), None) => return Err(unsupported("bomFormat", &format)),
-            (None, Some(version)) => return Err(unsupported("spdxVersion", &version)),
+            (None, Some(version)) => {
+                if !matches!(version.as_str(), "SPDX-2.2" | "SPDX-2.3") {
+                    return Err(unsupported("spdxVersion", &version));
+                }
+                spdx::read(bytes, &mut builder)?;
+            }
             (Some(_), Some(_)) => {
                 return Err(Error::SbomInvalid {
                     message: "document has both `bomFormat` and `spdxVersion`".to_owned(),
                 });
             }
             (None, None) => {
+                // Only now, so that `@context` cannot affect other formats.
+                let context: ContextProbe = from_json(bytes)?;
+                if context.context.is_some_and(|c| c.0) {
+                    return Err(Error::SbomUnsupported {
+                        what: "SPDX 3 (JSON-LD); export the SBOM as SPDX 2.3 JSON".to_owned(),
+                    });
+                }
                 return Err(Error::SbomUnsupported {
                     what: "neither `bomFormat` (CycloneDX) nor `spdxVersion` (SPDX) found"
                         .to_owned(),
@@ -221,6 +238,75 @@ struct Probe {
     bom_format: Option<String>,
     spec_version: Option<String>,
     spdx_version: Option<String>,
+}
+
+/// The JSON-LD context, as in SPDX 3; read only for documents that are
+/// neither CycloneDX nor SPDX 2.
+#[derive(Deserialize)]
+struct ContextProbe {
+    #[serde(rename = "@context")]
+    context: Option<MentionsSpdx>,
+}
+
+/// Whether a JSON value contains a string starting with an spdx.org URL.
+/// Nothing is stored; nesting is bounded by the parser.
+struct MentionsSpdx(bool);
+
+impl<'de> Deserialize<'de> for MentionsSpdx {
+    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(MentionsSpdxVisitor)
+    }
+}
+
+struct MentionsSpdxVisitor;
+
+impl<'de> de::Visitor<'de> for MentionsSpdxVisitor {
+    type Value = MentionsSpdx;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("any JSON value")
+    }
+
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<MentionsSpdx, E> {
+        let spdx = text.starts_with("https://spdx.org/") || text.starts_with("http://spdx.org/");
+        Ok(MentionsSpdx(spdx))
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<MentionsSpdx, E> {
+        Ok(MentionsSpdx(false))
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<MentionsSpdx, E> {
+        Ok(MentionsSpdx(false))
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<MentionsSpdx, E> {
+        Ok(MentionsSpdx(false))
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<MentionsSpdx, E> {
+        Ok(MentionsSpdx(false))
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<MentionsSpdx, E> {
+        Ok(MentionsSpdx(false))
+    }
+
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<MentionsSpdx, A::Error> {
+        let mut found = false;
+        while let Some(MentionsSpdx(item)) = seq.next_element()? {
+            found |= item;
+        }
+        Ok(MentionsSpdx(found))
+    }
+
+    fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<MentionsSpdx, A::Error> {
+        let mut found = false;
+        while let Some((de::IgnoredAny, MentionsSpdx(value))) = map.next_entry()? {
+            found |= value;
+        }
+        Ok(MentionsSpdx(found))
+    }
 }
 
 /// Deserializes a whole document into `T`. Only for small types: unknown
@@ -274,7 +360,8 @@ pub(super) struct RawComponent {
     pub licenses: Vec<String>,
     /// Algorithm and value.
     pub hashes: Vec<(String, String)>,
-    /// Licenses and hashes skipped beyond [`MAX_LIST_ITEMS`].
+    /// Licenses, hashes and package URL references skipped beyond
+    /// [`MAX_LIST_ITEMS`].
     pub skipped_items: usize,
 }
 
@@ -310,6 +397,10 @@ impl Builder {
             references: 0,
             fatal: None,
         }
+    }
+
+    pub fn limits(&self) -> &Limits {
+        &self.limits
     }
 
     /// Records a limit error and returns a parser error that stops reading.
@@ -465,7 +556,7 @@ impl Builder {
         }
         if raw.skipped_items > 0 {
             self.warn(format!(
-                "component `{label}`: skipped {} licenses or hashes beyond {MAX_LIST_ITEMS} each",
+                "component `{label}`: skipped {} list entries (licenses, hashes, references) beyond {MAX_LIST_ITEMS} per list",
                 raw.skipped_items
             ));
         }
