@@ -4,13 +4,12 @@
 //! precedence over values from the file. The file usually lives in the
 //! repository being checked, so it is treated as untrusted input.
 
-use std::fs::{self, File};
-use std::io::{ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 
 use crate::error::{Error, Result};
+use crate::file::{ReadError, read_limited};
 use crate::text::escape_for_terminal;
 
 /// Name of the configuration file looked up in the current directory.
@@ -109,61 +108,33 @@ impl Config {
 }
 
 fn read(path: &Path, follow_symlinks: bool) -> Result<Option<Config>> {
-    let io_err = |source| Error::Io {
-        path: path.to_path_buf(),
-        source,
-    };
     let invalid = |message: &str| Error::ConfigInvalid {
         path: path.to_path_buf(),
         message: message.to_owned(),
     };
-    let before = if follow_symlinks {
-        fs::metadata(path)
-    } else {
-        fs::symlink_metadata(path)
+    let bytes = match read_limited(path, MAX_CONFIG_SIZE, follow_symlinks) {
+        Ok(bytes) => bytes,
+        Err(ReadError::NotFound) => return Ok(None),
+        Err(ReadError::Symlink) => return Err(invalid("the file is a symbolic link")),
+        Err(ReadError::NotRegular) => return Err(invalid("not a regular file")),
+        Err(ReadError::Changed) => {
+            return Err(invalid("the file changed while it was being opened"));
+        }
+        Err(ReadError::TooLarge) => {
+            return Err(Error::ConfigTooLarge {
+                path: path.to_path_buf(),
+                limit: MAX_CONFIG_SIZE,
+            });
+        }
+        Err(ReadError::Io(source)) => {
+            return Err(Error::Io {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
     };
-    let before = match before {
-        Ok(meta) => meta,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(io_err(e)),
-    };
-    if before.file_type().is_symlink() {
-        return Err(invalid("the file is a symbolic link"));
-    }
-    // Checked before opening, so that a FIFO cannot block us.
-    if !before.is_file() {
-        return Err(invalid("not a regular file"));
-    }
-    let file = File::open(path).map_err(io_err)?;
-    let after = file.metadata().map_err(io_err)?;
-    if !after.is_file() || !same_file(&before, &after) {
-        return Err(invalid("the file changed while it was being opened"));
-    }
-    // Read at most one byte past the limit, so that a growing file cannot
-    // make us read without bound.
-    let mut bytes = Vec::new();
-    file.take(MAX_CONFIG_SIZE + 1)
-        .read_to_end(&mut bytes)
-        .map_err(io_err)?;
-    if bytes.len() as u64 > MAX_CONFIG_SIZE {
-        return Err(Error::ConfigTooLarge {
-            path: path.to_path_buf(),
-            limit: MAX_CONFIG_SIZE,
-        });
-    }
     let text = String::from_utf8(bytes).map_err(|_| invalid("the file is not valid UTF-8"))?;
     Config::parse(&text, path).map(Some)
-}
-
-#[cfg(unix)]
-fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    a.dev() == b.dev() && a.ino() == b.ino()
-}
-
-#[cfg(not(unix))]
-fn same_file(_: &fs::Metadata, _: &fs::Metadata) -> bool {
-    true
 }
 
 /// The parser message, shortened and escaped, with " (line L, column C)".

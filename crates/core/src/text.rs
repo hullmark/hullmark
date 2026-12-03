@@ -21,6 +21,24 @@ pub fn escape_for_terminal(text: &str) -> String {
     out
 }
 
+/// Escapes untrusted text that may start a line of output, such as a name
+/// printed on its own line.
+///
+/// Like [`escape_for_terminal`], and if the text, after leading
+/// whitespace, starts with `::`, a backslash is put before it. CI runners
+/// (GitHub Actions) trim leading whitespace and treat a line starting with
+/// `::` as a workflow command, so indentation alone does not protect it.
+pub fn escape_for_log_line(text: &str) -> String {
+    let escaped = escape_for_terminal(text);
+    let rest = escaped.trim_start();
+    if rest.starts_with("::") {
+        let indent = &escaped[..escaped.len() - rest.len()];
+        format!("{indent}\\{rest}")
+    } else {
+        escaped
+    }
+}
+
 /// Escapes untrusted text with [`escape_for_terminal`] and shortens the
 /// result to `max_chars` characters, adding `...` if anything was cut, for
 /// quoting in messages. The result has at most `max_chars + 3` characters;
@@ -73,7 +91,24 @@ pub(crate) fn is_invisible_or_control(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{escape_for_terminal, snippet};
+    use super::{escape_for_log_line, escape_for_terminal, snippet};
+
+    #[test]
+    fn log_lines_cannot_start_workflow_commands() {
+        assert_eq!(
+            escape_for_log_line("::error title=x::y"),
+            "\\::error title=x::y"
+        );
+        assert_eq!(escape_for_log_line("  ::add-mask::z"), "  \\::add-mask::z");
+        assert_eq!(
+            escape_for_log_line("\u{3000}\t::x"),
+            "\u{3000}\\t::x",
+            "the tab is escaped, so the line starts with a backslash"
+        );
+        assert_eq!(escape_for_log_line("\u{3000}::x"), "\u{3000}\\::x");
+        assert_eq!(escape_for_log_line("a::b"), "a::b");
+        assert_eq!(escape_for_log_line(":x"), ":x");
+    }
 
     #[test]
     fn snippets_are_short_and_escaped() {

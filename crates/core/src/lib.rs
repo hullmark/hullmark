@@ -5,6 +5,7 @@
 
 pub mod config;
 mod error;
+mod file;
 pub mod purl;
 pub mod sbom;
 mod text;
@@ -12,7 +13,7 @@ mod text;
 pub use config::{Config, OutputFormat};
 pub use error::{Error, Result};
 pub use purl::{Purl, PurlError};
-pub use text::escape_for_terminal;
+pub use text::{escape_for_log_line, escape_for_terminal};
 
 /// The version of this crate, taken from `Cargo.toml` at build time.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

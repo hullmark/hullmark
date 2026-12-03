@@ -55,6 +55,7 @@ impl CliError {
         use hullmark_core::Error as E;
         match self {
             Self::NotImplemented(_)
+            | Self::Core(E::SbomFile { .. })
             | Self::Core(E::ConfigNotFound { .. })
             | Self::Core(E::ConfigTooLarge { .. })
             | Self::Core(E::ConfigInvalid { .. })
@@ -72,6 +73,7 @@ impl CliError {
             Self::NotImplemented(_) => {
                 "this command is a placeholder in this early version; see CHANGELOG.md for progress"
             }
+            Self::Core(E::SbomFile { .. }) => "pass the path of a CycloneDX or SPDX JSON file",
             Self::Core(E::ConfigNotFound { .. }) => "check the path passed to --config",
             Self::Core(E::ConfigTooLarge { .. }) => {
                 "configuration files are limited to 1 MiB; check that this is the right file"
@@ -147,6 +149,10 @@ mod tests {
             },
             E::SbomUnsupported {
                 what: "SPDX-3.0".to_owned(),
+            },
+            E::SbomFile {
+                path: PathBuf::from("sbom.json"),
+                reason: "file not found",
             },
         ];
         for err in sbom_errors {
