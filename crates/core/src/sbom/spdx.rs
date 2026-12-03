@@ -6,7 +6,9 @@
 //!   `documentDescribes`), that package is the product the SBOM is about,
 //!   not a dependency: it is left out with a warning, as CycloneDX keeps
 //!   the product in `metadata.component`, outside the component list. If
-//!   several packages are described, they stay ordinary components.
+//!   several packages are described, they stay ordinary components. Only
+//!   the first package with the product's SPDXID is left out; others with
+//!   the same SPDXID are kept and counted in a warning.
 //! - Packages with `primaryPackagePurpose` `FILE` describe files, not
 //!   packages, and are skipped, like CycloneDX components of type `file`.
 //!
@@ -38,7 +40,9 @@ use std::fmt;
 use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
-use super::read::{Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, entry_cost, stream};
+use super::read::{
+    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, SNIPPET_CHARS, entry_cost, stream,
+};
 use super::stream::{BoundedList, Each, Element, MapElement, OrNull, SeenFields};
 use crate::error::{Error, Result};
 use crate::purl::Purl;
@@ -46,9 +50,6 @@ use crate::text::snippet;
 
 /// The SPDX identifier of the document itself.
 const DOCUMENT_ID: &str = "SPDXRef-DOCUMENT";
-
-/// Characters of untrusted text quoted in warnings.
-const SNIPPET_CHARS: usize = 80;
 
 /// Relationship types that declare that the related element is a
 /// dependency of the element (`x DEPENDENCY_OF product`).
@@ -148,8 +149,16 @@ impl MapElement for Document<'_> {
                     let mut packages = Packages {
                         builder: &mut *self.builder,
                         root: self.root,
+                        product_seen: false,
+                        sharing_product_id: 0,
                     };
                     map.next_value_seed(OrNull(Each(&mut packages)))?;
+                    let sharing = packages.sharing_product_id;
+                    if sharing > 0 {
+                        self.builder.warn(format!(
+                            "{sharing} packages share the SPDXID of the product and are checked"
+                        ));
+                    }
                 }
                 TopField::Relationships => {
                     map.next_value_seed(OrNull(Each(&mut Relationships(&mut *self))))?;
@@ -256,8 +265,11 @@ impl MapElement for Relationships<'_, '_> {
 /// The elements of `packages`.
 struct Packages<'a> {
     builder: &'a mut Builder,
-    /// The only described package: the product, left out.
+    /// The only described package: the product. The first package with
+    /// this SPDXID is left out; any others are kept and counted.
     root: Option<&'a str>,
+    product_seen: bool,
+    sharing_product_id: usize,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq)]
@@ -348,12 +360,21 @@ impl MapElement for Packages<'_> {
         }
         let label = snippet(raw.name.as_deref().unwrap_or(""), SNIPPET_CHARS);
         if self.root.is_some() && raw.key.as_deref() == self.root {
-            self.builder.warn(format!(
-                "the described package `{label}` is treated as the product and not checked"
-            ));
-            return Ok(());
+            if !self.product_seen {
+                self.product_seen = true;
+                self.builder.warn(format!(
+                    "the described package `{label}` is treated as the product and not checked"
+                ));
+                return Ok(());
+            }
+            self.sharing_product_id += 1;
         }
-        raw.purl = self.choose_purl(&label, purls);
+        raw.purl = if raw.name.as_deref().is_some_and(|n| !n.trim().is_empty()) {
+            self.choose_purl(&label, purls)
+        } else {
+            // Skipped with a warning of its own; no warnings about purls.
+            purls.into_iter().next()
+        };
         self.builder.add(raw)
     }
 }
@@ -374,10 +395,12 @@ impl Packages<'_> {
                 },
             }
         }
-        if different > 0 {
+        if let Some((text, _)) = &chosen
+            && different > 0
+        {
+            let chosen = snippet(text, SNIPPET_CHARS);
             self.builder.warn(format!(
-                "component `{label}`: ignored {different} other package URL(s) that differ \
-                 from the first valid one"
+                "component `{label}`: using `{chosen}`; ignored {different} other package URL(s)"
             ));
         }
         chosen.map(|(text, _)| text)

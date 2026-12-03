@@ -45,9 +45,8 @@ pub const MAX_NESTING: usize = 32;
 
 /// Maximum number of licenses, of hashes and of package URL references
 /// kept per component. Further entries are skipped with one warning per
-/// component: they are not
-/// needed to look up vulnerabilities, and rejecting the whole SBOM would
-/// be out of proportion.
+/// component: they are not needed to look up vulnerabilities, and
+/// rejecting the whole SBOM would be out of proportion.
 pub const MAX_LIST_ITEMS: usize = 64;
 
 /// Dependency references (entries of the dependency graph and the
@@ -64,7 +63,7 @@ pub const MAX_FIELD_LEN: usize = 4096;
 pub const MAX_WARNINGS: usize = 100;
 
 /// Characters of untrusted text quoted in warnings and errors.
-const SNIPPET_CHARS: usize = 80;
+pub(super) const SNIPPET_CHARS: usize = 80;
 
 /// Characters of a JSON parser message quoted in [`Error::SbomInvalid`].
 const MESSAGE_CHARS: usize = 200;
@@ -202,12 +201,14 @@ impl Sbom {
                     message: "document has both `bomFormat` and `spdxVersion`".to_owned(),
                 });
             }
-            (None, None) if probe.context.is_some_and(|c| c.0) => {
-                return Err(Error::SbomUnsupported {
-                    what: "SPDX 3 (JSON-LD); export the SBOM as SPDX 2.3 JSON".to_owned(),
-                });
-            }
             (None, None) => {
+                // Only now, so that `@context` cannot affect other formats.
+                let context: ContextProbe = from_json(bytes)?;
+                if context.context.is_some_and(|c| c.0) {
+                    return Err(Error::SbomUnsupported {
+                        what: "SPDX 3 (JSON-LD); export the SBOM as SPDX 2.3 JSON".to_owned(),
+                    });
+                }
                 return Err(Error::SbomUnsupported {
                     what: "neither `bomFormat` (CycloneDX) nor `spdxVersion` (SPDX) found"
                         .to_owned(),
@@ -237,13 +238,18 @@ struct Probe {
     bom_format: Option<String>,
     spec_version: Option<String>,
     spdx_version: Option<String>,
-    /// JSON-LD context, as in SPDX 3.
+}
+
+/// The JSON-LD context, as in SPDX 3; read only for documents that are
+/// neither CycloneDX nor SPDX 2.
+#[derive(Deserialize)]
+struct ContextProbe {
     #[serde(rename = "@context")]
     context: Option<MentionsSpdx>,
 }
 
-/// Whether a JSON value contains a string mentioning `spdx.org`. Nothing
-/// is stored; nesting is bounded by the parser.
+/// Whether a JSON value contains a string starting with an spdx.org URL.
+/// Nothing is stored; nesting is bounded by the parser.
 struct MentionsSpdx(bool);
 
 impl<'de> Deserialize<'de> for MentionsSpdx {
@@ -262,7 +268,8 @@ impl<'de> de::Visitor<'de> for MentionsSpdxVisitor {
     }
 
     fn visit_str<E: de::Error>(self, text: &str) -> Result<MentionsSpdx, E> {
-        Ok(MentionsSpdx(text.contains("spdx.org")))
+        let spdx = text.starts_with("https://spdx.org/") || text.starts_with("http://spdx.org/");
+        Ok(MentionsSpdx(spdx))
     }
 
     fn visit_bool<E: de::Error>(self, _: bool) -> Result<MentionsSpdx, E> {

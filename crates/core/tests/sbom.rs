@@ -806,7 +806,7 @@ fn spdx_several_purls_use_the_first_valid_with_a_warning() {
         messages,
         [
             "component `a`: invalid package URL `npm/broken`: it must start with `pkg:`",
-            "component `a`: ignored 2 other package URL(s) that differ from the first valid one"
+            "component `a`: using `pkg:npm/a@1`; ignored 2 other package URL(s)"
         ]
     );
 }
@@ -994,4 +994,80 @@ fn spdx_messages_are_escaped() {
         parse(&bytes).unwrap(),
         parse(fixture!("npm.spdx.json")).unwrap()
     );
+}
+
+#[test]
+fn spdx_only_the_first_package_with_the_product_id_is_left_out() {
+    let packages: Vec<String> = (0..150)
+        .map(|i| format!(r#"{{"SPDXID": "SPDXRef-app", "name": "p{i}"}}"#))
+        .collect();
+    let doc = format!(
+        r#"{{"spdxVersion": "SPDX-2.3", "documentDescribes": ["SPDXRef-app"], "packages": [{}]}}"#,
+        packages.join(",")
+    );
+    let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+    assert_eq!(sbom.components.len(), 149);
+    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
+    assert_eq!(
+        messages,
+        [
+            "the described package `p0` is treated as the product and not checked",
+            "149 packages share the SPDXID of the product and are checked"
+        ]
+    );
+}
+
+#[test]
+fn spdx_purl_references_beyond_the_limit_give_a_warning() {
+    let refs: Vec<String> = (0..MAX_LIST_ITEMS + 3)
+        .map(|_| r#"{"referenceType": "purl", "referenceLocator": "pkg:npm/a@1"}"#.to_owned())
+        .collect();
+    let packages = format!(r#"[{{"name": "a", "externalRefs": [{}]}}]"#, refs.join(","));
+    let (sbom, warnings) = parse(spdx(&packages, "[]").as_bytes()).unwrap();
+    assert!(sbom.components[0].purl.is_some());
+    assert!(
+        warnings[0].message().contains("skipped 3 list entries"),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn spdx_package_without_a_name_gives_one_warning() {
+    let packages = r#"[{"name": "", "externalRefs": [
+        {"referenceType": "purl", "referenceLocator": "broken"},
+        {"referenceType": "purl", "referenceLocator": "pkg:npm/b@1"}]}]"#;
+    let (_, warnings) = parse(spdx(packages, "[]").as_bytes()).unwrap();
+    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
+    assert_eq!(
+        messages,
+        [
+            "skipped a component without a name (package URL: broken)",
+            "the SBOM lists no components"
+        ]
+    );
+}
+
+#[test]
+fn json_ld_context_is_spdx_3_only_with_an_spdx_url() {
+    for context in [
+        r#""https://spdx.org/rdf/3.0.1/spdx-context.jsonld""#,
+        r#"["https://example.com/x", {"spdx": "http://spdx.org/rdf/3.0.1/terms/"}]"#,
+    ] {
+        let doc = format!(r#"{{"@context": {context}, "@graph": []}}"#);
+        let err = parse(doc.as_bytes()).unwrap_err();
+        assert!(err.to_string().contains("SPDX 3"), "{err}");
+    }
+    for context in [
+        r#""https://schema.org/""#,
+        r#"["https://example.com/spdx.org/"]"#,
+        r#"{"x": "see spdx.org"}"#,
+    ] {
+        let doc = format!(r#"{{"@context": {context}}}"#);
+        let err = parse(doc.as_bytes()).unwrap_err();
+        assert!(err.to_string().contains("neither `bomFormat`"), "{err}");
+    }
+    // Other formats do not read `@context`: a repeated one is ignored.
+    let doc =
+        r#"{"@context": 1, "@context": [[[]]], "bomFormat": "CycloneDX", "specVersion": "1.6"}"#;
+    assert!(parse(doc.as_bytes()).is_ok());
 }
