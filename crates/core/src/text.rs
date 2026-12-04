@@ -4,17 +4,23 @@
 ///
 /// Control characters (Cc), format characters (Cf), line and paragraph
 /// separators and other invisible characters (the set the package URL
-/// parser rejects) are replaced with their escaped form (`\n`, `\r`, `\t`, otherwise `\u{1b}`,
-/// `\u{2028}`, ...), so untrusted input cannot start new log lines (for
-/// example CI workflow commands such as `::error::`), emit ANSI or OSC
-/// sequences, reorder the displayed text or hide characters. Other
-/// characters, including backslashes, are kept as they are.
+/// parser rejects) are replaced with their escaped form (`\n`, `\r`,
+/// `\t`, otherwise `\u{1b}`, `\u{2028}`, ...), so untrusted input cannot
+/// start new log lines (for example CI workflow commands such as
+/// `::error::`), emit ANSI or OSC sequences, reorder the displayed text or
+/// hide characters.
+///
+/// Every `##[` becomes `##\[`: GitHub Actions runners also accept the old
+/// command form `##[command]` anywhere in a line, not only at its start.
+/// Other characters, including backslashes, are kept as they are.
 pub fn escape_for_terminal(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
             '\n' | '\r' | '\t' => out.extend(c.escape_debug()),
             c if is_invisible_or_control(c) => out.extend(c.escape_unicode()),
+            // `out` ends with `##` here, so this is the `[` of a `##[`.
+            '[' if out.ends_with("##") => out.push_str("\\["),
             c => out.push(c),
         }
     }
@@ -92,6 +98,22 @@ pub(crate) fn is_invisible_or_control(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{escape_for_log_line, escape_for_terminal, snippet};
+
+    #[test]
+    fn old_workflow_commands_are_broken_anywhere() {
+        assert_eq!(
+            escape_for_terminal("x ##[set-output name=pwn;]y ##[ERROR]z"),
+            "x ##\\[set-output name=pwn;]y ##\\[ERROR]z"
+        );
+        assert_eq!(
+            escape_for_terminal("###[a] #[b] ##\n["),
+            "###\\[a] #[b] ##\\n["
+        );
+        assert_eq!(escape_for_log_line("##[add-mask]s"), "##\\[add-mask]s");
+        for text in ["##[", "a##[##[", "##[[", "#\u{1b}#["] {
+            assert!(!escape_for_terminal(text).contains("##["), "{text}");
+        }
+    }
 
     #[test]
     fn log_lines_cannot_start_workflow_commands() {

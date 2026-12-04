@@ -25,8 +25,10 @@ pub(crate) enum ReadError {
 /// block, and again on the open handle. If a FIFO is swapped in between
 /// the check and the open, the open can still block until a writer
 /// appears: avoiding that needs `O_NONBLOCK`, which std does not expose
-/// without the `libc` crate. The second check then rejects the FIFO. At most `max + 1` bytes are read,
-/// so that a growing file cannot make us read without bound.
+/// without the `libc` crate. The second check then rejects the FIFO.
+///
+/// At most `max + 1` bytes are read, so that a growing file cannot make us
+/// read without bound.
 pub(crate) fn read_limited(
     path: &Path,
     max: u64,

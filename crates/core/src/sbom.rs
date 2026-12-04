@@ -344,6 +344,31 @@ mod tests {
     }
 
     #[test]
+    fn purl_types_round_trip() {
+        for ty in [
+            "cargo",
+            "npm",
+            "pypi",
+            "maven",
+            "golang",
+            "nuget",
+            "gem",
+            "composer",
+            "swift",
+            "cocoapods",
+            "pub",
+            "hex",
+            "deb",
+            "rpm",
+            "apk",
+            "conan",
+        ] {
+            assert_eq!(Ecosystem::from_purl_type(ty).purl_type(), Some(ty));
+        }
+        assert_eq!(Ecosystem::Unknown.purl_type(), None);
+    }
+
+    #[test]
     fn hash_algorithm_names() {
         assert_eq!(HashAlgorithm::from_name("SHA-256"), HashAlgorithm::Sha256);
         assert_eq!(HashAlgorithm::from_name("sha256"), HashAlgorithm::Sha256);
