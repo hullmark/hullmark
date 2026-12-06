@@ -1,6 +1,7 @@
 //! Exit codes and user-facing errors.
 
 use std::fmt;
+use std::path::PathBuf;
 
 use hullmark_core::escape_for_terminal;
 
@@ -32,6 +33,13 @@ pub enum CliError {
     Core(hullmark_core::Error),
     /// The subcommand is a placeholder.
     NotImplemented(&'static str),
+    /// Writing the output failed.
+    Write {
+        /// Path of the file, or `None` for standard output.
+        path: Option<PathBuf>,
+        /// The underlying I/O error.
+        source: std::io::Error,
+    },
 }
 
 impl From<hullmark_core::Error> for CliError {
@@ -45,6 +53,10 @@ impl fmt::Display for CliError {
         match self {
             Self::Core(err) => err.fmt(f),
             Self::NotImplemented(cmd) => write!(f, "`{cmd}` is not implemented yet"),
+            Self::Write { path, source } => match path {
+                Some(path) => write!(f, "cannot write {}: {source}", path.display()),
+                None => write!(f, "cannot write to standard output: {source}"),
+            },
         }
     }
 }
@@ -62,7 +74,7 @@ impl CliError {
             | Self::Core(E::SbomInvalid { .. })
             | Self::Core(E::SbomTooLarge { .. })
             | Self::Core(E::SbomUnsupported { .. }) => Exit::Usage,
-            Self::Core(E::Io { .. }) => Exit::Io,
+            Self::Write { .. } | Self::Core(E::Io { .. }) => Exit::Io,
         }
     }
 
@@ -73,6 +85,7 @@ impl CliError {
             Self::NotImplemented(_) => {
                 "this command is a placeholder in this early version; see CHANGELOG.md for progress"
             }
+            Self::Write { .. } => "check the path, the permissions and the free disk space",
             Self::Core(E::SbomFile { .. }) => "pass the path of a CycloneDX or SPDX JSON file",
             Self::Core(E::ConfigNotFound { .. }) => "check the path passed to --config",
             Self::Core(E::ConfigTooLarge { .. }) => {
@@ -85,7 +98,7 @@ impl CliError {
                 "check that the file is a complete CycloneDX or SPDX JSON document"
             }
             Self::Core(E::SbomTooLarge { .. }) => {
-                "the SBOM exceeds a safety limit; check that this is the right file"
+                "the SBOM exceeds a safety limit; check that this is the right file (--max-size raises the size limit)"
             }
             Self::Core(E::SbomUnsupported { .. }) => {
                 "supported formats: CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3"
@@ -110,7 +123,6 @@ impl CliError {
 mod tests {
     use super::*;
     use hullmark_core::Error as E;
-    use std::path::PathBuf;
 
     #[test]
     fn exit_code_values() {
@@ -164,6 +176,16 @@ mod tests {
     fn report_has_message_and_hint() {
         let report = CliError::NotImplemented("vulns").report();
         assert!(report.starts_with("error: `vulns` is not implemented yet\nhint: "));
+    }
+
+    #[test]
+    fn write_errors_exit_with_3() {
+        let write = CliError::Write {
+            path: None,
+            source: std::io::Error::from(std::io::ErrorKind::StorageFull),
+        };
+        assert_eq!(write.exit(), Exit::Io);
+        assert!(write.report().contains("standard output"));
     }
 
     #[test]

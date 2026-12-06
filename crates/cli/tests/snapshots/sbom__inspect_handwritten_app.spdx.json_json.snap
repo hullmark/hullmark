@@ -1,0 +1,29 @@
+---
+source: crates/cli/tests/sbom.rs
+expression: "inspect(&fixture(name), format)"
+---
+{
+  "schema_version": 1,
+  "format": "SPDX",
+  "format_version": "2.2",
+  "components": 3,
+  "ecosystems": [
+    {
+      "ecosystem": "pypi",
+      "components": 3
+    }
+  ],
+  "without_purl": {
+    "count": 0,
+    "names": []
+  },
+  "without_version": {
+    "count": 0,
+    "names": []
+  },
+  "without_license": 1,
+  "direct_dependencies": 2,
+  "warnings": [
+    "the described package `demo-app` is treated as the product and not checked"
+  ]
+}

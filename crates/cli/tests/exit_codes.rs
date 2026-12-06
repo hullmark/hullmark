@@ -80,6 +80,7 @@ fn usage_errors_exit_with_2() {
         .assert()
         .code(2);
     hullmark().args(["check", "-q", "-v"]).assert().code(2);
+    hullmark().arg("sbom").assert().code(2);
     // Without a subcommand the help goes to stderr as a usage error.
     hullmark().assert().code(2);
 }
@@ -87,7 +88,7 @@ fn usage_errors_exit_with_2() {
 #[test]
 fn stubs_exit_with_2_and_a_hint() {
     let dir = TestDir::new();
-    for name in ["check", "sbom", "vulns", "init"] {
+    for name in ["check", "vulns", "init"] {
         let output = dir.run(&[name, "--offline", "--no-color", "--format", "json"]);
         assert_eq!(output.status.code(), Some(2));
         let err = stderr(&output);

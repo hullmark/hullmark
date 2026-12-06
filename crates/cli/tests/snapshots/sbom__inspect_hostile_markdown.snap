@@ -1,0 +1,52 @@
+---
+source: crates/cli/tests/sbom.rs
+expression: markdown
+---
+## SBOM summary
+
+| Item | Value |
+|---|---|
+| Format | CycloneDX 1.6 |
+| Components | 11 |
+| Direct dependencies | unknown |
+| Without a package URL | 11 |
+| Without a version | 11 |
+| Without a license | 11 |
+
+### Ecosystems
+
+| Ecosystem | Components |
+|---|---:|
+| \(no package URL\) | 11 |
+
+### Components without a package URL
+
+-   \:\:add\-mask\:\:z
+- \#\#TeamCity\\\[buildStatus text\=\'x\'\]
+- \#\#\\\[ERROR\]y
+- \:\:error title\=x\:\:y
+- a\\u\{1b\}\[2J\\u\{1b\}\]8\;\;x\\u\{7\}b
+- c\\n\:\:error title\=x\:\:injected
+- d\|e \`f\` \*g\* \_h\_ \[i\]\(j\) \<script\>k\<\/script\>
+- v \#\#vso\\\[task\.setvariable variable\=x\]y
+- w \#\#\\\[error title\=t\]spoof
+- x \#\#\\\[add\-mask\]s
+- ... and 1 more
+
+### Components without a version
+
+-   \:\:add\-mask\:\:z
+- \#\#TeamCity\\\[buildStatus text\=\'x\'\]
+- \#\#\\\[ERROR\]y
+- \:\:error title\=x\:\:y
+- a\\u\{1b\}\[2J\\u\{1b\}\]8\;\;x\\u\{7\}b
+- c\\n\:\:error title\=x\:\:injected
+- d\|e \`f\` \*g\* \_h\_ \[i\]\(j\) \<script\>k\<\/script\>
+- v \#\#vso\\\[task\.setvariable variable\=x\]y
+- w \#\#\\\[error title\=t\]spoof
+- x \#\#\\\[add\-mask\]s
+- ... and 1 more
+
+### Warnings
+
+- component \`w \#\#\\\[error title\=t\]spoof\`\: invalid package URL \`pkg\:\#\#\\\[x\]\`\: invalid type

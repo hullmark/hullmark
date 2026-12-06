@@ -1,6 +1,7 @@
 //! Command-line entry point for Hullmark.
 
 mod error;
+mod sbom;
 mod settings;
 
 use std::ffi::{OsStr, OsString};
@@ -38,8 +39,9 @@ struct Cli {
 enum Command {
     /// Run the CRA readiness checklist for a project (not implemented yet)
     Check,
-    /// Read or generate a software bill of materials (not implemented yet)
-    Sbom,
+    /// Inspect a software bill of materials (SBOM)
+    #[command(subcommand)]
+    Sbom(sbom::SbomCommand),
     /// Check SBOM components for known vulnerabilities (not implemented yet)
     Vulns,
     /// Create draft SECURITY.md and security.txt files (not implemented yet)
@@ -50,7 +52,7 @@ impl Command {
     fn name(&self) -> &'static str {
         match self {
             Self::Check => "check",
-            Self::Sbom => "sbom",
+            Self::Sbom(_) => "sbom",
             Self::Vulns => "vulns",
             Self::Init => "init",
         }
@@ -155,8 +157,11 @@ fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<(), CliError> {
         // An empty path means the current directory.
         None => Config::discover_in(Path::new(""))?.unwrap_or_default(),
     };
-    let _settings = settings::resolve(&cli.global, &file, no_color_env);
-    Err(CliError::NotImplemented(cli.command.name()))
+    let settings = settings::resolve(&cli.global, &file, no_color_env);
+    match &cli.command {
+        Command::Sbom(command) => sbom::run(command, &settings),
+        other => Err(CliError::NotImplemented(other.name())),
+    }
 }
 
 #[cfg(test)]
@@ -177,12 +182,15 @@ mod tests {
 
     #[test]
     fn subcommand_help_output() {
-        for name in ["check", "sbom", "vulns", "init"] {
-            let err = Cli::command()
-                .try_get_matches_from(["hullmark", name, "--help"])
-                .unwrap_err();
+        for name in ["check", "sbom", "vulns", "init", "sbom inspect"] {
+            let args = ["hullmark"]
+                .into_iter()
+                .chain(name.split(' '))
+                .chain(["--help"]);
+            let err = Cli::command().try_get_matches_from(args).unwrap_err();
             assert_eq!(err.kind(), clap::error::ErrorKind::DisplayHelp);
-            insta::assert_snapshot!(format!("help_{name}"), err.to_string());
+            let snapshot = format!("help_{}", name.replace(' ', "_"));
+            insta::assert_snapshot!(snapshot, err.to_string());
         }
     }
 
