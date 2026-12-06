@@ -56,6 +56,54 @@ pub fn escape_for_log_line(text: &str) -> String {
     }
 }
 
+/// Escapes untrusted text for Markdown, including table cells.
+///
+/// The text is first escaped with [`escape_for_terminal`], so it stays on
+/// one line; then every ASCII punctuation character (`|`, `` ` ``, `*`,
+/// `_`, `[`, `]`, `<`, `>`, `&`, `\`, ...) gets a backslash, so it renders
+/// literally and cannot start links, HTML, emphasis or new table cells.
+pub fn escape_for_markdown(text: &str) -> String {
+    let escaped = escape_for_terminal(text);
+    let mut out = String::with_capacity(escaped.len() * 2);
+    for c in escaped.chars() {
+        if c.is_ascii_punctuation() {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Makes valid JSON text safe to print to a terminal or CI log without
+/// changing the value it parses to.
+///
+/// Control and invisible characters are replaced with `\uXXXX` escapes
+/// (UTF-16 surrogate pairs above U+FFFF), and the `[` of CI service
+/// messages (`##[`, `##vso[`, `##teamcity[`, see [`escape_for_terminal`])
+/// with `\u005b`. The JSON whitespace characters
+/// (line feed, carriage return, tab) are kept: valid JSON has them only
+/// between tokens, as strings must escape them. A leading byte order mark
+/// is dropped. The input must be valid JSON; other text may be changed in
+/// ways that alter its meaning.
+pub fn escape_json_for_terminal(json: &str) -> String {
+    let json = json.strip_prefix('\u{feff}').unwrap_or(json);
+    let mut out = String::with_capacity(json.len());
+    for c in json.chars() {
+        if c == '[' && ends_with_command_marker(&out) {
+            // `#` only occurs inside strings, so this `[` is in a string.
+            out.push_str("\\u005b");
+        } else if !matches!(c, '\n' | '\r' | '\t') && is_invisible_or_control(c) {
+            let mut units = [0u16; 2];
+            for unit in c.encode_utf16(&mut units) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Escapes untrusted text with [`escape_for_terminal`] and shortens the
 /// result to `max_chars` characters, adding `...` if anything was cut, for
 /// quoting in messages. The result has at most `max_chars + 3` characters;
@@ -108,7 +156,7 @@ pub(crate) fn is_invisible_or_control(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{escape_for_log_line, escape_for_terminal, snippet};
+    use super::{escape_for_log_line, escape_for_markdown, escape_for_terminal, snippet};
 
     #[test]
     fn old_workflow_commands_are_broken_anywhere() {
@@ -135,6 +183,21 @@ mod tests {
     }
 
     #[test]
+    fn json_stays_valid_and_safe() {
+        use super::escape_json_for_terminal;
+        let json = "\u{feff}{\"a\":\t[\"x ##[ERROR]y\u{9b}\u{202e}\"],\r\n\"##[\":1}";
+        let out = escape_json_for_terminal(json);
+        assert_eq!(
+            out,
+            "{\"a\":\t[\"x ##\\u005bERROR]y\\u009b\\u202e\"],\r\n\"##\\u005b\":1}"
+        );
+        assert_eq!(
+            escape_json_for_terminal("[\"##vso[a\",\"##TeamCity[b\",\"#vso[c\"]"),
+            "[\"##vso\\u005ba\",\"##TeamCity\\u005bb\",\"#vso[c\"]"
+        );
+    }
+
+    #[test]
     fn log_lines_cannot_start_workflow_commands() {
         assert_eq!(
             escape_for_log_line("::error title=x::y"),
@@ -149,6 +212,19 @@ mod tests {
         assert_eq!(escape_for_log_line("\u{3000}::x"), "\u{3000}\\::x");
         assert_eq!(escape_for_log_line("a::b"), "a::b");
         assert_eq!(escape_for_log_line(":x"), ":x");
+    }
+
+    #[test]
+    fn markdown_special_characters_are_literal() {
+        assert_eq!(
+            escape_for_markdown("a|b `c` *d* _e_ [f](g) <h> &amp; \\ #"),
+            "a\\|b \\`c\\` \\*d\\* \\_e\\_ \\[f\\]\\(g\\) \\<h\\> \\&amp\\; \\\\ \\#"
+        );
+        assert_eq!(
+            escape_for_markdown("x\n|y\u{1b}"),
+            "x\\\\n\\|y\\\\u\\{1b\\}"
+        );
+        assert_eq!(escape_for_markdown("caf\u{e9} 1.0"), "caf\u{e9} 1\\.0");
     }
 
     #[test]

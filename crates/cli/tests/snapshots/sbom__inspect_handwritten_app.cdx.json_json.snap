@@ -1,0 +1,37 @@
+---
+source: crates/cli/tests/sbom.rs
+expression: "inspect(&fixture(name), format)"
+---
+{
+  "schema_version": 1,
+  "format": "CycloneDX",
+  "format_version": "1.5",
+  "components": 4,
+  "ecosystems": [
+    {
+      "ecosystem": "npm",
+      "components": 2
+    },
+    {
+      "ecosystem": "maven",
+      "components": 1
+    },
+    {
+      "ecosystem": null,
+      "components": 1
+    }
+  ],
+  "without_purl": {
+    "count": 1,
+    "names": [
+      "no-ref"
+    ]
+  },
+  "without_version": {
+    "count": 0,
+    "names": []
+  },
+  "without_license": 1,
+  "direct_dependencies": 2,
+  "warnings": []
+}

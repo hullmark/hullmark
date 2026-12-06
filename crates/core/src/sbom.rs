@@ -10,11 +10,13 @@ mod cyclonedx;
 mod read;
 mod spdx;
 mod stream;
+mod summary;
 
 pub use read::{
     Limits, MAX_COMPONENTS, MAX_FIELD_LEN, MAX_LIST_ITEMS, MAX_NESTING, MAX_RETAINED_BYTES,
     MAX_SBOM_SIZE, MAX_WARNINGS, REFERENCES_PER_COMPONENT, STRING_COST, Warning,
 };
+pub use summary::{EcosystemCount, Examples, SUMMARY_EXAMPLES, SUMMARY_SCHEMA_VERSION, Summary};
 
 use crate::purl::Purl;
 

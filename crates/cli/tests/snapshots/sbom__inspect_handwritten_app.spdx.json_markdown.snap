@@ -1,0 +1,24 @@
+---
+source: crates/cli/tests/sbom.rs
+expression: "inspect(&fixture(name), format)"
+---
+## SBOM summary
+
+| Item | Value |
+|---|---|
+| Format | SPDX 2.2 |
+| Components | 3 |
+| Direct dependencies | 2 |
+| Without a package URL | 0 |
+| Without a version | 0 |
+| Without a license | 1 |
+
+### Ecosystems
+
+| Ecosystem | Components |
+|---|---:|
+| pypi | 3 |
+
+### Warnings
+
+- the described package \`demo\-app\` is treated as the product and not checked

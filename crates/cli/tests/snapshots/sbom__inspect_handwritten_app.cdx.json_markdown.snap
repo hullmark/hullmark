@@ -1,0 +1,26 @@
+---
+source: crates/cli/tests/sbom.rs
+expression: "inspect(&fixture(name), format)"
+---
+## SBOM summary
+
+| Item | Value |
+|---|---|
+| Format | CycloneDX 1.5 |
+| Components | 4 |
+| Direct dependencies | 2 |
+| Without a package URL | 1 |
+| Without a version | 0 |
+| Without a license | 1 |
+
+### Ecosystems
+
+| Ecosystem | Components |
+|---|---:|
+| npm | 2 |
+| maven | 1 |
+| \(no package URL\) | 1 |
+
+### Components without a package URL
+
+- no\-ref
