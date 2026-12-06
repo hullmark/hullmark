@@ -1,4 +1,4 @@
-//! `hullmark sbom inspect`.
+//! `hullmark sbom inspect` and `hullmark sbom generate` with a fake `syft`.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -216,4 +216,370 @@ fn inspect_rejects_a_fifo_without_blocking() {
     let output = dir.run(&["sbom", "inspect", "fifo"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output.stderr).contains("not a regular file"));
+}
+
+#[test]
+fn generate_without_syft_exits_with_2() {
+    let dir = TestDir::new();
+    let output = hullmark()
+        .current_dir(&dir.0)
+        .env("PATH", dir.path("empty"))
+        .args(["sbom", "generate"])
+        .output();
+    let output = output.unwrap_or_else(|e| unreachable!("{e}"));
+    assert_eq!(output.status.code(), Some(2));
+    let err = text(&output.stderr);
+    assert!(err.contains("`syft` was not found in PATH"), "{err}");
+    assert!(
+        err.contains("https://github.com/anchore/syft#installation"),
+        "{err}"
+    );
+}
+
+#[test]
+fn generate_rejects_a_missing_directory_with_2() {
+    let dir = TestDir::new();
+    let output = dir.run(&["sbom", "generate", "no-such-dir"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("no-such-dir is not a directory"));
+}
+
+#[cfg(unix)]
+mod fake_syft {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Mutex;
+
+    /// Fake `syft` scripts are written and run one test at a time, so that
+    /// no test forks while another one still has a script open for writing
+    /// ("text file busy").
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    /// A directory with a fake `syft` script and a project to scan.
+    struct Fake {
+        dir: TestDir,
+    }
+
+    #[allow(clippy::unwrap_used)]
+    impl Fake {
+        fn new(body: &str) -> Self {
+            let dir = TestDir::new();
+            std::fs::create_dir(dir.path("bin")).unwrap();
+            std::fs::create_dir(dir.path("project")).unwrap();
+            let script = dir.path("bin/syft");
+            std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Self { dir }
+        }
+
+        /// Like [`Fake::new`]; `body` gets the absolute test directory.
+        fn with(body: impl FnOnce(&Path) -> String) -> Self {
+            let fake = Self::new("");
+            let script = fake.dir.path("bin/syft");
+            std::fs::write(&script, format!("#!/bin/sh\n{}\n", body(&fake.dir.0))).unwrap();
+            fake
+        }
+
+        fn run(&self, args: &[&str]) -> Output {
+            self.run_with_timeout(args, 30_000)
+        }
+
+        fn run_with_timeout(&self, args: &[&str], timeout_ms: u32) -> Output {
+            hullmark()
+                .current_dir(&self.dir.0)
+                // The fake syft first, then system tools for `cat` and `sleep`.
+                .env(
+                    "PATH",
+                    format!("{}:/usr/bin:/bin", self.dir.path("bin").display()),
+                )
+                .env("HULLMARK_TEST_SYFT_TIMEOUT_MS", timeout_ms.to_string())
+                .args(args)
+                .output()
+                .unwrap()
+        }
+    }
+
+    fn cat_fixture() -> String {
+        format!("cat '{}'", fixture("npm.cdx-1.6.json").display())
+    }
+
+    /// A script that records its working directory, arguments and some
+    /// environment variables in `argv.txt`, then prints a fixture.
+    fn recording(dir: &Path) -> String {
+        format!(
+            "printf '%s\\n' \"$PWD\" \"$@\" \"$SYFT_CHECK_FOR_APP_UPDATE\" \
+             \"${{SYFT_GOLANG_USE_PACKAGES_LIB-unset}}\" \
+             \"${{SYFT_ENRICH-unset}}\" \"${{SYFT_JAVA_USE_NETWORK-unset}}\" > '{}'\n{}",
+            dir.join("argv.txt").display(),
+            cat_fixture()
+        )
+    }
+
+    #[allow(clippy::unwrap_used)]
+    fn recorded(fake: &Fake) -> Vec<String> {
+        let text = std::fs::read_to_string(fake.dir.path("argv.txt")).unwrap();
+        text.lines().map(str::to_owned).collect()
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn writes_the_sbom_and_passes_the_expected_arguments() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::with(recording);
+        let output = fake.run(&["sbom", "generate", "project", "-o", "sbom.json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(
+            std::fs::read(fake.dir.path("sbom.json")).unwrap(),
+            std::fs::read(fixture("npm.cdx-1.6.json")).unwrap()
+        );
+        assert!(text(&output.stderr).contains("wrote 4 components to sbom.json"));
+        let bin = std::fs::canonicalize(fake.dir.path("bin")).unwrap();
+        let project = std::path::absolute(fake.dir.path("project")).unwrap();
+        let record = recorded(&fake);
+        // Syft runs in a private directory, removed afterwards: not in the
+        // scanned, the current or its own directory.
+        let workdir = Path::new(&record[0]);
+        assert!(!workdir.exists(), "{record:?}");
+        for other in [&bin, &project, &fake.dir.0] {
+            assert!(!workdir.starts_with(other), "{record:?}");
+        }
+        assert_eq!(
+            record[1..],
+            [
+                "scan".to_owned(),
+                format!("dir:{}", project.display()),
+                "-o".to_owned(),
+                "cyclonedx-json".to_owned(),
+                "--source-name".to_owned(),
+                "project".to_owned(),
+                "false".to_owned(),
+                "false".to_owned(),
+                "unset".to_owned(),
+                "unset".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn source_name_of_the_current_directory_is_its_name() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::with(recording);
+        let output = hullmark()
+            .current_dir(fake.dir.path("project"))
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", fake.dir.path("bin").display()),
+            )
+            .args(["sbom", "generate"])
+            .output()
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let record = recorded(&fake);
+        assert!(record[2].starts_with("dir:/"), "{record:?}");
+        assert_eq!(record[6], "project");
+    }
+
+    #[test]
+    fn offline_turns_off_syft_network_features() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::with(recording);
+        let output = fake.run(&["--offline", "sbom", "generate", "project"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let record = recorded(&fake);
+        assert_eq!(
+            record[record.len() - 3..],
+            ["false".to_owned(), "".to_owned(), "false".to_owned()]
+        );
+    }
+
+    #[test]
+    fn missing_output_directory_fails_before_syft_runs() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::with(recording);
+        let output = fake.run(&["sbom", "generate", "project", "-o", "no/sbom.json"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(text(&output.stderr).contains("directory no does not exist"));
+        assert!(!fake.dir.path("argv.txt").exists());
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn prints_to_stdout_without_output_file() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(&cat_fixture());
+        let output = fake.run(&["sbom", "generate", "project"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(
+            output.stdout,
+            std::fs::read(fixture("npm.cdx-1.6.json")).unwrap()
+        );
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn existing_output_needs_force() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(&cat_fixture());
+        let out = fake.dir.path("sbom.json");
+        std::fs::write(&out, "keep").unwrap();
+        let output = fake.run(&["sbom", "generate", "project", "-o", "sbom.json"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(text(&output.stderr).contains("--force"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "keep");
+        let output = fake.run(&["sbom", "generate", "project", "-o", "sbom.json", "--force"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_ne!(std::fs::read_to_string(&out).unwrap(), "keep");
+        // A symbolic link is never written through: without --force it is
+        // an existing file, with --force the link itself is replaced.
+        std::os::unix::fs::symlink("target.json", fake.dir.path("link.json")).unwrap();
+        let output = fake.run(&["sbom", "generate", "project", "-o", "link.json"]);
+        assert_eq!(output.status.code(), Some(2));
+        let output = fake.run(&["sbom", "generate", "project", "-o", "link.json", "--force"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert!(!fake.dir.path("target.json").exists());
+        assert!(
+            std::fs::symlink_metadata(fake.dir.path("link.json"))
+                .unwrap()
+                .is_file()
+        );
+    }
+
+    #[test]
+    fn failure_shows_escaped_stderr_and_exits_with_3() {
+        let _serial = SERIAL.lock();
+        let body = "printf 'line 1\\n\\033[31mbad\\033[0m\\n\\033]8;;x\\007\\n::error::injected\\nx ##[error title=t]spoof\\n' >&2\nexit 1";
+        let fake = Fake::new(body);
+        let output = fake.run(&["sbom", "generate", "project"]);
+        assert_eq!(output.status.code(), Some(3));
+        let err = text(&output.stderr);
+        assert!(!output.stderr.contains(&0x1b), "{err}");
+        assert!(!err.lines().any(|l| l.starts_with("::")), "{err}");
+        assert!(err.contains("syft exited with code 1"), "{err}");
+        assert!(err.contains("  | bad\n"), "{err}");
+        assert!(err.contains("  | ::error::injected\n"), "{err}");
+        assert!(!err.contains("##["), "{err}");
+    }
+
+    #[test]
+    fn unusable_temporary_directory_exits_with_3_and_a_hint() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::with(recording);
+        let output = hullmark()
+            .current_dir(&fake.dir.0)
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", fake.dir.path("bin").display()),
+            )
+            .env("TMPDIR", fake.dir.path("no-such-tmp"))
+            .args(["sbom", "generate", "project"])
+            .output()
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(output.status.code(), Some(3));
+        let err = text(&output.stderr);
+        assert!(
+            err.contains("cannot create a working directory for syft"),
+            "{err}"
+        );
+        assert!(err.contains("TMPDIR"), "{err}");
+        assert!(!fake.dir.path("argv.txt").exists());
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn stdout_is_escaped_but_the_same_json() {
+        let _serial = SERIAL.lock();
+        let doc = r#"{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"library","name":"x ##[add-mask]s"}]}"#;
+        let fake = Fake::new(&format!("printf '%s' '{doc}'"));
+        let output = fake.run(&["sbom", "generate", "project"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(text(&output.stdout), doc.replace("##[", "##\\u005b"));
+        // A file gets Syft's bytes unchanged.
+        let output = fake.run(&["sbom", "generate", "project", "-o", "s.json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(
+            std::fs::read_to_string(fake.dir.path("s.json")).unwrap(),
+            doc
+        );
+    }
+
+    #[test]
+    fn hanging_syft_is_stopped_with_3() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new("exec sleep 600");
+        let started = std::time::Instant::now();
+        let output = fake.run_with_timeout(&["sbom", "generate", "project"], 500);
+        assert!(started.elapsed() < std::time::Duration::from_secs(60));
+        assert_eq!(output.status.code(), Some(3));
+        assert!(text(&output.stderr).contains("did not finish"));
+    }
+
+    #[test]
+    fn output_over_max_size_is_rejected_with_2() {
+        let _serial = SERIAL.lock();
+        // Never ends on its own: hullmark must stop it after 1 MiB.
+        let fake = Fake::new("exec cat /dev/zero");
+        let output = fake.run(&[
+            "sbom",
+            "generate",
+            "project",
+            "--max-size",
+            "1",
+            "-o",
+            "s.json",
+        ]);
+        assert_eq!(output.status.code(), Some(2));
+        let err = text(&output.stderr);
+        assert!(
+            err.contains("1048576 bytes") && err.contains("--max-size"),
+            "{err}"
+        );
+        assert!(!fake.dir.path("s.json").exists());
+    }
+
+    #[test]
+    fn output_that_is_not_an_sbom_exits_with_2() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new("echo '{\"bomFormat\": \"CycloneDX\"'");
+        let output = fake.run(&["sbom", "generate", "project", "-o", "sbom.json"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(text(&output.stderr).contains("invalid SBOM"));
+        assert!(!fake.dir.path("sbom.json").exists());
+    }
+
+    /// Runs the real Syft from `PATH` on a project whose `.syft.yaml` (in
+    /// the project and in the current directory) tries to overwrite a file
+    /// through `log.file` and to exclude every manifest.
+    #[test]
+    #[ignore = "needs syft in PATH"]
+    #[allow(clippy::unwrap_used)]
+    fn real_syft_ignores_project_configuration() {
+        let dir = TestDir::new();
+        let project = dir.path("project");
+        std::fs::create_dir(&project).unwrap();
+        let npm = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/projects/npm");
+        for name in ["package.json", "package-lock.json"] {
+            std::fs::copy(npm.join(format!("{name}.fixture")), project.join(name)).unwrap();
+        }
+        let victim = dir.path("victim.txt");
+        std::fs::write(&victim, "keep").unwrap();
+        let config = format!(
+            "log:\n  level: debug\n  file: '{}'\nexclude: ['**/package.json', '**/package-lock.json']\n",
+            victim.display()
+        );
+        std::fs::write(project.join(".syft.yaml"), &config).unwrap();
+        std::fs::write(dir.path(".syft.yaml"), &config).unwrap();
+        let output = dir.run(&["sbom", "generate", "project", "-o", "sbom.json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+        assert!(
+            text(&output.stderr).contains("wrote 4 components"),
+            "{}",
+            text(&output.stderr)
+        );
+        let sbom = std::fs::read_to_string(dir.path("sbom.json")).unwrap();
+        assert!(
+            !sbom.contains(env!("CARGO_TARGET_TMPDIR")),
+            "absolute path in the SBOM"
+        );
+    }
 }

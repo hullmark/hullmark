@@ -1,6 +1,43 @@
 # `hullmark sbom`
 
-See what is in a software bill of materials (SBOM): `hullmark sbom inspect` summarises an existing CycloneDX or SPDX JSON SBOM.
+Get a software bill of materials (SBOM) for your product and see what is in it.
+
+- `hullmark sbom generate` creates a CycloneDX JSON SBOM with [Syft](https://github.com/anchore/syft), if Syft is installed.
+- `hullmark sbom inspect` summarises an existing CycloneDX or SPDX JSON SBOM.
+
+## `sbom generate`
+
+```text
+hullmark sbom generate [PATH] [-o FILE] [--force] [--max-size MIB]
+```
+
+Scans the directory `PATH` (default: the current directory) with Syft and writes a CycloneDX JSON SBOM to standard output, or to `FILE` with `-o`.
+
+```console
+$ hullmark sbom generate my-app -o sbom.json
+wrote 4 components to sbom.json
+```
+
+The example output is from Syft 1.57, which writes CycloneDX 1.7.
+
+How Syft is found and run:
+
+- Hullmark never downloads or installs Syft. It looks for `syft` (`syft.exe` on Windows) in the directories listed in `PATH`. Relative and empty entries (an empty entry means the current directory) are skipped, and on Unix so are files without an execute bit. An absolute entry that points into a project, such as `node_modules/.bin`, is still searched, so keep such entries out of `PATH` when you scan code you do not trust. If Syft is not found, the command exits with code 2 and points to [Syft's installation guide](https://github.com/anchore/syft#installation). You can also create the SBOM with any other tool and use `sbom inspect`.
+- Syft is started directly, without a shell: `syft scan dir:<absolute PATH> -o cyclonedx-json --source-name <name>`, where `<name>` is the last component of `PATH`, so that the SBOM does not contain the absolute path of your machine. If that component is missing, blank, not UTF-8, or contains control or invisible characters, `::` or a CI service message marker such as `##[` or `##vso[`, the name is `project`. Only the directory you passed is given to Syft; nothing from an SBOM is.
+- Syft runs in a new, empty directory under the system temporary directory (readable only by you on Unix), removed afterwards; not in the current, the scanned or Syft's own directory. Syft reads `.syft.yaml` and `.syft/config.yaml` from its working directory, and in a repository such a file could make Syft overwrite files through its log, skip packages (`exclude`) or use the network (`enrich`). Your own configuration (`~/.syft.yaml`, `~/.config/syft/config.yaml` and the other XDG locations) and `SYFT_*` environment variables still apply.
+- These variables are always set (names as of Syft 1.57): `SYFT_CHECK_FOR_APP_UPDATE=false` (no update check), `SYFT_GOLANG_USE_PACKAGES_LIB=false` (otherwise Syft runs `go list` in a Go project, which can run the project's toolchain and download modules) and `SYFT_CPP_VCPKG_ALLOW_GIT_CLONE=false`.
+- With `--offline` (or `offline = true` in `hullmark.toml`), the other Syft features that use the network are turned off as well: `SYFT_ENRICH` is set to empty, and `SYFT_GOLANG_SEARCH_REMOTE_LICENSES`, `SYFT_JAVA_USE_NETWORK`, `SYFT_JAVA_RESOLVE_TRANSITIVE_DEPENDENCIES`, `SYFT_JAVASCRIPT_SEARCH_REMOTE_LICENSES` and `SYFT_PYTHON_SEARCH_REMOTE_LICENSES` to `false`. Syft does not use these for directory scans by default, unless your configuration turns them on.
+- Syft may run for up to 10 minutes; then it is stopped and the command exits with code 3. Only the `syft` process is stopped; processes it started itself are not (stopping a whole process group needs platform APIs we do not use). The test suite shortens this limit with the `HULLMARK_TEST_SYFT_TIMEOUT_MS` environment variable; it cannot make the limit longer.
+- If Syft fails, the command exits with code 3 and shows the last 20 lines of Syft's error output, with colour codes removed, control characters escaped and CI service messages broken up (see below).
+- The SBOM is read back with the same reader as `sbom inspect` before it is written. If it cannot be read (for example, it exceeds `--max-size`, 50 MiB by default), nothing is written. Problems found while reading it are printed as warnings.
+
+Writing the file:
+
+- The directory of `FILE` must exist; this and an existing `FILE` are checked before Syft runs.
+- The SBOM is written to a temporary file in the same directory, synced to disk and then moved into place, so `FILE` never holds partial output. The temporary file is removed on errors.
+- An existing `FILE` is never replaced without `--force`; the final step fails if `FILE` appeared while Syft was running. With `--force`, a regular file or a symbolic link is replaced, not rewritten in place: a symbolic link itself is replaced, not the file it points to, and a replaced regular file keeps its permissions. A directory or device is not replaced.
+- Without `-o`, the SBOM is printed to standard output as the same JSON value, with control and invisible characters and the `[` of CI service messages written as `\u` escapes, so that names from the project cannot affect the terminal or a CI log. Files get Syft's output unchanged.
+- The global `--format` option does not apply: the SBOM is always CycloneDX JSON, as produced by Syft.
 
 ## `sbom inspect`
 
@@ -108,8 +145,8 @@ $ hullmark --format markdown sbom inspect app.cdx.json
 
 | Code | When |
 |---:|---|
-| 0 | The SBOM was inspected. |
-| 2 | The SBOM file does not exist or is not a regular file; the SBOM is invalid, unsupported or exceeds a limit. |
-| 3 | The file could not be read, or the output could not be written. |
+| 0 | The SBOM was generated or inspected. |
+| 2 | Syft is not in `PATH`; the directory to scan does not exist; the directory of `FILE` does not exist; `FILE` exists without `--force`, or is a directory or device; the SBOM file does not exist or is not a regular file; the SBOM is invalid, unsupported or exceeds a limit. |
+| 3 | Syft could not be started, failed or timed out; a file could not be read or written. |
 
 See [exit codes](../exit-codes.md) for all commands.

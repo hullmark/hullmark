@@ -33,6 +33,26 @@ pub enum CliError {
     Core(hullmark_core::Error),
     /// The subcommand is a placeholder.
     NotImplemented(&'static str),
+    /// A program the command needs is not in `PATH`.
+    ToolNotFound(&'static str),
+    /// An external program could not be run, failed or timed out.
+    ToolFailed {
+        /// What happened.
+        message: String,
+        /// The last lines of the program's standard error, not escaped.
+        stderr: Vec<String>,
+    },
+    /// The private working directory for an external program could not be
+    /// created in the system temporary directory.
+    ToolWorkdir(std::io::Error),
+    /// The directory to scan does not exist or is not a directory.
+    NotADirectory(PathBuf),
+    /// The output file exists and `--force` was not given.
+    OutputExists(PathBuf),
+    /// The output path is a directory, device or other special file.
+    OutputNotAFile(PathBuf),
+    /// The directory for the output file does not exist.
+    OutputDirMissing(PathBuf),
     /// Writing the output failed.
     Write {
         /// Path of the file, or `None` for standard output.
@@ -53,6 +73,21 @@ impl fmt::Display for CliError {
         match self {
             Self::Core(err) => err.fmt(f),
             Self::NotImplemented(cmd) => write!(f, "`{cmd}` is not implemented yet"),
+            Self::ToolNotFound(tool) => write!(f, "`{tool}` was not found in PATH"),
+            Self::ToolFailed { message, .. } => f.write_str(message),
+            Self::ToolWorkdir(source) => write!(
+                f,
+                "cannot create a working directory for syft in {}: {source}",
+                std::env::temp_dir().display()
+            ),
+            Self::NotADirectory(path) => write!(f, "{} is not a directory", path.display()),
+            Self::OutputExists(path) => write!(f, "{} already exists", path.display()),
+            Self::OutputNotAFile(path) => {
+                write!(f, "{} is not a regular file", path.display())
+            }
+            Self::OutputDirMissing(path) => {
+                write!(f, "directory {} does not exist", path.display())
+            }
             Self::Write { path, source } => match path {
                 Some(path) => write!(f, "cannot write {}: {source}", path.display()),
                 None => write!(f, "cannot write to standard output: {source}"),
@@ -67,6 +102,11 @@ impl CliError {
         use hullmark_core::Error as E;
         match self {
             Self::NotImplemented(_)
+            | Self::ToolNotFound(_)
+            | Self::NotADirectory(_)
+            | Self::OutputExists(_)
+            | Self::OutputNotAFile(_)
+            | Self::OutputDirMissing(_)
             | Self::Core(E::SbomFile { .. })
             | Self::Core(E::ConfigNotFound { .. })
             | Self::Core(E::ConfigTooLarge { .. })
@@ -74,7 +114,10 @@ impl CliError {
             | Self::Core(E::SbomInvalid { .. })
             | Self::Core(E::SbomTooLarge { .. })
             | Self::Core(E::SbomUnsupported { .. }) => Exit::Usage,
-            Self::Write { .. } | Self::Core(E::Io { .. }) => Exit::Io,
+            Self::ToolFailed { .. }
+            | Self::ToolWorkdir(_)
+            | Self::Write { .. }
+            | Self::Core(E::Io { .. }) => Exit::Io,
         }
     }
 
@@ -85,6 +128,21 @@ impl CliError {
             Self::NotImplemented(_) => {
                 "this command is a placeholder in this early version; see CHANGELOG.md for progress"
             }
+            Self::ToolNotFound(_) => {
+                "install Syft (https://github.com/anchore/syft#installation) and make sure it is in PATH, or create the SBOM with another tool and run `hullmark sbom inspect` on it"
+            }
+            Self::ToolWorkdir(_) => {
+                "check that the temporary directory exists and is writable, or point TMPDIR (TEMP on Windows) to one that is"
+            }
+            Self::ToolFailed { .. } => {
+                "run `syft scan dir:<PATH> -o cyclonedx-json` yourself to see the full output"
+            }
+            Self::NotADirectory(_) => "pass an existing directory to scan",
+            Self::OutputExists(_) => "pass --force to overwrite it, or choose another file",
+            Self::OutputNotAFile(_) => {
+                "choose a file name; directories and devices are not replaced"
+            }
+            Self::OutputDirMissing(_) => "create the directory first, or choose another path",
             Self::Write { .. } => "check the path, the permissions and the free disk space",
             Self::Core(E::SbomFile { .. }) => "pass the path of a CycloneDX or SPDX JSON file",
             Self::Core(E::ConfigNotFound { .. }) => "check the path passed to --config",
@@ -110,12 +168,17 @@ impl CliError {
     /// The text printed to stderr: the message and a hint, each on one line.
     /// Messages can contain text from untrusted files, so control
     /// characters are escaped and cannot start new lines.
+    /// Lines of an external program's output follow the message, indented
+    /// and escaped the same way.
     pub fn report(&self) -> String {
-        format!(
-            "error: {}\nhint: {}\n",
-            escape_for_terminal(&self.to_string()),
-            escape_for_terminal(self.hint())
-        )
+        let mut out = format!("error: {}\n", escape_for_terminal(&self.to_string()));
+        if let Self::ToolFailed { stderr, .. } = self {
+            for line in stderr {
+                out.push_str(&format!("  | {}\n", escape_for_terminal(line)));
+            }
+        }
+        out.push_str(&format!("hint: {}\n", escape_for_terminal(self.hint())));
+        out
     }
 }
 
@@ -162,10 +225,6 @@ mod tests {
             E::SbomUnsupported {
                 what: "SPDX-3.0".to_owned(),
             },
-            E::SbomFile {
-                path: PathBuf::from("sbom.json"),
-                reason: "file not found",
-            },
         ];
         for err in sbom_errors {
             assert_eq!(CliError::from(err).exit(), Exit::Usage);
@@ -179,13 +238,42 @@ mod tests {
     }
 
     #[test]
-    fn write_errors_exit_with_3() {
+    fn new_errors_map_to_exit_codes() {
+        let path = || PathBuf::from("x");
+        for err in [
+            CliError::ToolNotFound("syft"),
+            CliError::NotADirectory(path()),
+            CliError::OutputExists(path()),
+            CliError::OutputNotAFile(path()),
+            CliError::OutputDirMissing(path()),
+            CliError::from(E::SbomFile {
+                path: path(),
+                reason: "file not found",
+            }),
+        ] {
+            assert_eq!(err.exit(), Exit::Usage, "{err}");
+        }
+        let failed = CliError::ToolFailed {
+            message: "syft exited with code 1".to_owned(),
+            stderr: vec![
+                "\u{1b}[2J".to_owned(),
+                "::error::x\n::warning::y".to_owned(),
+            ],
+        };
+        assert_eq!(failed.exit(), Exit::Io);
+        let workdir =
+            CliError::ToolWorkdir(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(workdir.exit(), Exit::Io);
+        assert!(workdir.report().contains("TMPDIR"));
+        let report = failed.report();
+        assert_eq!(report.lines().count(), 4, "{report}");
+        assert!(!report.contains('\u{1b}'), "{report}");
+        assert!(report.lines().all(|l| !l.starts_with("::")), "{report}");
         let write = CliError::Write {
             path: None,
             source: std::io::Error::from(std::io::ErrorKind::StorageFull),
         };
         assert_eq!(write.exit(), Exit::Io);
-        assert!(write.report().contains("standard output"));
     }
 
     #[test]

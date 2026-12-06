@@ -1,0 +1,289 @@
+//! `hullmark sbom generate`: an SBOM from Syft, written atomically.
+
+use std::ffi::OsString;
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
+
+use clap::Args;
+use hullmark_core::sbom::Sbom;
+use hullmark_core::{escape_for_terminal, escape_json_for_terminal};
+
+use crate::error::CliError;
+use crate::sbom::{SizeArg, emit};
+use crate::settings::{Settings, Verbosity};
+use crate::syft;
+
+#[derive(Debug, Args)]
+pub struct GenerateArgs {
+    /// Directory to scan
+    #[arg(value_name = "PATH", default_value = ".")]
+    path: PathBuf,
+
+    /// Write the SBOM to FILE instead of standard output
+    #[arg(short, long, value_name = "FILE")]
+    output: Option<PathBuf>,
+
+    /// Replace FILE if it exists
+    #[arg(long, requires = "output")]
+    force: bool,
+
+    #[command(flatten)]
+    size: SizeArg,
+}
+
+/// Runs Syft on the directory, checks the result with the SBOM reader and
+/// writes it to standard output or to the output file.
+pub fn generate(args: &GenerateArgs, settings: &Settings) -> Result<(), CliError> {
+    match fs::metadata(&args.path) {
+        Ok(meta) if meta.is_dir() => {}
+        _ => return Err(CliError::NotADirectory(args.path.clone())),
+    }
+    // Checked before Syft runs, which can take minutes.
+    if let Some(output) = &args.output {
+        check_output(output, args.force)?;
+    }
+    let exe = syft::find().ok_or(CliError::ToolNotFound("syft"))?;
+    let limits = args.size.limits();
+    let bytes = syft::scan(
+        &exe,
+        &args.path,
+        settings.offline,
+        limits.max_bytes,
+        syft::timeout(),
+    )?;
+    // Check that the result is an SBOM we can read before writing it.
+    let (sbom, warnings) = Sbom::from_json_bytes_with_limits(&bytes, &limits)?;
+    let quiet = settings.verbosity == Verbosity::Quiet;
+    if !quiet {
+        // Warning texts are escaped by the reader and start with fixed text.
+        for warning in &warnings {
+            eprintln!("warning: {warning}");
+        }
+    }
+    let Some(output) = &args.output else {
+        // The bytes parsed as JSON above. The reader checks that strings
+        // are UTF-8 and everything else in JSON is ASCII, so the lossy
+        // conversion changes nothing. Names come from the scanned project:
+        // escape them for the terminal or CI log without changing the JSON
+        // value. Files get Syft's bytes.
+        return emit(escape_json_for_terminal(&String::from_utf8_lossy(&bytes)).as_bytes());
+    };
+    write_atomic(output, &bytes, args.force)?;
+    if !quiet {
+        eprintln!(
+            "wrote {} components to {}",
+            sbom.components.len(),
+            escape_for_terminal(&output.display().to_string())
+        );
+    }
+    Ok(())
+}
+
+/// The directory that will hold `path`.
+fn parent(path: &Path) -> &Path {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    }
+}
+
+/// Checks that `path` can be written: its directory exists, and it does not
+/// exist yet (or, with `force`, is a file or a symbolic link, which is
+/// replaced itself and not followed).
+fn check_output(path: &Path, force: bool) -> Result<(), CliError> {
+    let dir = parent(path);
+    if !fs::metadata(dir).is_ok_and(|m| m.is_dir()) {
+        return Err(CliError::OutputDirMissing(dir.to_path_buf()));
+    }
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(CliError::Write {
+            path: Some(path.to_path_buf()),
+            source,
+        }),
+        Ok(meta) if meta.is_dir() || !(meta.is_file() || meta.is_symlink()) => {
+            Err(CliError::OutputNotAFile(path.to_path_buf()))
+        }
+        Ok(_) if force => Ok(()),
+        Ok(_) => Err(CliError::OutputExists(path.to_path_buf())),
+    }
+}
+
+/// Writes `bytes` to `path` so that the file never holds partial output:
+/// first to a new temporary file in the same directory, synced to disk,
+/// then moved into place.
+///
+/// With `force`, `rename` replaces the target (a symbolic link is
+/// replaced, not followed). Without it, the temporary file is hard-linked
+/// to the target, which fails if the target appeared meanwhile, and then
+/// removed. File systems without hard links fall back to checking that the
+/// target does not exist and renaming, which leaves a short race window.
+/// The temporary file is removed on every error.
+fn write_atomic(path: &Path, bytes: &[u8], force: bool) -> Result<(), CliError> {
+    let write_err = |source| CliError::Write {
+        path: Some(path.to_path_buf()),
+        source,
+    };
+    let Some(name) = path.file_name() else {
+        return Err(CliError::OutputNotAFile(path.to_path_buf()));
+    };
+    let (temp, mut file) = create_temp(parent(path), name).map_err(write_err)?;
+    let result = file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .map_err(write_err)
+        .and_then(|()| {
+            drop(file);
+            commit(&temp, path, force)
+        });
+    if result.is_err() || !force {
+        // After a successful hard link the temporary name is not needed.
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+fn commit(temp: &Path, path: &Path, force: bool) -> Result<(), CliError> {
+    let write_err = |source| CliError::Write {
+        path: Some(path.to_path_buf()),
+        source,
+    };
+    if force {
+        check_output(path, true)?;
+        // The file is replaced, not rewritten in place: keep the
+        // permissions of a regular file it replaces.
+        if let Ok(meta) = fs::symlink_metadata(path)
+            && meta.is_file()
+        {
+            fs::set_permissions(temp, file_mode(&meta)).map_err(write_err)?;
+        }
+        return fs::rename(temp, path).map_err(write_err);
+    }
+    match fs::hard_link(temp, path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            Err(CliError::OutputExists(path.to_path_buf()))
+        }
+        Err(_) => {
+            check_output(path, false)?;
+            fs::rename(temp, path).map_err(write_err)
+        }
+    }
+}
+
+/// The permissions of `meta` without setuid, setgid and sticky bits on Unix,
+/// which a freshly written SBOM must not inherit.
+#[cfg(unix)]
+fn file_mode(meta: &fs::Metadata) -> fs::Permissions {
+    use std::os::unix::fs::PermissionsExt;
+    fs::Permissions::from_mode(meta.permissions().mode() & 0o777)
+}
+
+#[cfg(not(unix))]
+fn file_mode(meta: &fs::Metadata) -> fs::Permissions {
+    meta.permissions()
+}
+
+/// Creates `.<name>.<pid>-<n>.tmp` in `dir` with `create_new`, trying a
+/// few names.
+fn create_temp(dir: &Path, name: &std::ffi::OsStr) -> std::io::Result<(PathBuf, File)> {
+    let mut last = None;
+    for n in 0..100 {
+        let mut temp = OsString::from(".");
+        temp.push(name);
+        temp.push(format!(".{}-{n}.tmp", std::process::id()));
+        let temp = dir.join(temp);
+        match OpenOptions::new().write(true).create_new(true).open(&temp) {
+            Ok(file) => return Ok((temp, file)),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => last = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| ErrorKind::AlreadyExists.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        // CARGO_TARGET_TMPDIR exists only for integration tests.
+        let dir =
+            std::env::temp_dir().join(format!("hullmark-generate-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn writes_new_files_and_refuses_existing_ones() {
+        let dir = temp_dir("new");
+        let out = dir.join("sbom.json");
+        write_atomic(&out, b"one", false).unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"one");
+        let err = write_atomic(&out, b"two", false).unwrap_err();
+        assert!(matches!(err, CliError::OutputExists(_)), "{err}");
+        assert_eq!(fs::read(&out).unwrap(), b"one");
+        write_atomic(&out, b"three", true).unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"three");
+        // No temporary files are left behind.
+        assert_eq!(entries(&dir), ["sbom.json"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_directory_is_reported_before_writing() {
+        let dir = temp_dir("missing");
+        let err = check_output(&dir.join("no/sbom.json"), false).unwrap_err();
+        assert!(matches!(err, CliError::OutputDirMissing(_)), "{err}");
+        let err = check_output(&dir, true).unwrap_err();
+        assert!(matches!(err, CliError::OutputNotAFile(_)), "{err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn force_keeps_the_permissions_of_the_replaced_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("mode");
+        let out = dir.join("sbom.json");
+        fs::write(&out, b"old").unwrap();
+        fs::set_permissions(&out, fs::Permissions::from_mode(0o640)).unwrap();
+        write_atomic(&out, b"new", true).unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"new");
+        let mode = fs::metadata(&out).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+        // Special bits are not copied.
+        fs::set_permissions(&out, fs::Permissions::from_mode(0o4755)).unwrap();
+        write_atomic(&out, b"newer", true).unwrap();
+        let mode = fs::metadata(&out).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o755);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn force_replaces_a_symbolic_link_not_its_target() {
+        let dir = temp_dir("link");
+        fs::write(dir.join("victim"), b"keep").unwrap();
+        std::os::unix::fs::symlink("victim", dir.join("link.json")).unwrap();
+        let err = write_atomic(&dir.join("link.json"), b"x", false).unwrap_err();
+        assert!(matches!(err, CliError::OutputExists(_)), "{err}");
+        write_atomic(&dir.join("link.json"), b"new", true).unwrap();
+        assert_eq!(fs::read(dir.join("victim")).unwrap(), b"keep");
+        let meta = fs::symlink_metadata(dir.join("link.json")).unwrap();
+        assert!(meta.is_file());
+        assert_eq!(entries(&dir), ["link.json", "victim"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

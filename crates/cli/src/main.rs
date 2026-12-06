@@ -1,8 +1,10 @@
 //! Command-line entry point for Hullmark.
 
 mod error;
+mod generate;
 mod sbom;
 mod settings;
+mod syft;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -39,7 +41,7 @@ struct Cli {
 enum Command {
     /// Run the CRA readiness checklist for a project (not implemented yet)
     Check,
-    /// Inspect a software bill of materials (SBOM)
+    /// Generate or inspect a software bill of materials (SBOM)
     #[command(subcommand)]
     Sbom(sbom::SbomCommand),
     /// Check SBOM components for known vulnerabilities (not implemented yet)
@@ -182,7 +184,14 @@ mod tests {
 
     #[test]
     fn subcommand_help_output() {
-        for name in ["check", "sbom", "vulns", "init", "sbom inspect"] {
+        for name in [
+            "check",
+            "sbom",
+            "vulns",
+            "init",
+            "sbom generate",
+            "sbom inspect",
+        ] {
             let args = ["hullmark"]
                 .into_iter()
                 .chain(name.split(' '))

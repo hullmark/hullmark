@@ -1,4 +1,4 @@
-//! `hullmark sbom inspect`.
+//! `hullmark sbom generate` and `hullmark sbom inspect`.
 
 use std::fmt::Write as _;
 use std::io::{self, ErrorKind, Write};
@@ -9,6 +9,7 @@ use hullmark_core::sbom::{Examples, Limits, MAX_SBOM_SIZE, Sbom, Summary};
 use hullmark_core::{OutputFormat, escape_for_log_line, escape_for_markdown};
 
 use crate::error::CliError;
+use crate::generate::{GenerateArgs, generate};
 use crate::settings::Settings;
 
 const MIB: usize = 1024 * 1024;
@@ -19,6 +20,8 @@ const DEFAULT_MAX_MIB: u16 = (MAX_SBOM_SIZE / MIB) as u16;
 
 #[derive(Debug, Subcommand)]
 pub enum SbomCommand {
+    /// Generate a CycloneDX JSON SBOM for a directory with Syft (if installed)
+    Generate(GenerateArgs),
     /// Summarise an SBOM file: ecosystems, components without a package URL,
     /// version or license, direct dependencies
     Inspect(InspectArgs),
@@ -54,6 +57,7 @@ impl SizeArg {
 /// Runs an `sbom` subcommand.
 pub fn run(command: &SbomCommand, settings: &Settings) -> Result<(), CliError> {
     match command {
+        SbomCommand::Generate(args) => generate(args, settings),
         SbomCommand::Inspect(args) => inspect(args, settings),
     }
 }
