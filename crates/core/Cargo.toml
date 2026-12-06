@@ -8,11 +8,18 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+default = ["net"]
+# HTTP client for vulnerability data. The wasm crate builds without it.
+net = ["dep:ureq", "dep:rustls"]
+
 [dependencies]
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+ureq = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true

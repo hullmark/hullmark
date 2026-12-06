@@ -13,7 +13,7 @@ name = "hullmark"
 path = "src/main.rs"
 
 [dependencies]
-hullmark-core.workspace = true
+hullmark-core = { workspace = true, features = ["net"] }
 clap.workspace = true
 
 [dev-dependencies]

@@ -80,6 +80,50 @@ pub enum Error {
         reason: &'static str,
     },
 
+    /// A URL is not HTTPS to one of the allowed hosts on the default port.
+    /// Nothing was sent.
+    #[error("refusing to connect to {url}: not an allowed host")]
+    HostNotAllowed {
+        /// The URL, escaped and shortened.
+        url: String,
+    },
+
+    /// Offline mode is on and no cached data was available, so the
+    /// request was not sent.
+    #[error("no cached data from {host}, and offline mode does not use the network")]
+    OfflineCacheMiss {
+        /// The host the request was for.
+        host: &'static str,
+    },
+
+    /// A request failed: DNS, connection, TLS, protocol error or timeout.
+    #[error("request to {host} failed: {reason}")]
+    Network {
+        /// The host.
+        host: &'static str,
+        /// What went wrong, escaped and shortened.
+        reason: String,
+    },
+
+    /// The server answered with a status other than 2xx, including a
+    /// redirect, or still with 429 or 5xx after the last retry.
+    #[error("{host} answered with HTTP status {status}")]
+    HttpStatus {
+        /// The host.
+        host: &'static str,
+        /// The status code.
+        status: u16,
+    },
+
+    /// A response body is larger than the limit for the request.
+    #[error("response from {host} is larger than {limit} bytes")]
+    ResponseTooLarge {
+        /// The host.
+        host: &'static str,
+        /// The limit in bytes.
+        limit: u64,
+    },
+
     /// Reading a file failed.
     #[error("cannot read {}: {source}", path.display())]
     Io {

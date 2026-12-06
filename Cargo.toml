@@ -10,7 +10,7 @@ license = "Apache-2.0"
 repository = "https://github.com/hullmark/hullmark"
 
 [workspace.dependencies]
-hullmark-core = { path = "crates/core", version = "0.0.0" }
+hullmark-core = { path = "crates/core", version = "0.0.0", default-features = false }
 clap = { version = "4.6", features = ["derive"] }
 insta = "1.49"
 thiserror = "2.0"
@@ -19,6 +19,10 @@ serde_json = { version = "1.0.157", default-features = false, features = ["std"]
 toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }
 assert_cmd = "2.2"
 proptest = { version = "1.12", default-features = false, features = ["std"] }
+# Blocking HTTP client. TLS is rustls with the `ring` provider and the
+# operating system's certificate verifier; no aws-lc, no OpenSSL, no gzip.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
