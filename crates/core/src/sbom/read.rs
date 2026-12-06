@@ -2,12 +2,14 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::path::Path;
 
 use serde::Deserialize;
 use serde::de::{self, DeserializeOwned};
 
-use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom, cyclonedx, spdx};
+use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom, SbomFormat, cyclonedx, spdx};
 use crate::error::{Error, Result};
+use crate::file::{ReadError, read_limited};
 use crate::purl::Purl;
 use crate::text::snippet;
 
@@ -122,6 +124,52 @@ impl fmt::Display for Warning {
 }
 
 impl Sbom {
+    /// Reads an SBOM file passed by the user (symbolic links are followed)
+    /// and parses it with [`Sbom::from_json_bytes_with_limits`].
+    ///
+    /// The file must be a regular file; at most `limits.max_bytes + 1`
+    /// bytes are read.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SbomFile`] if the file does not exist, is not a regular
+    /// file or was replaced while it was opened; [`Error::SbomTooLarge`]
+    /// if it is larger than `limits.max_bytes`; [`Error::Io`] if reading
+    /// fails; otherwise as for [`Sbom::from_json_bytes_with_limits`].
+    pub fn read_file(path: &Path, limits: &Limits) -> Result<(Sbom, Vec<Warning>)> {
+        let unusable = |reason| Error::SbomFile {
+            path: path.to_path_buf(),
+            reason,
+        };
+        let max = u64::try_from(limits.max_bytes).unwrap_or(u64::MAX);
+        let bytes = match read_limited(path, max, true) {
+            Ok(bytes) => bytes,
+            // A dangling symbolic link is reported as not found.
+            Err(ReadError::NotFound) => return Err(unusable("file not found")),
+            // `Symlink` cannot occur when links are followed; it is grouped
+            // here only to keep the match exhaustive.
+            Err(ReadError::Symlink | ReadError::NotRegular) => {
+                return Err(unusable("not a regular file"));
+            }
+            Err(ReadError::Changed) => {
+                return Err(unusable("the file changed while it was being opened"));
+            }
+            Err(ReadError::TooLarge) => {
+                return Err(Error::SbomTooLarge {
+                    what: "bytes",
+                    limit: limits.max_bytes,
+                });
+            }
+            Err(ReadError::Io(source)) => {
+                return Err(Error::Io {
+                    path: path.to_path_buf(),
+                    source,
+                });
+            }
+        };
+        Self::from_json_bytes_with_limits(&bytes, limits)
+    }
+
     /// Reads a CycloneDX or SPDX JSON document with the default [`Limits`].
     /// See [`Sbom::from_json_bytes_with_limits`].
     ///
@@ -179,22 +227,30 @@ impl Sbom {
         }
         let probe: Probe = from_json(bytes)?;
         let mut builder = Builder::new(*limits);
-        match (probe.bom_format, probe.spdx_version) {
+        let format = match (probe.bom_format, probe.spdx_version) {
             (Some(format), None) if format == "CycloneDX" => {
                 let version = probe.spec_version.ok_or_else(|| Error::SbomInvalid {
                     message: "CycloneDX document without `specVersion`".to_owned(),
                 })?;
-                if !matches!(version.as_str(), "1.4" | "1.5" | "1.6" | "1.7") {
-                    return Err(unsupported("CycloneDX", &version));
-                }
+                let version = match version.as_str() {
+                    "1.4" => "1.4",
+                    "1.5" => "1.5",
+                    "1.6" => "1.6",
+                    "1.7" => "1.7",
+                    _ => return Err(unsupported("CycloneDX", &version)),
+                };
                 cyclonedx::read(bytes, &mut builder)?;
+                SbomFormat::CycloneDx(version)
             }
             (Some(format), None) => return Err(unsupported("bomFormat", &format)),
             (None, Some(version)) => {
-                if !matches!(version.as_str(), "SPDX-2.2" | "SPDX-2.3") {
-                    return Err(unsupported("spdxVersion", &version));
-                }
+                let version = match version.as_str() {
+                    "SPDX-2.2" => "2.2",
+                    "SPDX-2.3" => "2.3",
+                    _ => return Err(unsupported("spdxVersion", &version)),
+                };
                 spdx::read(bytes, &mut builder)?;
+                SbomFormat::Spdx(version)
             }
             (Some(_), Some(_)) => {
                 return Err(Error::SbomInvalid {
@@ -214,8 +270,10 @@ impl Sbom {
                         .to_owned(),
                 });
             }
-        }
-        Ok(builder.finish())
+        };
+        let (mut sbom, warnings) = builder.finish();
+        sbom.format = Some(format);
+        Ok((sbom, warnings))
     }
 }
 
@@ -599,6 +657,7 @@ impl Builder {
             }
         }
         let mut sbom = Sbom {
+            format: None,
             components: self.components,
         };
         sbom.sort();

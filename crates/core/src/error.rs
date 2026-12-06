@@ -69,6 +69,17 @@ pub enum Error {
         what: String,
     },
 
+    /// An SBOM file passed by the user does not exist, is not a regular
+    /// file (a directory, FIFO or device), or was replaced while it was
+    /// being opened.
+    #[error("cannot use SBOM file {}: {reason}", path.display())]
+    SbomFile {
+        /// Path of the file.
+        path: PathBuf,
+        /// What is wrong.
+        reason: &'static str,
+    },
+
     /// Reading a file failed.
     #[error("cannot read {}: {source}", path.display())]
     Io {

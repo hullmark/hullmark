@@ -4,21 +4,56 @@
 ///
 /// Control characters (Cc), format characters (Cf), line and paragraph
 /// separators and other invisible characters (the set the package URL
-/// parser rejects) are replaced with their escaped form (`\n`, `\r`, `\t`, otherwise `\u{1b}`,
-/// `\u{2028}`, ...), so untrusted input cannot start new log lines (for
-/// example CI workflow commands such as `::error::`), emit ANSI or OSC
-/// sequences, reorder the displayed text or hide characters. Other
-/// characters, including backslashes, are kept as they are.
+/// parser rejects) are replaced with their escaped form (`\n`, `\r`,
+/// `\t`, otherwise `\u{1b}`, `\u{2028}`, ...), so untrusted input cannot
+/// start new log lines (for example CI workflow commands such as
+/// `::error::`), emit ANSI or OSC sequences, reorder the displayed text or
+/// hide characters.
+///
+/// A backslash is put before the `[` of `##[`, `##vso[`, `##teamcity[` and
+/// any other `##` followed by ASCII letters and `[`: GitHub Actions
+/// (`##[command]`), Azure Pipelines (`##vso[`) and TeamCity
+/// (`##teamcity[`) accept these service messages anywhere in a line, in
+/// any letter case. GitHub's `::command::` form at the start of a line is
+/// handled by [`escape_for_log_line`]. Other characters, including
+/// backslashes, are kept as they are.
 pub fn escape_for_terminal(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
             '\n' | '\r' | '\t' => out.extend(c.escape_debug()),
             c if is_invisible_or_control(c) => out.extend(c.escape_unicode()),
+            '[' if ends_with_command_marker(&out) => out.push_str("\\["),
             c => out.push(c),
         }
     }
     out
+}
+
+/// Whether `text` ends with `##` and optional ASCII letters, so that a
+/// following `[` would start a CI service message (`##[`, `##vso[`,
+/// `##teamcity[`). Only the trailing run of letters is scanned.
+pub(crate) fn ends_with_command_marker(text: &str) -> bool {
+    text.trim_end_matches(|c: char| c.is_ascii_alphabetic())
+        .ends_with("##")
+}
+
+/// Escapes untrusted text that may start a line of output, such as a name
+/// printed on its own line.
+///
+/// Like [`escape_for_terminal`], and if the text, after leading
+/// whitespace, starts with `::`, a backslash is put before it. CI runners
+/// (GitHub Actions) trim leading whitespace and treat a line starting with
+/// `::` as a workflow command, so indentation alone does not protect it.
+pub fn escape_for_log_line(text: &str) -> String {
+    let escaped = escape_for_terminal(text);
+    let rest = escaped.trim_start();
+    if rest.starts_with("::") {
+        let indent = &escaped[..escaped.len() - rest.len()];
+        format!("{indent}\\{rest}")
+    } else {
+        escaped
+    }
 }
 
 /// Escapes untrusted text with [`escape_for_terminal`] and shortens the
@@ -73,7 +108,48 @@ pub(crate) fn is_invisible_or_control(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{escape_for_terminal, snippet};
+    use super::{escape_for_log_line, escape_for_terminal, snippet};
+
+    #[test]
+    fn old_workflow_commands_are_broken_anywhere() {
+        assert_eq!(
+            escape_for_terminal("x ##[set-output name=pwn;]y ##[ERROR]z"),
+            "x ##\\[set-output name=pwn;]y ##\\[ERROR]z"
+        );
+        assert_eq!(
+            escape_for_terminal("###[a] #[b] ##\n["),
+            "###\\[a] #[b] ##\\n["
+        );
+        assert_eq!(escape_for_log_line("##[add-mask]s"), "##\\[add-mask]s");
+        for text in ["##[", "a##[##[", "##[[", "#\u{1b}#["] {
+            assert!(!escape_for_terminal(text).contains("##["), "{text}");
+        }
+        assert_eq!(
+            escape_for_terminal("a ##vso[task.setvariable]x ##VSO[y ##teamcity[z ##TeamCity["),
+            "a ##vso\\[task.setvariable]x ##VSO\\[y ##teamcity\\[z ##TeamCity\\["
+        );
+        // Not service messages: no bracket, one `#`, or a non-letter.
+        for text in ["##vso x", "#vso[x", "##v1[x", "## vso[x", "a#[b"] {
+            assert_eq!(escape_for_terminal(text), text);
+        }
+    }
+
+    #[test]
+    fn log_lines_cannot_start_workflow_commands() {
+        assert_eq!(
+            escape_for_log_line("::error title=x::y"),
+            "\\::error title=x::y"
+        );
+        assert_eq!(escape_for_log_line("  ::add-mask::z"), "  \\::add-mask::z");
+        assert_eq!(
+            escape_for_log_line("\u{3000}\t::x"),
+            "\u{3000}\\t::x",
+            "the tab is escaped, so the line starts with a backslash"
+        );
+        assert_eq!(escape_for_log_line("\u{3000}::x"), "\u{3000}\\::x");
+        assert_eq!(escape_for_log_line("a::b"), "a::b");
+        assert_eq!(escape_for_log_line(":x"), ":x");
+    }
 
     #[test]
     fn snippets_are_short_and_escaped() {

@@ -21,8 +21,37 @@ use crate::purl::Purl;
 /// A software bill of materials reduced to what Hullmark needs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sbom {
+    /// The document format and version; `None` if the SBOM was not read
+    /// from a document.
+    pub format: Option<SbomFormat>,
     /// Components listed in the SBOM.
     pub components: Vec<Component>,
+}
+
+/// The format of an SBOM document and its specification version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SbomFormat {
+    /// CycloneDX JSON; the version is `1.4` to `1.7`.
+    CycloneDx(&'static str),
+    /// SPDX JSON; the version is `2.2` or `2.3`.
+    Spdx(&'static str),
+}
+
+impl SbomFormat {
+    /// The format name: `CycloneDX` or `SPDX`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::CycloneDx(_) => "CycloneDX",
+            Self::Spdx(_) => "SPDX",
+        }
+    }
+
+    /// The specification version, such as `1.6` or `2.3`.
+    pub fn version(&self) -> &'static str {
+        match self {
+            Self::CycloneDx(version) | Self::Spdx(version) => version,
+        }
+    }
 }
 
 impl Sbom {
@@ -224,6 +253,30 @@ impl Ecosystem {
         }
     }
 
+    /// The purl type of the ecosystem, lowercase (`cargo`, `golang`, ...),
+    /// or `None` for [`Ecosystem::Unknown`].
+    pub fn purl_type(&self) -> Option<&str> {
+        Some(match self {
+            Self::Cargo => "cargo",
+            Self::Npm => "npm",
+            Self::PyPI => "pypi",
+            Self::Maven => "maven",
+            Self::Go => "golang",
+            Self::NuGet => "nuget",
+            Self::RubyGems => "gem",
+            Self::Packagist => "composer",
+            Self::SwiftPM => "swift",
+            Self::CocoaPods => "cocoapods",
+            Self::Pub => "pub",
+            Self::Hex => "hex",
+            Self::Deb => "deb",
+            Self::Rpm => "rpm",
+            Self::Apk => "apk",
+            Self::Other(ty) => ty,
+            Self::Unknown => return None,
+        })
+    }
+
     /// The ecosystem name used by the OSV API, if it does not depend on
     /// more than the purl type.
     ///
@@ -291,6 +344,31 @@ mod tests {
     }
 
     #[test]
+    fn purl_types_round_trip() {
+        for ty in [
+            "cargo",
+            "npm",
+            "pypi",
+            "maven",
+            "golang",
+            "nuget",
+            "gem",
+            "composer",
+            "swift",
+            "cocoapods",
+            "pub",
+            "hex",
+            "deb",
+            "rpm",
+            "apk",
+            "conan",
+        ] {
+            assert_eq!(Ecosystem::from_purl_type(ty).purl_type(), Some(ty));
+        }
+        assert_eq!(Ecosystem::Unknown.purl_type(), None);
+    }
+
+    #[test]
     fn hash_algorithm_names() {
         assert_eq!(HashAlgorithm::from_name("SHA-256"), HashAlgorithm::Sha256);
         assert_eq!(HashAlgorithm::from_name("sha256"), HashAlgorithm::Sha256);
@@ -318,6 +396,7 @@ mod tests {
         b.licenses = vec!["MIT".into(), "Apache-2.0".into(), "MIT".into()];
         b.hashes = vec![hash("2"), hash("1")];
         let mut sbom = Sbom {
+            format: None,
             components: vec![b, Component::new("a")],
         };
         sbom.sort();

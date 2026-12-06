@@ -100,7 +100,8 @@ fn cyclonedx_versions_agree() {
     ) else {
         unreachable!("fixtures parse");
     };
-    assert_eq!(v14, v16);
+    assert_eq!(v14.0.components, v16.0.components);
+    assert_eq!(v14.1, v16.1);
     assert_eq!(purls(fixture!("cargo.cdx-1.6.json")).len(), 3);
 }
 
@@ -645,7 +646,10 @@ fn cyclonedx_and_spdx_list_the_same_packages() {
         assert!(cdx_purls.len() >= 3, "{cdx_purls:?}");
         assert_eq!(cdx_purls, purls(spdx));
         // Same components, including the ones without a purl.
-        assert_eq!(parse(cdx).unwrap().0, parse(spdx).unwrap().0);
+        assert_eq!(
+            parse(cdx).unwrap().0.components,
+            parse(spdx).unwrap().0.components
+        );
     }
 }
 
@@ -1070,4 +1074,55 @@ fn json_ld_context_is_spdx_3_only_with_an_spdx_url() {
     let doc =
         r#"{"@context": 1, "@context": [[[]]], "bomFormat": "CycloneDX", "specVersion": "1.6"}"#;
     assert!(parse(doc.as_bytes()).is_ok());
+}
+
+#[test]
+fn format_and_version_are_reported() {
+    use hullmark_core::sbom::SbomFormat;
+    let format = |bytes: &[u8]| parse(bytes).unwrap().0.format;
+    assert_eq!(
+        format(fixture!("cargo.cdx-1.4.json")),
+        Some(SbomFormat::CycloneDx("1.4"))
+    );
+    assert_eq!(
+        format(fixture!("handwritten/minimal.cdx-1.7.json")),
+        Some(SbomFormat::CycloneDx("1.7"))
+    );
+    assert_eq!(
+        format(fixture!("npm.spdx.json")),
+        Some(SbomFormat::Spdx("2.3"))
+    );
+}
+
+#[test]
+fn read_file_checks_type_and_size() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("core-sbom-file-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("sbom.json");
+    std::fs::write(&file, fixture!("npm.cdx-1.6.json")).unwrap();
+    let limits = Limits::default();
+    assert!(Sbom::read_file(&file, &limits).is_ok());
+    let small = Limits {
+        max_bytes: 10,
+        ..Limits::default()
+    };
+    assert!(matches!(
+        Sbom::read_file(&file, &small),
+        Err(Error::SbomTooLarge {
+            what: "bytes",
+            limit: 10
+        })
+    ));
+    for (path, reason) in [
+        (dir.clone(), "not a regular file"),
+        (dir.join("missing.json"), "file not found"),
+    ] {
+        match Sbom::read_file(&path, &limits) {
+            Err(Error::SbomFile { reason: r, .. }) => assert_eq!(r, reason),
+            other => unreachable!("{other:?}"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
