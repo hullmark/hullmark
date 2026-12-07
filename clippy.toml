@@ -3,7 +3,7 @@ allow-expect-in-tests = true
 
 # The network is reached only through `hullmark_core::net::Client::send`.
 # `ureq` may be used only in `crates/core/src/net/ureq_transport.rs`, which
-# allows these lints with a comment. `allow-invalid` keeps crates without
+# expects `disallowed_types` with a reason. `allow-invalid` keeps crates without
 # `ureq` (cli, wasm, core without the `net` feature) free of config warnings.
 disallowed-types = [
     { path = "ureq::Agent", reason = "use hullmark_core::net::Client", allow-invalid = true },

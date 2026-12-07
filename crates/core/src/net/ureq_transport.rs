@@ -2,10 +2,16 @@
 //! provider, certificates checked by the operating system's verifier.
 //!
 //! This is the only module allowed to use `ureq` (see `clippy.toml`).
-// The disallowed types and methods are banned everywhere else so that the
-// network is reached only through `Client::send` and this transport.
-#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+// Only `disallowed_types` is expected: this module calls none of the
+// disallowed methods (the agent is built from `Agent::config_builder`).
+#![expect(
+    clippy::disallowed_types,
+    reason = "ureq is banned everywhere else so that the network is reached only \
+              through `Client::send` and this transport; `expect` fails the build \
+              if a renamed ureq path stops matching `clippy.toml`"
+)]
 
+use std::ffi::OsString;
 use std::io::{ErrorKind, Read};
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,8 +45,9 @@ enum Refusal {
     /// A SOCKS proxy. `ureq` without its `socks-proxy` feature would
     /// connect directly instead, so requests it would handle are refused.
     Socks(Proxy),
-    /// The first proxy variable that is set cannot be parsed. `ureq` would
-    /// skip it and use a later one or none, so all requests are refused.
+    /// The first proxy variable that is set cannot be parsed or is not
+    /// Unicode. `ureq` would skip it and use a later one or none, so all
+    /// requests are refused.
     Invalid(&'static str),
 }
 
@@ -48,7 +55,7 @@ impl UreqTransport {
     /// A transport with the proxy from `ALL_PROXY`, `HTTPS_PROXY`,
     /// `HTTP_PROXY` (and lowercase forms) and `NO_PROXY`.
     pub(crate) fn from_env(connect_timeout: Duration) -> Self {
-        match invalid_proxy_var(|name| std::env::var(name).ok()) {
+        match invalid_proxy_var(|name| std::env::var_os(name)) {
             Some(name) => Self::build(connect_timeout, None, Some(Refusal::Invalid(name))),
             None => Self::with_proxy(connect_timeout, Proxy::try_from_env()),
         }
@@ -96,15 +103,20 @@ impl UreqTransport {
     }
 }
 
-/// The first proxy variable with a non-empty value, if that value is not a
-/// proxy URL that `ureq` accepts. `get` reads a variable.
-fn invalid_proxy_var(get: impl Fn(&str) -> Option<String>) -> Option<&'static str> {
+/// The first proxy variable with a non-empty value, if that value is not
+/// Unicode or not a proxy URL that `ureq` accepts. `get` reads a variable.
+fn invalid_proxy_var(get: impl Fn(&str) -> Option<OsString>) -> Option<&'static str> {
     let (name, value) = PROXY_VARS.into_iter().find_map(|name| {
         get(name)
-            .filter(|v| !v.trim().is_empty())
+            .filter(|v| v.to_str().is_none_or(|v| !v.trim().is_empty()))
             .map(|v| (name, v))
     })?;
-    Proxy::new(&value).is_err().then_some(name)
+    // `ureq` reads the variables with `std::env::var` and silently skips a
+    // value that is not Unicode, which would bypass the proxy.
+    match value.into_string() {
+        Ok(value) => Proxy::new(&value).is_err().then_some(name),
+        Err(_) => Some(name),
+    }
 }
 
 fn is_socks(protocol: ProxyProtocol) -> bool {
@@ -168,7 +180,7 @@ impl Transport for UreqTransport {
             .as_reader()
             .take(limit.saturating_add(1))
             .read_to_end(&mut body)
-            .map_err(|e| convert(ureq::Error::from(e)))?;
+            .map_err(|e| after_sending(convert(ureq::Error::from(e))))?;
         if body.len() as u64 > limit {
             return Err(TransportError::TooLarge);
         }
@@ -191,10 +203,13 @@ fn convert(err: ureq::Error) -> TransportError {
         ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
             TransportError::Connect(err.to_string())
         }
-        // Only errors that cannot happen once the request is on the wire.
-        // A reset or abort may come during the TLS handshake or after the
-        // request was sent, and ureq does not tell them apart, so those are
-        // not retried.
+        // Errors that usually mean the connection was never set up. ureq
+        // reports the same `Io` error from connect and from reading or
+        // writing an open connection, so an unreachable host after a long
+        // stall on an open connection is retried too; errors while reading
+        // the body never are (`after_sending`). A reset or abort may come
+        // during the TLS handshake or after the request was sent, so those
+        // are not retried.
         ureq::Error::Io(e)
             if matches!(
                 e.kind(),
@@ -208,6 +223,15 @@ fn convert(err: ureq::Error) -> TransportError {
             TransportError::Connect(e.to_string())
         }
         other => TransportError::Other(other.to_string()),
+    }
+}
+
+/// An error while reading the body comes after the request was sent, so it
+/// is never retried, whatever its kind.
+fn after_sending(err: TransportError) -> TransportError {
+    match err {
+        TransportError::Connect(reason) => TransportError::Other(reason),
+        other => other,
     }
 }
 
@@ -340,7 +364,7 @@ mod tests {
             move |name: &str| {
                 (pairs.iter())
                     .find(|(n, _)| *n == name)
-                    .map(|(_, v)| (*v).to_owned())
+                    .map(|(_, v)| OsString::from(*v))
             }
         };
         assert_eq!(invalid_proxy_var(env(&[])), None);
@@ -364,6 +388,36 @@ mod tests {
                 ("HTTPS_PROXY", "http://127.0.0.1:3128"),
             ])),
             Some("ALL_PROXY")
+        );
+    }
+
+    /// `ureq` would skip a value that is not Unicode and go around the proxy.
+    #[cfg(unix)]
+    #[test]
+    fn non_unicode_proxy_is_invalid() {
+        use std::os::unix::ffi::OsStringExt;
+        let get = |name: &str| {
+            (name == "HTTPS_PROXY").then(|| OsString::from_vec(b"http://proxy\xff:3128".to_vec()))
+        };
+        assert_eq!(invalid_proxy_var(get), Some("HTTPS_PROXY"));
+    }
+
+    #[test]
+    fn body_errors_are_not_retried() {
+        let err = std::io::Error::new(ErrorKind::HostUnreachable, "unreachable");
+        assert!(matches!(
+            convert(ureq::Error::Io(err)),
+            TransportError::Connect(_)
+        ));
+        let err = std::io::Error::new(ErrorKind::HostUnreachable, "unreachable");
+        assert!(matches!(
+            after_sending(convert(ureq::Error::from(err))),
+            TransportError::Other(_)
+        ));
+        let err = std::io::Error::new(ErrorKind::TimedOut, "slow");
+        assert_eq!(
+            after_sending(convert(ureq::Error::from(err))),
+            TransportError::Timeout
         );
     }
 

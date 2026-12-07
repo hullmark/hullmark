@@ -33,7 +33,8 @@ The services see what every HTTPS client reveals: your IP address, the time of t
 - TLS uses [rustls](https://github.com/rustls/rustls); certificates are checked with your operating system's verifier and trust store. On Linux and the BSDs, `SSL_CERT_FILE` and `SSL_CERT_DIR` replace the system's set of root certificates.
 - Each attempt has 10 seconds to resolve the host name, then 10 seconds to connect and complete TLS (with a proxy: to reach the proxy and set up the tunnel), and 60 seconds overall.
 - On HTTP 429 (too many requests) and 5xx server errors a request is retried, up to 4 attempts in total, waiting 1, 2 and 4 seconds plus a random delay of up to half as long, or as long as the server's `Retry-After` asks if that is at most 60 seconds. If the server asks for a longer wait, hullmark stops and reports it.
-- If the connection cannot be set up because the host name cannot be resolved, the connection is refused or the network is unreachable, the request is tried once more after about a second. Timeouts and errors after a connection is open are not retried, and neither are other HTTP statuses.
+- If the connection cannot be set up because the host name cannot be resolved, the connection is refused or the host or network is unreachable, the request is tried once more after about a second, once per request. Timeouts and other HTTP statuses are not retried, and neither are errors after the request was sent, as far as the HTTP library reports them: an "unreachable" error that the operating system reports on an open connection before the response arrives looks the same as one from connecting and is retried once; errors while reading the response body never are.
+- Together, one request makes at most 5 attempts: up to 4 for the statuses above, plus one repeat after a connection error.
 - One request, with all its attempts and waits, takes at most 3 minutes.
 - Responses are treated as untrusted input: bodies are limited in size (32 MiB by default), only a few headers are kept (`Content-Type`, `ETag`, `Last-Modified`, `Retry-After`), and text from a server is escaped before it is printed.
 
@@ -41,8 +42,15 @@ The services see what every HTTPS client reveals: your IP address, the time of t
 
 Hullmark reads the proxy from the first of these environment variables that is set and not empty: `ALL_PROXY`, `all_proxy`, `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy`. Hosts listed in `NO_PROXY` (or `no_proxy`, if `NO_PROXY` is not set) are reached directly. The system proxy settings of Windows are not used.
 
-- Only HTTP and HTTPS proxies that support `CONNECT` work. With a SOCKS proxy (`socks4://`, `socks5://`, `socks5h://` and so on), every request fails with an error before any connection is made, instead of going around the proxy. The same happens if the first proxy variable that is set is not a valid proxy URL.
-- The proxy sees the host name and port of each request and the `User-Agent` header, and resolves the host name itself. A user name and password in the proxy URL (`http://user:password@proxy:3128`) are sent to the proxy with Basic authentication.
+`NO_PROXY` is a comma-separated list. Its syntax is that of the HTTP library hullmark uses (ureq), which differs from curl's:
+
+- `api.osv.dev` matches exactly that host. Unlike in curl, `osv.dev` does not cover `api.osv.dev`.
+- `.osv.dev` and `*.osv.dev` match every host that ends in `.osv.dev`, but not `osv.dev` itself.
+- `*` matches every host.
+- Spaces are not trimmed: in `NO_PROXY="localhost, api.osv.dev"` the second entry is ` api.osv.dev` and matches nothing. Entries with a port (`api.osv.dev:443`) also match nothing.
+
+- Only HTTP and HTTPS proxies that support `CONNECT` work. With a SOCKS proxy (`socks4://`, `socks5://`, `socks5h://` and so on), every request fails with an error before any connection is made, instead of going around the proxy. The same happens if the first proxy variable that is set is not a valid proxy URL or is not valid Unicode.
+- The proxy sees the host name and port of each request and the `User-Agent` header, and resolves the host name itself. A user name and password in the proxy URL (`http://user:password@proxy:3128`) are sent to the proxy with Basic authentication; with an `http://` proxy URL they travel in plain text to the proxy, with `https://` they are encrypted.
 - The request and the response travel encrypted between hullmark and the service, so the proxy cannot read them, unless your trust store contains a certificate authority of a proxy that intercepts TLS.
 
 ## Offline mode
