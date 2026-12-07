@@ -171,10 +171,10 @@ impl CliError {
             }
             Self::Core(E::RulesDir { .. }) => "check the path of the rules directory",
             Self::Core(E::RulesInvalid { .. }) => {
-                "rule files are regular TOML files of at most 256 KiB, at most 64 per directory; see https://github.com/hullmark/hullmark/blob/main/rules/schema.md"
+                "rule files are regular TOML files of at most 256 KiB, at most 64 per directory; see https://github.com/hullmark/hullmark/blob/main/rules/schema.md (latest version)"
             }
             Self::Core(E::RuleInvalid { .. }) => {
-                "fix or remove the rule; the format is described in https://github.com/hullmark/hullmark/blob/main/rules/schema.md"
+                "fix or remove the rule; the format is described in https://github.com/hullmark/hullmark/blob/main/rules/schema.md (latest version)"
             }
             Self::Core(E::Io { .. }) => "check the file permissions",
             Self::Core(E::HostNotAllowed { .. }) => {
@@ -386,7 +386,7 @@ mod tests {
             let report = err.report();
             assert_eq!(report.lines().count(), 2, "{report}");
             assert!(
-                report.contains("https://github.com/hullmark/hullmark/blob/main/rules/schema.md"),
+                report.contains("https://github.com/hullmark/hullmark/blob/main/rules/schema.md (latest version)"),
                 "{report}"
             );
         }

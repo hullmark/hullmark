@@ -166,5 +166,8 @@ after a paragraph, a lettered `point` (`"a"` to `"z"`). For example,
   and do not start or end with `-`. Other schemes are rejected.
 - `retrieved`: the date the source was read, as a TOML date
   (`retrieved = 2026-12-01`) or a string (`retrieved = "2026-12-01"`), from
-  the year 2000 on and not later than tomorrow (UTC). The browser build has
-  no clock and does not check the upper bound.
+  the year 2000 on. In override files it must not be later than tomorrow
+  (UTC, by the system clock; the browser build has no clock and does not
+  check this). Built-in rules are not checked against the clock when they
+  are loaded, so that a wrong system clock cannot stop `hullmark`; our
+  tests check their dates instead.

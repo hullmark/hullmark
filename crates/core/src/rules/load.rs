@@ -72,7 +72,7 @@ impl RuleSet {
         let mut entries = Entries::new();
         for (name, text) in EMBEDDED {
             let path = Path::new("rules/cra").join(name);
-            let rules = parse(&path, text)?;
+            let rules = parse(&path, text, false)?;
             add(&mut entries, &Place::builtin(path), rules)?;
         }
         build(entries, Vec::new(), Path::new("rules/cra"))
@@ -123,7 +123,9 @@ impl RuleSet {
     }
 }
 
-pub(super) fn parse(path: &Path, text: &str) -> Result<Vec<Rule>> {
+/// Parses and checks the rules of one file; `user_file` is false for
+/// built-in rules (see [`validate::rule`]).
+pub(super) fn parse(path: &Path, text: &str, user_file: bool) -> Result<Vec<Rule>> {
     let invalid = |message| Error::RulesInvalid {
         path: path.to_path_buf(),
         message,
@@ -133,7 +135,7 @@ pub(super) fn parse(path: &Path, text: &str) -> Result<Vec<Rule>> {
         return Err(invalid("the file has no `[[rule]]` tables".to_owned()));
     }
     for rule in &file.rule {
-        validate::rule(rule).map_err(|message| Error::RuleInvalid {
+        validate::rule(rule, user_file).map_err(|message| Error::RuleInvalid {
             path: path.to_path_buf(),
             id: snippet(&rule.id, 64),
             message,
@@ -223,7 +225,7 @@ fn read_dir(dir: &Path) -> Result<Entries> {
             Err(ReadError::Io(e)) => return Err(io(&path, e)),
         };
         let text = String::from_utf8(bytes).map_err(|_| invalid(&path, "not valid UTF-8"))?;
-        let rules = parse(&path, &text)?;
+        let rules = parse(&path, &text, true)?;
         add(&mut entries, &Place::file(path), rules)?;
     }
     Ok(entries)

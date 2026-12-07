@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::load::{EMBEDDED, Entries, add, build, parse};
-use super::validate::date_days;
+use super::validate::{date_days, today};
 use super::{Answers, Applicability, RuleSet};
 use super::{Place, RuleOrigin};
 use crate::error::{Error, Result};
@@ -29,7 +29,7 @@ fn load(files: &[&str]) -> Result<RuleSet> {
     let mut entries = Entries::new();
     for (n, text) in files.iter().enumerate() {
         let path = Path::new("test").join(format!("{n}.toml"));
-        let rules = parse(&path, text)?;
+        let rules = parse(&path, text, true)?;
         add(&mut entries, &Place::file(path), rules)?;
     }
     build(entries, Vec::new(), Path::new("test"))
@@ -64,7 +64,7 @@ fn accepts_valid_rules() {
 fn records_where_rules_come_from() {
     let mut entries = Entries::new();
     let builtin = Path::new("rules/cra/a.toml");
-    let rules = parse(builtin, &question("q", "")).unwrap();
+    let rules = parse(builtin, &question("q", ""), false).unwrap();
     add(&mut entries, &Place::builtin(builtin.to_path_buf()), rules).unwrap();
     let set = build(entries, Vec::new(), Path::new("rules/cra")).unwrap();
     assert_eq!(set.origin("q"), Some(RuleOrigin::Builtin));
@@ -159,11 +159,21 @@ fn tomorrow_is_not_in_the_future_but_the_day_after_is() {
         }
         probe
     };
-    // Midnight UTC may pass between the two calls; allow one day of slack.
+    // Files may use dates up to tomorrow. If midnight UTC passes before the
+    // load, the loader's today is one day later: tomorrow still loads and
+    // today + 3 is still in the future.
     let tomorrow = question("q", "").replace("2026-12-01", &date(today + 1));
     load(&[&tomorrow]).unwrap();
     let later = question("q", "").replace("2026-12-01", &date(today + 3));
     assert!(error(&[&later]).contains("in the future"));
+    // Built-in rules do not depend on the clock.
+    let path = Path::new("rules/cra/a.toml");
+    let soon = question("q", "").replace("2026-12-01", &date(today + 10));
+    let mut entries = Entries::new();
+    let rules = parse(path, &soon, false).unwrap();
+    add(&mut entries, &Place::builtin(path.to_path_buf()), rules).unwrap();
+    build(entries, Vec::new(), Path::new("rules/cra")).unwrap();
+    assert!(error(&[&soon]).contains("in the future"));
 }
 
 #[test]
@@ -548,4 +558,10 @@ fn embedded_rules_match_the_rules_directory() {
     assert_eq!(embedded, on_disk, "update `embedded!` in rules/load.rs");
     let set = RuleSet::builtin().unwrap();
     assert_eq!(set.rules().len(), set.applicability(&Answers::new()).len());
+    // The loader does not check the dates of built-in rules; this does.
+    let today = today().unwrap();
+    for rule in set.rules() {
+        let days = date_days(&rule.source.retrieved).unwrap();
+        assert!(days <= today, "{} was retrieved in the future", rule.id);
+    }
 }

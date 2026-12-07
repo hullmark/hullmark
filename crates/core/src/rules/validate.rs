@@ -14,8 +14,10 @@ const MAX_TEXT: usize = 4000;
 const MAX_URL: usize = 2048;
 const MAX_ITEMS: usize = 16;
 
-/// Checks one rule on its own.
-pub(super) fn rule(r: &Rule) -> Result<(), String> {
+/// Checks one rule on its own. A retrieval date in the future is an
+/// error only if `user_file` is set: built-in rules must load even where
+/// the system clock is wrong (a test checks their dates instead).
+pub(super) fn rule(r: &Rule, user_file: bool) -> Result<(), String> {
     ident("id", &r.id)?;
     text("title", &r.title, MAX_LINE)?;
     text("summary", &r.summary, MAX_TEXT)?;
@@ -57,7 +59,7 @@ pub(super) fn rule(r: &Rule) -> Result<(), String> {
     for reference in &r.cra_ref {
         cra_ref(reference)?;
     }
-    source(&r.source)?;
+    source(&r.source, user_file)?;
     if let Some(notes) = &r.notes {
         text("notes", notes, MAX_TEXT)?;
     }
@@ -215,7 +217,7 @@ fn cra_ref(r: &CraRef) -> Result<(), String> {
     Ok(())
 }
 
-fn source(s: &Source) -> Result<(), String> {
+fn source(s: &Source, user_file: bool) -> Result<(), String> {
     let rest = s.url.strip_prefix("https://").unwrap_or_default();
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
     // Labels are not empty and do not start or end with `-`.
@@ -243,7 +245,7 @@ fn source(s: &Source) -> Result<(), String> {
     let Some(days) = date_days(&s.retrieved) else {
         return Err("`source.retrieved` must be a date written as \"YYYY-MM-DD\"".to_owned());
     };
-    if today().is_some_and(|today| days > today + 1) {
+    if user_file && today().is_some_and(|today| days > today + 1) {
         return Err("`source.retrieved` is in the future".to_owned());
     }
     Ok(())
@@ -251,7 +253,7 @@ fn source(s: &Source) -> Result<(), String> {
 
 /// Days since 1970-01-01 in UTC.
 #[cfg(not(target_family = "wasm"))]
-fn today() -> Option<i64> {
+pub(super) fn today() -> Option<i64> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?;
@@ -261,7 +263,7 @@ fn today() -> Option<i64> {
 /// The browser build has no system clock in std, so dates in the future
 /// are not detected there.
 #[cfg(target_family = "wasm")]
-fn today() -> Option<i64> {
+pub(super) fn today() -> Option<i64> {
     None
 }
 
