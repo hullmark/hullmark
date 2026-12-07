@@ -3,8 +3,9 @@
 //! Every request goes through [`Client::send`], which checks the URL
 //! against [`ALLOWED_HOSTS`] (HTTPS on port 443 only) before anything is
 //! sent, refuses all requests in offline mode, limits the size of the
-//! response, and retries on HTTP 429 and 5xx with exponential backoff.
-//! Redirects are never followed: a 3xx response is an error.
+//! response, and retries on HTTP 429 and 5xx with exponential backoff,
+//! within an overall [`DEADLINE`]. Redirects are never followed: a 3xx
+//! response is an error.
 //!
 //! The HTTP client itself sits behind the [`Transport`] trait, so tests can
 //! replay recorded responses without a network.
@@ -13,7 +14,7 @@ mod ureq_transport;
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
 use crate::text::snippet;
@@ -37,9 +38,23 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// Attempts per request, including the first one.
 pub const MAX_ATTEMPTS: u32 = 4;
 
-/// Longest wait before a retry, also when the server asks for more with
-/// `Retry-After`.
+/// Longest wait before a retry. If the server asks for more with
+/// `Retry-After`, the request is not retried.
 pub const MAX_RETRY_DELAY: Duration = Duration::from_secs(60);
+
+/// Time allowed for one call of [`Client::send`]: all attempts and the
+/// waits between them.
+pub const DEADLINE: Duration = Duration::from_secs(180);
+
+/// Request headers set only by the transport or never sent; [`Client::send`]
+/// drops them from a [`Request`].
+const RESERVED_HEADERS: [&str; 5] = [
+    "authorization",
+    "cookie",
+    "host",
+    "proxy-authorization",
+    "user-agent",
+];
 
 /// Response headers kept in [`Response::headers`]; all others are dropped.
 const KEPT_HEADERS: [&str; 4] = ["content-type", "etag", "last-modified", "retry-after"];
@@ -66,7 +81,9 @@ pub struct Request {
     pub method: Method,
     /// The full URL, starting with `https://` and an allowed host.
     pub url: String,
-    /// Extra request headers. `User-Agent` is always [`USER_AGENT`].
+    /// Extra request headers. `User-Agent`, `Host`, `Authorization`,
+    /// `Cookie` and `Proxy-Authorization` are dropped: `User-Agent` is
+    /// always [`USER_AGENT`].
     pub headers: Vec<(&'static str, String)>,
     /// The request body; empty for `GET`.
     pub body: Vec<u8>,
@@ -131,12 +148,15 @@ impl Response {
 /// Why a [`Transport`] could not complete a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransportError {
-    /// A connection or request timeout expired.
+    /// A resolve, connection or request timeout expired.
     Timeout,
     /// The response body is larger than [`Request::max_response_size`].
     TooLarge,
-    /// Any other failure (DNS, connection, TLS, protocol), described in a
-    /// short text that may quote the server and is escaped before display.
+    /// The connection could not be set up: DNS failure, connection refused
+    /// or reset, TLS handshake failure. Retried once.
+    Connect(String),
+    /// Any other failure, described in a short text that may quote the
+    /// server and is escaped before display.
     Other(String),
 }
 
@@ -146,11 +166,16 @@ pub enum TransportError {
 /// and keep only the headers listed in [`Response::headers`]. They are
 /// called only by [`Client`], after the URL has been checked.
 pub trait Transport {
-    /// Sends `request` and returns the response, whatever its status.
+    /// Sends `request` and returns the response, whatever its status. The
+    /// whole attempt must finish within `timeout`.
     ///
     /// # Errors
     /// See [`TransportError`].
-    fn send(&self, request: &Request) -> std::result::Result<Response, TransportError>;
+    fn send(
+        &self,
+        request: &Request,
+        timeout: Duration,
+    ) -> std::result::Result<Response, TransportError>;
 }
 
 /// The network client: allow-list, offline mode, size limit and retries.
@@ -158,19 +183,21 @@ pub struct Client {
     transport: Box<dyn Transport>,
     offline: bool,
     sleep: Box<dyn Fn(Duration)>,
+    clock: Box<dyn Fn() -> Instant>,
 }
 
 impl Client {
-    /// A client that uses HTTPS with rustls, certificates checked against
-    /// the operating system's trust store, the timeouts above and any proxy
-    /// set in `HTTPS_PROXY`/`ALL_PROXY`. With `offline`, every request
-    /// fails before anything is sent.
+    /// A client that uses HTTPS with rustls, certificates checked by the
+    /// operating system's verifier, the timeouts above and an HTTP(S)
+    /// CONNECT proxy from the first non-empty of `ALL_PROXY`, `all_proxy`,
+    /// `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy`, unless
+    /// `NO_PROXY` (or `no_proxy`) exempts the host. If that variable holds a
+    /// SOCKS proxy or an invalid URL, requests fail with
+    /// [`Error::Network`] without connecting, rather than bypassing the
+    /// proxy. With `offline`, every request fails before anything is sent.
     pub fn new(offline: bool) -> Self {
         Self::with_transport(
-            Box::new(ureq_transport::UreqTransport::new(
-                CONNECT_TIMEOUT,
-                REQUEST_TIMEOUT,
-            )),
+            Box::new(ureq_transport::UreqTransport::from_env(CONNECT_TIMEOUT)),
             offline,
         )
     }
@@ -182,6 +209,7 @@ impl Client {
             transport,
             offline,
             sleep: Box::new(std::thread::sleep),
+            clock: Box::new(Instant::now),
         }
     }
 
@@ -190,6 +218,14 @@ impl Client {
     #[must_use]
     pub fn with_sleep(mut self, sleep: impl Fn(Duration) + 'static) -> Self {
         self.sleep = Box::new(sleep);
+        self
+    }
+
+    /// Replaces the clock used for the [`DEADLINE`] (by default
+    /// [`Instant::now`]).
+    #[must_use]
+    pub fn with_clock(mut self, clock: impl Fn() -> Instant + 'static) -> Self {
+        self.clock = Box::new(clock);
         self
     }
 
@@ -202,7 +238,12 @@ impl Client {
     ///
     /// HTTP 429 and 5xx are retried up to [`MAX_ATTEMPTS`] times in total,
     /// waiting 1, 2, 4 ... seconds plus up to 50 % random jitter, or as long
-    /// as a numeric `Retry-After` asks, at most [`MAX_RETRY_DELAY`].
+    /// as a numeric `Retry-After` asks if that is at most
+    /// [`MAX_RETRY_DELAY`]. A connection failure before the request is sent
+    /// ([`TransportError::Connect`]) is retried once after about a second.
+    /// Timeouts are not retried. All attempts and waits share the
+    /// [`DEADLINE`]: a retry that would not start before it is not made,
+    /// and each attempt gets at most the time that is left.
     ///
     /// # Errors
     /// - [`Error::HostNotAllowed`] if the URL is not `https://` with an
@@ -212,7 +253,7 @@ impl Client {
     /// - [`Error::ResponseTooLarge`] if the body exceeds the request's
     ///   limit.
     /// - [`Error::HttpStatus`] for any other status, including redirects,
-    ///   and for 429 and 5xx after the last attempt.
+    ///   and for 429 and 5xx when no retry is left.
     pub fn send(&self, request: &Request) -> Result<Response> {
         let host = allowed_host(&request.url).ok_or_else(|| Error::HostNotAllowed {
             url: snippet(&request.url, MAX_QUOTED_CHARS),
@@ -220,38 +261,101 @@ impl Client {
         if self.offline {
             return Err(Error::OfflineCacheMiss { host });
         }
+        let cleaned;
+        let request = if request.headers.iter().any(|(n, _)| is_reserved(n)) {
+            cleaned = Request {
+                headers: (request.headers.iter())
+                    .filter(|(n, _)| !is_reserved(n))
+                    .cloned()
+                    .collect(),
+                ..request.clone()
+            };
+            &cleaned
+        } else {
+            request
+        };
         let limit = request.max_response_size;
+        let start = (self.clock)();
         let mut attempt = 1;
+        let mut connect_retried = false;
         loop {
-            let response = self.transport.send(request).map_err(|e| match e {
-                TransportError::Timeout => Error::Network {
-                    host,
-                    reason: "timed out".to_owned(),
-                },
-                TransportError::TooLarge => Error::ResponseTooLarge { host, limit },
-                TransportError::Other(reason) => Error::Network {
-                    host,
-                    reason: snippet(&reason, MAX_QUOTED_CHARS),
-                },
-            })?;
+            let elapsed = (self.clock)().saturating_duration_since(start);
+            let timeout = REQUEST_TIMEOUT.min(DEADLINE.saturating_sub(elapsed));
+            if timeout.is_zero() {
+                return Err(transport_error(TransportError::Timeout, host, limit));
+            }
+            let response = match self.transport.send(request, timeout) {
+                Ok(response) => response,
+                Err(TransportError::Connect(reason)) if !connect_retried => {
+                    connect_retried = true;
+                    if self.wait(start, retry_delay(1, None, random())) {
+                        continue;
+                    }
+                    return Err(transport_error(
+                        TransportError::Connect(reason),
+                        host,
+                        limit,
+                    ));
+                }
+                Err(e) => return Err(transport_error(e, host, limit)),
+            };
             if response.body.len() as u64 > limit {
                 return Err(Error::ResponseTooLarge { host, limit });
             }
             let status = response.status;
-            let retry = status == 429 || (500..=599).contains(&status);
             if (200..=299).contains(&status) {
                 return Ok(response);
-            } else if retry && attempt < MAX_ATTEMPTS {
-                (self.sleep)(retry_delay(
-                    attempt,
-                    response.header("retry-after"),
-                    random(),
-                ));
-                attempt += 1;
-            } else {
-                return Err(Error::HttpStatus { host, status });
             }
+            let retry_after = parse_retry_after(response.header("retry-after"));
+            let retryable = status == 429 || (500..=599).contains(&status);
+            if retryable
+                && attempt < MAX_ATTEMPTS
+                && self.wait(start, retry_delay(attempt, retry_after, random()))
+            {
+                attempt += 1;
+                continue;
+            }
+            // Only a wait longer than we are willing to make is reported, so
+            // that the hint can tell the user to come back later.
+            let too_long = |s: &u64| retryable && Duration::from_secs(*s) > MAX_RETRY_DELAY;
+            return Err(Error::HttpStatus {
+                host,
+                status,
+                retry_after: retry_after.filter(too_long),
+            });
         }
+    }
+
+    /// Sleeps for `delay` and returns `true` if the next attempt can still
+    /// start before the [`DEADLINE`]; otherwise returns `false` at once.
+    fn wait(&self, start: Instant, delay: Option<Duration>) -> bool {
+        let Some(delay) = delay else { return false };
+        let elapsed = (self.clock)().saturating_duration_since(start);
+        if elapsed.saturating_add(delay) >= DEADLINE {
+            return false;
+        }
+        (self.sleep)(delay);
+        true
+    }
+}
+
+fn is_reserved(name: &str) -> bool {
+    RESERVED_HEADERS
+        .iter()
+        .any(|r| r.eq_ignore_ascii_case(name))
+}
+
+fn transport_error(err: TransportError, host: &'static str, limit: u64) -> Error {
+    match err {
+        TransportError::Timeout => Error::Network {
+            host,
+            reason: "timed out".to_owned(),
+        },
+        TransportError::TooLarge => Error::ResponseTooLarge { host, limit },
+        TransportError::Connect(reason) | TransportError::Other(reason) => Error::Network {
+            host,
+            reason: snippet(&reason, MAX_QUOTED_CHARS),
+        },
     }
 }
 
@@ -273,22 +377,28 @@ pub fn allowed_host(url: &str) -> Option<&'static str> {
     ALLOWED_HOSTS.into_iter().find(|allowed| *allowed == host)
 }
 
-/// The wait before attempt `attempt + 1`: a numeric `Retry-After` in
-/// seconds if given, otherwise `2^(attempt-1)` seconds plus a jitter of up
-/// to half of that taken from `random`; at most [`MAX_RETRY_DELAY`].
-fn retry_delay(attempt: u32, retry_after: Option<&str>, random: u64) -> Duration {
-    let asked = retry_after
+/// A numeric `Retry-After` value in seconds; HTTP dates and anything else
+/// are ignored.
+fn parse_retry_after(value: Option<&str>) -> Option<u64> {
+    value
         .map(str::trim)
         .filter(|v| !v.is_empty() && v.len() <= 10 && v.bytes().all(|b| b.is_ascii_digit()))
-        .and_then(|v| v.parse::<u64>().ok());
-    let delay = match asked {
-        Some(seconds) => Duration::from_secs(seconds),
+        .and_then(|v| v.parse().ok())
+}
+
+/// The wait before attempt `attempt + 1`: `retry_after` seconds if given,
+/// otherwise `2^(attempt-1)` seconds plus a jitter of up to half of that
+/// taken from `random`, at most [`MAX_RETRY_DELAY`]. `None` if the server
+/// asks for a longer wait than that.
+fn retry_delay(attempt: u32, retry_after: Option<u64>, random: u64) -> Option<Duration> {
+    match retry_after {
+        Some(seconds) => Some(Duration::from_secs(seconds)).filter(|d| *d <= MAX_RETRY_DELAY),
         None => {
             let base_ms = 1000u64 << attempt.saturating_sub(1).min(16);
-            Duration::from_millis(base_ms + random % (base_ms / 2 + 1))
+            let delay = Duration::from_millis(base_ms + random % (base_ms / 2 + 1));
+            Some(delay.min(MAX_RETRY_DELAY))
         }
-    };
-    delay.min(MAX_RETRY_DELAY)
+    }
 }
 
 /// A random number for jitter, from the hasher keys std seeds per process.

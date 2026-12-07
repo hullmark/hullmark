@@ -2,17 +2,17 @@
 
 Hullmark runs on your machine. It has no telemetry, analytics, crash reporting or update checks, and it never uploads your files.
 
-No command uses the network yet. The network layer described here is in place for the vulnerability lookups that come next (`hullmark vulns` and `hullmark check`); this page will be updated as they arrive.
+Hullmark itself does not send any requests yet. The network layer described here is in place for the vulnerability lookups that come next (`hullmark vulns` and `hullmark check`); this page will be updated as they arrive. The one command that can reach the network today does so through an external tool, Syft: see [External tools](#external-tools).
 
 ## Where requests go
 
-All network access goes through one module (`hullmark_core::net`), which checks every URL before anything is sent. Only these hosts are allowed, only over HTTPS on port 443:
+All network access of hullmark itself goes through one module (`hullmark_core::net`), which checks every URL before anything is sent. Only these hosts are allowed, only over HTTPS on port 443:
 
 | Host | Service | What is sent |
 |---|---|---|
 | `api.osv.dev` | [OSV](https://osv.dev) vulnerability database | Package identifiers: package URL (purl), or ecosystem, name and version, of the components in your SBOM. |
 | `www.cisa.gov` | [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) catalog | Nothing about you or your project: a plain `GET` for the public catalog file. |
-| `api.github.com` | GitHub advisory and release data | Nothing about you or your project: plain `GET` requests for public data. |
+| `api.github.com` | GitHub REST API | Allowed for a planned feature; no command sends requests to it yet. This page will say what is sent before any command does. |
 
 Any other host, plain `http://`, another port, or a URL with user information is refused with an error before a connection is opened. Adding a host needs an explicit decision in a pull request and an update to this page.
 
@@ -23,20 +23,38 @@ Redirects are never followed: a redirect response is reported as an error, so a 
 - The SBOM file itself or any other file, and anything from them except the package identifiers listed above (no licenses, hashes, file names, descriptions or the product name).
 - File system paths, the names of files or directories, or the content of `hullmark.toml`.
 - Your user name, host name or environment variables.
+- Cookies or credentials: hullmark sends no `Authorization` or `Cookie` header.
 - Usage statistics of any kind.
 
 The services see what every HTTPS client reveals: your IP address, the time of the request and the `User-Agent` header, which is `hullmark/<version>` (for example `hullmark/0.1.0`) and nothing else. Their own privacy policies apply to what they log.
 
 ## Connections
 
-- TLS uses [rustls](https://github.com/rustls/rustls); certificates are checked against your operating system's trust store and verifier.
-- Each attempt has a 10-second limit to connect (including DNS and TLS) and a 60-second limit overall.
-- On HTTP 429 (too many requests) and 5xx server errors a request is retried, up to 4 attempts in total, waiting 1, 2 and 4 seconds plus a random delay of up to half as long, or as long as the server's `Retry-After` asks, at most 60 seconds. Other errors are not retried.
+- TLS uses [rustls](https://github.com/rustls/rustls); certificates are checked with your operating system's verifier and trust store. On Linux and the BSDs, `SSL_CERT_FILE` and `SSL_CERT_DIR` replace the system's set of root certificates.
+- Each attempt has 10 seconds to resolve the host name, then 10 seconds to connect and complete TLS (with a proxy: to reach the proxy and set up the tunnel), and 60 seconds overall.
+- On HTTP 429 (too many requests) and 5xx server errors a request is retried, up to 4 attempts in total, waiting 1, 2 and 4 seconds plus a random delay of up to half as long, or as long as the server's `Retry-After` asks if that is at most 60 seconds. If the server asks for a longer wait, hullmark stops and reports it.
+- If the connection cannot be set up because the host name cannot be resolved, the connection is refused or the network is unreachable, the request is tried once more after about a second. Timeouts and errors after a connection is open are not retried, and neither are other HTTP statuses.
+- One request, with all its attempts and waits, takes at most 3 minutes.
 - Responses are treated as untrusted input: bodies are limited in size (32 MiB by default), only a few headers are kept (`Content-Type`, `ETag`, `Last-Modified`, `Retry-After`), and text from a server is escaped before it is printed.
-- A proxy set in `HTTPS_PROXY` or `ALL_PROXY` (and `NO_PROXY`) is used. The proxy sees the host name; the request itself stays encrypted end to end.
+
+## Proxies
+
+Hullmark reads the proxy from the first of these environment variables that is set and not empty: `ALL_PROXY`, `all_proxy`, `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy`. Hosts listed in `NO_PROXY` (or `no_proxy`, if `NO_PROXY` is not set) are reached directly. The system proxy settings of Windows are not used.
+
+- Only HTTP and HTTPS proxies that support `CONNECT` work. With a SOCKS proxy (`socks4://`, `socks5://`, `socks5h://` and so on), every request fails with an error before any connection is made, instead of going around the proxy. The same happens if the first proxy variable that is set is not a valid proxy URL.
+- The proxy sees the host name and port of each request and the `User-Agent` header, and resolves the host name itself. A user name and password in the proxy URL (`http://user:password@proxy:3128`) are sent to the proxy with Basic authentication.
+- The request and the response travel encrypted between hullmark and the service, so the proxy cannot read them, unless your trust store contains a certificate authority of a proxy that intercepts TLS.
 
 ## Offline mode
 
-With `--offline` (or `offline = true` in `hullmark.toml`), no request is sent at all. A command that needs data from the network then stops with an error (exit code 3) instead of silently reporting fewer results.
+With `--offline` (or `offline = true` in `hullmark.toml`), hullmark sends no request at all. A command that needs data from the network then stops with an error (exit code 3) instead of silently reporting fewer results.
 
 A local cache of downloaded vulnerability data, with a 24-hour lifetime, will follow, so that offline mode can work with data from an earlier run and tell you how old it is.
+
+## External tools
+
+`hullmark sbom generate` runs [Syft](https://github.com/anchore/syft), which has its own network features. Hullmark does not send requests for it, but sets Syft's options as follows (details in [`sbom` commands](commands/sbom.md)):
+
+- Always off: Syft's update check, `go list` in Go projects (which can download modules) and `git clone` for vcpkg.
+- Off with `--offline` (or `offline = true` in `hullmark.toml`): Syft's other network features, such as looking up licenses in package registries (`enrich`) and Java network access. These are set through environment variables, which take precedence over Syft's configuration files.
+- Without `--offline`, your own Syft configuration (`~/.syft.yaml`, `~/.config/syft/config.yaml` and the other XDG locations) and `SYFT_*` environment variables can turn these features on, and Syft then contacts the services they use. A `.syft.yaml` in the scanned or current directory is never read.

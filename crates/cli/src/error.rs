@@ -174,10 +174,17 @@ impl CliError {
                 "run once without --offline (and without `offline = true` in hullmark.toml) to download the data"
             }
             Self::Core(E::Network { .. }) => {
-                "check the internet connection and any proxy settings (HTTPS_PROXY), then try again; use --offline to work without the network"
+                "check the internet connection and the proxy settings (ALL_PROXY, HTTPS_PROXY, HTTP_PROXY, NO_PROXY; only HTTP(S) CONNECT proxies are supported), then try again"
+            }
+            Self::Core(E::HttpStatus {
+                retry_after: Some(_),
+                ..
+            }) => "the service asked to wait longer than hullmark waits; try again after that time",
+            Self::Core(E::HttpStatus { status, .. }) if *status == 429 || *status >= 500 => {
+                "the service may be unavailable or rate-limiting requests; try again later"
             }
             Self::Core(E::HttpStatus { .. }) => {
-                "the service may be unavailable or rate-limiting requests; try again later"
+                "unexpected response from the service; please report it with the message above (https://github.com/hullmark/hullmark/issues)"
             }
             Self::Core(E::ResponseTooLarge { .. }) => {
                 "the response exceeds a safety limit; try again later, and report it if it persists"
@@ -312,6 +319,7 @@ mod tests {
             E::HttpStatus {
                 host: "www.cisa.gov",
                 status: 503,
+                retry_after: None,
             },
             E::ResponseTooLarge {
                 host: "api.github.com",
@@ -326,6 +334,30 @@ mod tests {
             host: "api.osv.dev",
         });
         assert!(offline.report().contains("--offline"));
+    }
+
+    #[test]
+    fn http_status_hints() {
+        let hint = |status, retry_after| {
+            CliError::from(E::HttpStatus {
+                host: "api.osv.dev",
+                status,
+                retry_after,
+            })
+            .hint()
+        };
+        for status in [429, 500, 503] {
+            assert!(hint(status, None).contains("try again later"), "{status}");
+        }
+        for status in [301, 400, 404] {
+            assert!(hint(status, None).contains("please report it"), "{status}");
+        }
+        assert!(hint(429, Some(3600)).contains("try again after that time"));
+        let network = CliError::from(E::Network {
+            host: "api.osv.dev",
+            reason: "SOCKS proxies are not supported".to_owned(),
+        });
+        assert!(network.hint().contains("HTTP(S) CONNECT"));
     }
 
     #[test]

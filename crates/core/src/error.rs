@@ -106,13 +106,18 @@ pub enum Error {
     },
 
     /// The server answered with a status other than 2xx, including a
-    /// redirect, or still with 429 or 5xx after the last retry.
-    #[error("{host} answered with HTTP status {status}")]
+    /// redirect, or with 429 or 5xx when no retry was left: after the last
+    /// attempt, at the deadline, or when it asked to wait too long.
+    #[error("{host} answered with HTTP status {status}{}", retry_note(*.retry_after))]
     HttpStatus {
         /// The host.
         host: &'static str,
         /// The status code.
         status: u16,
+        /// The wait in seconds that a 429 or 5xx response asked for with a
+        /// numeric `Retry-After`, if it is longer than
+        /// `net::MAX_RETRY_DELAY` (60 s) and so was not retried.
+        retry_after: Option<u64>,
     },
 
     /// A response body is larger than the limit for the request.
@@ -133,6 +138,12 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+}
+
+fn retry_note(retry_after: Option<u64>) -> String {
+    retry_after.map_or_else(String::new, |s| {
+        format!(" and asked to retry after {s} seconds")
+    })
 }
 
 /// Result type used across `hullmark-core`.
