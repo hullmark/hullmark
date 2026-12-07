@@ -1,0 +1,201 @@
+# User information, identification, technical documentation, EU declaration
+# of conformity, CE marking and retention (Article 13(12)-(23), 28, 30, 31;
+# Annexes II, V, VI, VII).
+# Text checked against Regulation (EU) 2024/2847 on EUR-Lex on 2026-12-07.
+
+[[rule]]
+id = "docs.user-information"
+title = "Information and instructions for users (Annex II)"
+summary = "Products come with the information and instructions of Annex II, on paper or electronically, clear and in a language easily understood by users, and kept available for at least 10 years after placing on the market or for the support period, whichever is longer."
+kind = "question"
+question = "Is there user information that covers the points of Annex II: manufacturer name and contact; the single point of contact for vulnerabilities and where the disclosure policy is published; product identification; intended purpose and security properties; foreseeable circumstances that may lead to significant cybersecurity risks; where applicable, the address of the EU declaration of conformity; the type of security support and the end date of the support period; instructions for secure use, the effect of changes, installing security updates, secure decommissioning and data removal, and turning off automatic updates; information for integrators where relevant; and where the SBOM can be accessed, if it is shared?"
+answers = [
+    { id = "yes", label = "Yes, all applicable points" },
+    { id = "partial", label = "Some points" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["The user documentation or web page, mapped to the points of Annex II."]
+severity = "high"
+cra_ref = [{ article = 13, paragraph = 18 }, { annex = "II" }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Annex II 8(f): for products intended to be integrated into other products, such as SDKs, libraries or plugins, the information the integrator needs to meet Annex I and Annex VII. Where the information is online, it stays accessible and user-friendly for the same period. The language requirements of each Member State are not covered by this checklist."
+
+[[rule]]
+id = "docs.manufacturer-identification"
+title = "Product identification and manufacturer contact details"
+summary = "Products bear a type, batch or serial number or other element for identification (or it is given on the packaging or an accompanying document), and the manufacturer's name, registered trade name or trademark, postal address, e-mail or other digital contact and website, where available."
+kind = "question"
+question = "Can each product version be uniquely identified (for example by name and version number), and do the product or its accompanying documents show your name or trademark, a postal address and a digital contact?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["About screen, package metadata or documentation showing version and manufacturer details."]
+severity = "medium"
+cra_ref = [
+    { article = 13, paragraph = 15 },
+    { article = 13, paragraph = 16 },
+    { annex = "II", paragraph = 1 },
+    { annex = "II", paragraph = 3 },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Article 13(16): the contact details are also part of the Annex II information, in a language easily understood by users and market surveillance authorities."
+
+[[rule]]
+id = "docs.technical-documentation"
+title = "Technical documentation (Annex VII)"
+summary = "Before placing the product on the market, the manufacturer draws up technical documentation with at least the content of Annex VII and keeps it updated, as appropriate, at least during the support period."
+kind = "question"
+question = "Is there technical documentation with a general description, design and architecture, vulnerability handling (SBOM, disclosure policy, contact address, secure update distribution), production and monitoring processes, the risk assessment, the basis for the support period, the standards or specifications applied, test reports and a copy of the EU declaration of conformity?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["A documentation index mapped to the points of Annex VII."]
+severity = "medium"
+cra_ref = [
+    { article = 13, paragraph = 12 },
+    { article = 31, paragraph = 1 },
+    { article = 31, paragraph = 2 },
+    { article = 31, paragraph = 3 },
+    { annex = "VII" },
+    { article = 33, paragraph = 5 },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Without technical documentation, no EU declaration of conformity can be drawn up, so in practice this blocks placing on the market. Article 33(5): micro and small enterprises may provide the Annex VII elements in a simplified format set by implementing act; whether that act has been adopted was not checked. Article 31(3): one set of documentation where other EU acts also require it."
+
+[[rule]]
+id = "docs.declaration-of-conformity"
+title = "EU declaration of conformity"
+summary = "Once conformity is demonstrated, the manufacturer draws up an EU declaration of conformity following the model in Annex V and provides it, or a simplified declaration following Annex VI with the exact internet address of the full text, with the product."
+kind = "question"
+question = "Is an EU declaration of conformity following the model in Annex V drawn up, or planned, and will it, or a simplified declaration under Annex VI with the internet address of the full text, accompany the product?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "planned", label = "Planned, not yet drawn up" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["The signed declaration.", "The internet address of the full declaration."]
+severity = "medium"
+cra_ref = [
+    { article = 13, paragraph = 12 },
+    { article = 13, paragraph = 20 },
+    { article = 28, paragraph = 1 },
+    { article = 28, paragraph = 2 },
+    { article = 28, paragraph = 3 },
+    { article = 28, paragraph = 4 },
+    { annex = "V" },
+    { annex = "VI" },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Article 28(3): one declaration where several EU acts require one. Article 28(4): by drawing up the declaration, the manufacturer takes responsibility for the product's conformity. A tool can only help prepare a draft; drawing up and signing the declaration is the manufacturer's act."
+
+[[rule]]
+id = "docs.ce-marking"
+title = "CE marking"
+summary = "The CE marking is affixed before the product is placed on the market, after conformity is demonstrated. For software, it may be on the EU declaration of conformity or on the website accompanying the product; for hardware, visibly, legibly and indelibly on the product, or where that is not possible, on the packaging and the declaration."
+kind = "question"
+question = "Is it decided where the CE marking will appear (for software, on the EU declaration of conformity or the accompanying website), and that it is affixed only after the conformity assessment is completed?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "no", label = "No" },
+    { id = "unsure", label = "Not sure yet" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["The website section or declaration with the CE marking.", "The notified body number, where module H applies."]
+severity = "medium"
+cra_ref = [
+    { article = 13, paragraph = 12 },
+    { article = 30, paragraph = 1 },
+    { article = 30, paragraph = 3 },
+    { article = 30, paragraph = 4 },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Article 30(4): where a notified body is involved under full quality assurance (module H), its identification number follows the CE marking. The CE marking is affixed by the manufacturer on its own responsibility; it is not a certificate issued by this tool."
+
+[[rule]]
+id = "docs.retention"
+title = "Documentation kept for 10 years"
+summary = "The technical documentation and the EU declaration of conformity are kept at the disposal of market surveillance authorities for at least 10 years after placing on the market or for the support period, whichever is longer."
+kind = "question"
+question = "Is there a plan to keep the technical documentation and the EU declaration of conformity of each version for at least 10 years after placing on the market, or until the end of the support period if that is later?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["The archive and retention policy."]
+severity = "low"
+cra_ref = [
+    { article = 13, paragraph = 13 },
+    { article = 13, paragraph = 22 },
+    { article = 13, paragraph = 23 },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Article 13(22): documentation is provided to a market surveillance authority on reasoned request. Article 13(23): a manufacturer that ceases operations and can no longer comply informs the authorities and, as far as possible, users before that takes effect. User information has its own retention period under Article 13(18)."

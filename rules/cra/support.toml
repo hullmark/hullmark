@@ -1,0 +1,88 @@
+# Support period and availability of security updates (Article 13(8)-(11),
+# 13(19)).
+# Text checked against Regulation (EU) 2024/2847 on EUR-Lex on 2026-12-07.
+
+[[rule]]
+id = "support.period-declared"
+title = "End of the support period is stated"
+summary = "The end date of the support period, at least the month and year, is clearly specified at the time of purchase, in an easily accessible way, and, where applicable, on the product, its packaging or by digital means. Where technically feasible, users are notified when support ends."
+kind = "check"
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+check = { type = "file_contains", paths = [
+    "SECURITY.md",
+    ".github/SECURITY.md",
+    "docs/SECURITY.md",
+    "README.md",
+], text = "Support period" }
+evidence = ["The product or shop page that shows the end date.", "The user information under Annex II(7)."]
+severity = "high"
+cra_ref = [{ article = 13, paragraph = 19 }, { annex = "II", paragraph = 7 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "The check only finds a 'Support period' section in the repository, which shows that an end date is defined. The regulation requires the date at the time of purchase and with the product; the check cannot see a shop page or app store listing. Each substantially modified version that is placed on the market needs its own support period."
+
+[[rule]]
+id = "support.period-length"
+title = "Length of the support period"
+summary = "The support period reflects the time the product is expected to be in use and is at least five years, unless the product is expected to be in use for less time. The information used to determine it goes into the technical documentation."
+kind = "question"
+question = "Is the declared support period at least five years, or, if it is shorter, is the product expected to be in use for less time; and is it documented how the period was determined (user expectations, nature of the product, relevant EU law on product lifetime, comparable products, support periods of key components)?"
+answers = [
+    { id = "five-years-or-more", label = "At least five years, and the basis is documented" },
+    { id = "shorter-expected-use", label = "Shorter, matching a shorter expected time of use, and documented" },
+    { id = "not-documented", label = "A period is set, but how it was determined is not documented" },
+    { id = "not-determined", label = "No support period set yet" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["The rationale for the support period in the technical documentation."]
+severity = "high"
+cra_ref = [{ article = 13, paragraph = 8 }, { annex = "VII", paragraph = 4 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Five years is a minimum, not a default: a product expected to be used longer needs a longer period. During the support period, vulnerabilities of the product and its components are handled under Annex I Part II. Article 13(8) lets the Commission set minimum support periods for product categories by delegated act; whether such an act has been adopted was not checked."
+
+[[rule]]
+id = "support.update-availability"
+title = "Security updates stay available"
+summary = "Each security update made available during the support period stays available after it is issued for at least 10 years or for the rest of the support period, whichever is longer."
+kind = "question"
+question = "Does each published security update (or the version that contains it) stay available for at least 10 years after it is issued, or until the end of the support period if that is later?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "no", label = "No" },
+    { id = "unsure", label = "Not sure yet" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["Release archive and retention policy."]
+severity = "medium"
+cra_ref = [{ article = 13, paragraph = 9 }, { article = 13, paragraph = 11 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Article 13(11): manufacturers may keep public archives of earlier versions, with clear information about the risks of using unsupported software."
