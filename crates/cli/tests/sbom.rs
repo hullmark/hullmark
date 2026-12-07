@@ -333,14 +333,17 @@ mod fake_syft {
             std::fs::read(fixture("npm.cdx-1.6.json")).unwrap()
         );
         assert!(text(&output.stderr).contains("wrote 4 components to sbom.json"));
+        // Canonical paths: the CLI resolves the target against the real
+        // current directory, and the target directory may be a symlink.
         let bin = std::fs::canonicalize(fake.dir.path("bin")).unwrap();
-        let project = std::path::absolute(fake.dir.path("project")).unwrap();
+        let project = std::fs::canonicalize(fake.dir.path("project")).unwrap();
+        let root = std::fs::canonicalize(&fake.dir.0).unwrap();
         let record = recorded(&fake);
         // Syft runs in a private directory, removed afterwards: not in the
         // scanned, the current or its own directory.
         let workdir = Path::new(&record[0]);
         assert!(!workdir.exists(), "{record:?}");
-        for other in [&bin, &project, &fake.dir.0] {
+        for other in [&bin, &project, &root, &fake.dir.0] {
             assert!(!workdir.starts_with(other), "{record:?}");
         }
         assert_eq!(
@@ -577,9 +580,14 @@ mod fake_syft {
             text(&output.stderr)
         );
         let sbom = std::fs::read_to_string(dir.path("sbom.json")).unwrap();
-        assert!(
-            !sbom.contains(env!("CARGO_TARGET_TMPDIR")),
-            "absolute path in the SBOM"
-        );
+        // Both spellings: the target directory may be a symlink.
+        let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        let real = std::fs::canonicalize(tmp).unwrap();
+        for path in [tmp, real.as_path()] {
+            assert!(
+                !sbom.contains(&*path.to_string_lossy()),
+                "absolute path in the SBOM"
+            );
+        }
     }
 }

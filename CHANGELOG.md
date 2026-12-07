@@ -25,3 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Core library: an SBOM records its format and version (CycloneDX 1.4 to 1.7, SPDX 2.2 or 2.3). `Sbom::read_file` reads an SBOM file the user passed: symbolic links are followed, but only regular files are read (no directories, FIFOs or devices), and at most the size limit plus one byte. `escape_for_terminal` also puts a backslash before the `[` of service messages that CI systems recognise anywhere in a line, in any letter case: GitHub Actions `##[command]`, Azure Pipelines `##vso[` and TeamCity `##teamcity[` (any `##` followed by ASCII letters and `[`). `escape_for_log_line` escapes untrusted text like `escape_for_terminal` and also keeps it from starting a line with GitHub Actions' `::command::` form, even after leading whitespace.
 - README, contributing guide, security policy and this changelog.
 - Continuous integration (formatting, clippy, tests, MSRV 1.98 check, wasm32 build, cargo-deny and cargo-audit) and a dependency policy in `deny.toml`: permissive licenses only, crates.io as the only source, advisories and yanked crates fail the check. Dependabot proposes weekly Cargo and GitHub Actions updates.
+
+### Security
+
+- Updated serde_json to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). hullmark does not enable the `raw_value` feature that both advisories concern; the update keeps the dependency check clean.
