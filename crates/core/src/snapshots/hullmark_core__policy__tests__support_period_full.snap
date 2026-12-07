@@ -1,0 +1,9 @@
+---
+source: crates/core/src/policy.rs
+expression: drafts.support_period
+---
+## Support period
+
+We provide security updates for this product until at least
+the end of December 2031. See [SECURITY.md](SECURITY.md) for the supported
+versions and how to report a vulnerability.

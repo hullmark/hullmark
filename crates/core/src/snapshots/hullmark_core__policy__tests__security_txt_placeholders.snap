@@ -1,0 +1,13 @@
+---
+source: crates/core/src/policy.rs
+expression: drafts.security_txt
+---
+# Draft created by `hullmark init`. Review every line, then publish this
+# file at https://<your domain>/.well-known/security.txt (RFC 9116).
+# Renew it before the Expires date below. This draft helps you prepare;
+# it does not by itself make a product meet any regulation.
+Contact: [REPLACE: mailto: address or https:// URL for vulnerability reports]
+Expires: 2027-12-06T00:00:00Z
+# Policy: [REPLACE: https:// URL of your SECURITY.md]
+Preferred-Languages: en
+# Canonical: [REPLACE: https:// URL where this file is published]
