@@ -19,7 +19,8 @@ impl UreqTransport {
         // rustls 0.23.48 deprecates the ring provider because it lacks
         // post-quantum key exchange. We keep ring on purpose: the only
         // alternative, aws-lc-rs, needs cmake and a much larger C build,
-        // and we only fetch public data.
+        // and we only fetch public data. Revisit this choice when moving
+        // to rustls 0.24, which may drop the ring provider.
         #[allow(deprecated)]
         let provider = rustls::crypto::ring::default_provider();
         let tls = TlsConfig::builder()
