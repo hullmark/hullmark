@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::{Rule, RuleSet, validate};
+use super::{Place, Rule, RuleSet, validate};
 use crate::config::parser_message;
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited};
-use crate::text::snippet;
+use crate::text::{escape_for_terminal, snippet};
 
 /// Most `*.toml` files read from an override directory.
 pub const MAX_RULE_FILES: usize = 64;
@@ -44,7 +44,23 @@ struct RuleFile {
     rule: Vec<Rule>,
 }
 
-pub(super) type Entries = BTreeMap<String, (PathBuf, Rule)>;
+pub(super) type Entries = BTreeMap<String, (Place, Rule)>;
+
+impl Place {
+    pub(super) fn builtin(file: PathBuf) -> Self {
+        Self {
+            file,
+            builtin: true,
+        }
+    }
+
+    pub(super) fn file(file: PathBuf) -> Self {
+        Self {
+            file,
+            builtin: false,
+        }
+    }
+}
 
 impl RuleSet {
     /// The rules built into this binary (`rules/cra/*.toml`).
@@ -56,13 +72,16 @@ impl RuleSet {
         let mut entries = Entries::new();
         for (name, text) in EMBEDDED {
             let path = Path::new("rules/cra").join(name);
-            add(&mut entries, &path, parse(&path, text)?)?;
+            let rules = parse(&path, text)?;
+            add(&mut entries, &Place::builtin(path), rules)?;
         }
         build(entries, Vec::new(), Path::new("rules/cra"))
     }
 
     /// Reads the rules from the `*.toml` files directly in `dir`, without
-    /// the built-in rules. Other files and subdirectories are ignored.
+    /// the built-in rules. The suffix is matched in any letter case; files
+    /// whose names start with `.`, other files and subdirectories are
+    /// ignored.
     ///
     /// # Errors
     /// See [`RuleSet::with_overrides`].
@@ -75,7 +94,8 @@ impl RuleSet {
     /// [`RuleSet::overridden`]. Symbolic links to files are not followed.
     ///
     /// # Errors
-    /// - [`Error::RulesInvalid`] if `dir` is not a directory, has more than
+    /// - [`Error::RulesDir`] if `dir` does not exist or is not a directory;
+    /// - [`Error::RulesInvalid`] if `dir` has more than
     ///   4096 entries or more than [`MAX_RULE_FILES`] rule files, if a rule
     ///   file is a symbolic link or not a regular file, is larger than
     ///   [`MAX_RULE_FILE_SIZE`], not UTF-8 or not valid TOML of the schema,
@@ -88,8 +108,8 @@ impl RuleSet {
         let mut entries: Entries = self
             .rules
             .into_iter()
-            .zip(self.files)
-            .map(|(rule, file)| (rule.id.clone(), (file, rule)))
+            .zip(self.places)
+            .map(|(rule, place)| (rule.id.clone(), (place, rule)))
             .collect();
         let mut overridden = self.overridden;
         for (id, entry) in read_dir(dir)? {
@@ -123,13 +143,15 @@ pub(super) fn parse(path: &Path, text: &str) -> Result<Vec<Rule>> {
 }
 
 /// Adds rules from one file; an id already in `entries` is an error.
-pub(super) fn add(entries: &mut Entries, path: &Path, rules: Vec<Rule>) -> Result<()> {
+pub(super) fn add(entries: &mut Entries, place: &Place, rules: Vec<Rule>) -> Result<()> {
+    let path = &place.file;
     for rule in rules {
         if let Some((first, _)) = entries.get(&rule.id) {
+            let first = escape_for_terminal(&first.file.display().to_string());
             return Err(Error::RuleInvalid {
-                path: path.to_path_buf(),
+                path: path.clone(),
                 id: rule.id,
-                message: format!("the id is already used in {}", first.display()),
+                message: format!("the id is already used in {first}"),
             });
         }
         if entries.len() >= MAX_RULES {
@@ -138,7 +160,7 @@ pub(super) fn add(entries: &mut Entries, path: &Path, rules: Vec<Rule>) -> Resul
                 message: format!("more than {MAX_RULES} rules"),
             });
         }
-        entries.insert(rule.id.clone(), (path.to_path_buf(), rule));
+        entries.insert(rule.id.clone(), (place.clone(), rule));
     }
     Ok(())
 }
@@ -153,8 +175,14 @@ fn read_dir(dir: &Path) -> Result<Entries> {
         source,
     };
     let listing = std::fs::read_dir(dir).map_err(|e| match e.kind() {
-        ErrorKind::NotFound => invalid(dir, "the directory does not exist"),
-        ErrorKind::NotADirectory => invalid(dir, "not a directory"),
+        ErrorKind::NotFound => Error::RulesDir {
+            path: dir.to_path_buf(),
+            reason: "the directory does not exist",
+        },
+        ErrorKind::NotADirectory => Error::RulesDir {
+            path: dir.to_path_buf(),
+            reason: "not a directory",
+        },
         _ => io(dir, e),
     })?;
     let mut files = Vec::new();
@@ -162,8 +190,16 @@ fn read_dir(dir: &Path) -> Result<Entries> {
         if n >= MAX_DIR_ENTRIES {
             return Err(invalid(dir, "the directory has more than 4096 entries"));
         }
-        let path = item.map_err(|e| io(dir, e))?.path();
-        if path.extension().is_some_and(|ext| ext == "toml") {
+        let item = item.map_err(|e| io(dir, e))?;
+        // `file_type` does not follow symbolic links: a link named
+        // `*.toml` is kept and rejected when it is read.
+        let is_dir = item.file_type().map_err(|e| io(dir, e))?.is_dir();
+        let path = item.path();
+        let hidden = item.file_name().as_encoded_bytes().starts_with(b".");
+        let toml = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"));
+        if toml && !hidden && !is_dir {
             files.push(path);
         }
     }
@@ -187,7 +223,8 @@ fn read_dir(dir: &Path) -> Result<Entries> {
             Err(ReadError::Io(e)) => return Err(io(&path, e)),
         };
         let text = String::from_utf8(bytes).map_err(|_| invalid(&path, "not valid UTF-8"))?;
-        add(&mut entries, &path, parse(&path, &text)?)?;
+        let rules = parse(&path, &text)?;
+        add(&mut entries, &Place::file(path), rules)?;
     }
     Ok(entries)
 }
@@ -201,16 +238,16 @@ pub(super) fn build(entries: Entries, overridden: Vec<String>, dir: &Path) -> Re
             message: format!("more than {MAX_RULES} rules"),
         });
     }
-    let (files, rules): (Vec<_>, Vec<_>) = entries.into_values().unzip();
+    let (places, rules): (Vec<_>, Vec<_>) = entries.into_values().unzip();
     match validate::references(&rules) {
         Ok(order) => Ok(RuleSet {
             rules,
-            files,
+            places,
             order,
             overridden,
         }),
         Err((i, message)) => Err(Error::RuleInvalid {
-            path: files.get(i).cloned().unwrap_or_default(),
+            path: places.get(i).map(|p| p.file.clone()).unwrap_or_default(),
             id: rules.get(i).map(|r| r.id.clone()).unwrap_or_default(),
             message,
         }),

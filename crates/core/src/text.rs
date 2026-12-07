@@ -119,8 +119,10 @@ pub(crate) fn snippet(text: &str, max_chars: usize) -> String {
 }
 
 /// Control characters (Cc), format characters (Cf, Unicode 16), line and
-/// paragraph separators, variation selectors, and characters that render
-/// as blank (combining grapheme joiner, Hangul fillers).
+/// paragraph separators, every Default_Ignorable_Code_Point (Unicode 16:
+/// variation selectors, Mongolian free variation selectors, Khmer inherent
+/// vowels, Hangul fillers, the tag and reserved ranges), and the braille
+/// pattern blank U+2800, which renders as a space.
 pub(crate) fn is_invisible_or_control(c: char) -> bool {
     c.is_control()
         || matches!(
@@ -134,23 +136,23 @@ pub(crate) fn is_invisible_or_control(c: char) -> bool {
                 | '\u{890}'..='\u{891}'
                 | '\u{8e2}'
                 | '\u{115f}'..='\u{1160}'
-                | '\u{180e}'
+                | '\u{17b4}'..='\u{17b5}'
+                | '\u{180b}'..='\u{180f}'
                 | '\u{200b}'..='\u{200f}'
                 | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{2066}'..='\u{206f}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{2800}'
                 | '\u{3164}'
                 | '\u{fe00}'..='\u{fe0f}'
                 | '\u{feff}'
                 | '\u{ffa0}'
-                | '\u{fff9}'..='\u{fffb}'
+                | '\u{fff0}'..='\u{fffb}'
                 | '\u{110bd}'
                 | '\u{110cd}'
                 | '\u{13430}'..='\u{1343f}'
                 | '\u{1bca0}'..='\u{1bca3}'
                 | '\u{1d173}'..='\u{1d17a}'
-                | '\u{e0000}'..='\u{e007f}'
-                | '\u{e0100}'..='\u{e01ef}'
+                | '\u{e0000}'..='\u{e0fff}'
         )
 }
 
@@ -251,6 +253,48 @@ mod tests {
             escape_for_terminal("a\u{2028}b\u{2029}c\u{200b}d\u{3164}e\u{feff}"),
             "a\\u{2028}b\\u{2029}c\\u{200b}d\\u{3164}e\\u{feff}"
         );
+    }
+
+    #[test]
+    fn escapes_every_default_ignorable_code_point() {
+        // Default_Ignorable_Code_Point ranges of Unicode 16, plus U+2800.
+        let ranges = [
+            ('\u{ad}', '\u{ad}'),
+            ('\u{34f}', '\u{34f}'),
+            ('\u{61c}', '\u{61c}'),
+            ('\u{115f}', '\u{1160}'),
+            ('\u{17b4}', '\u{17b5}'),
+            ('\u{180b}', '\u{180f}'),
+            ('\u{200b}', '\u{200f}'),
+            ('\u{202a}', '\u{202e}'),
+            ('\u{2060}', '\u{206f}'),
+            ('\u{2800}', '\u{2800}'),
+            ('\u{3164}', '\u{3164}'),
+            ('\u{fe00}', '\u{fe0f}'),
+            ('\u{feff}', '\u{feff}'),
+            ('\u{ffa0}', '\u{ffa0}'),
+            ('\u{fff0}', '\u{fff8}'),
+            ('\u{1bca0}', '\u{1bca3}'),
+            ('\u{1d173}', '\u{1d17a}'),
+            ('\u{e0000}', '\u{e0fff}'),
+        ];
+        for (first, last) in ranges {
+            for c in first..=last {
+                let text = c.to_string();
+                assert_ne!(escape_for_terminal(&text), text, "{:x}", u32::from(c));
+            }
+        }
+        for c in [
+            '\u{17b3}',
+            '\u{17b6}',
+            '\u{180a}',
+            '\u{2801}',
+            '\u{fffc}',
+            '\u{e1000}',
+        ] {
+            let text = c.to_string();
+            assert_eq!(escape_for_terminal(&text), text, "{:x}", u32::from(c));
+        }
     }
 
     #[test]

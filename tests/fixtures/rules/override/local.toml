@@ -19,5 +19,5 @@ question = "Is this an extra question?"
 answers = [{ id = "yes", label = "Yes" }, { id = "no", label = "No" }]
 applies_if = { all = [{ question = "test.connected", in = ["yes"] }] }
 severity = "low"
-cra_ref = [{ article = 13, paragraph = 6, point = "a" }]
+cra_ref = [{ article = 14, paragraph = 2, point = "a" }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }

@@ -14,9 +14,12 @@ and passing them does not make a product compliant or certified.
   embedded in the binary when it is built, so `hullmark` needs no rule files
   at run time.
 - **Override directory.** A directory of your own `*.toml` files can add rules
-  or replace built-in rules with the same `id`. Only the `*.toml` files
-  directly in the directory are read; other files and subdirectories are
-  ignored. Replaced rules are listed, so that reports can show them.
+  or replace built-in rules with the same `id`. Only the files directly in
+  the directory whose names end with `.toml` (in any letter case) are read;
+  files whose names start with `.` (such as editor lock files), other files
+  and subdirectories are ignored. Every rule records where it comes from
+  (built in, added or replaced, with the file), so that reports can mark
+  added and replaced rules.
 
 Limits for an override directory: at most 64 rule files and 4096 directory
 entries, at most 256 KiB per file, and at most 1000 rules in total (built-in
@@ -88,8 +91,8 @@ zero-width spaces, or other invisible characters. Such a rule is rejected when
 it is loaded, rather than escaped when it is shown: rule text ends up in
 terminals, CI logs, Markdown reports and generated documents, and a rejected
 file shows the problem at once instead of being rendered differently by each
-output format. Reports still escape rule text, because override files come
-from the user's repository.
+output format. Reports still escape rule text: override files are not part
+of hullmark and are treated as untrusted input.
 
 ### `applies_if`
 
@@ -151,14 +154,17 @@ exactly one of:
 
 Then optionally a `paragraph` (1 to 99; for annexes the numbered point) and,
 after a paragraph, a lettered `point` (`"a"` to `"z"`). For example,
-`{ article = 13, paragraph = 6, point = "a" }` is shown as
-"Article 13(6)(a)", and `{ annex = "I", part = "II", paragraph = 5 }` as
+`{ article = 14, paragraph = 2, point = "a" }` is shown as
+"Article 14(2)(a)", and `{ annex = "I", part = "II", paragraph = 5 }` as
 "Annex I, Part II(5)".
 
 ### `source`
 
 - `url`: an `https` URL with a host name (no user name or port), at most
-  2048 printable ASCII characters. Other schemes are rejected.
+  2048 printable ASCII characters. The host name has at least two labels
+  separated by `.`; labels use `A-Z`, `a-z`, `0-9` and `-`, are not empty
+  and do not start or end with `-`. Other schemes are rejected.
 - `retrieved`: the date the source was read, as a TOML date
   (`retrieved = 2026-12-01`) or a string (`retrieved = "2026-12-01"`), from
-  the year 2000 on.
+  the year 2000 on and not later than tomorrow (UTC). The browser build has
+  no clock and does not check the upper bound.

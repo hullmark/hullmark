@@ -14,7 +14,7 @@ mod load;
 mod validate;
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -144,7 +144,7 @@ pub struct CraRef {
 }
 
 impl fmt::Display for CraRef {
-    /// `Article 13(6)(a)` or `Annex I, Part II(1)`.
+    /// `Article 14(2)(a)` or `Annex I, Part II(1)`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (&self.article, &self.annex) {
             (Some(article), _) => write!(f, "Article {article}")?,
@@ -201,13 +201,39 @@ pub enum Severity {
 #[derive(Debug, Clone)]
 pub struct RuleSet {
     rules: Vec<Rule>,
-    /// The file each rule was read from, parallel to `rules`.
-    files: Vec<PathBuf>,
+    /// Where each rule was read from, parallel to `rules`.
+    places: Vec<Place>,
     /// Indices into `rules` such that every question comes before the
     /// rules whose `applies_if` refers to it.
     order: Vec<usize>,
     /// Ids of built-in rules replaced by overrides, sorted.
     overridden: Vec<String>,
+}
+
+/// Where a rule was read from.
+#[derive(Debug, Clone)]
+pub(crate) struct Place {
+    /// The file; for built-in rules `rules/cra/<name>`.
+    file: PathBuf,
+    /// Whether the rule is built into the binary.
+    builtin: bool,
+}
+
+/// Where a rule in a [`RuleSet`] comes from (see [`RuleSet::origin`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleOrigin<'a> {
+    /// Built into the binary.
+    Builtin,
+    /// Read from a file and not replacing another rule.
+    Added {
+        /// The rule file.
+        file: &'a Path,
+    },
+    /// Read from an override file and replacing a rule with the same id.
+    Replaced {
+        /// The rule file.
+        file: &'a Path,
+    },
 }
 
 impl RuleSet {
@@ -226,6 +252,23 @@ impl RuleSet {
     /// Reports should show them, so that replaced rules are visible.
     pub fn overridden(&self) -> &[String] {
         &self.overridden
+    }
+
+    /// Where the rule with this id comes from. Reports should mark rules
+    /// that are not built in, so that added and replaced rules are visible.
+    pub fn origin(&self, id: &str) -> Option<RuleOrigin<'_>> {
+        let place = self.places.get(self.index(id)?)?;
+        Some(if place.builtin {
+            RuleOrigin::Builtin
+        } else if self
+            .overridden
+            .binary_search_by(|o| o.as_str().cmp(id))
+            .is_ok()
+        {
+            RuleOrigin::Replaced { file: &place.file }
+        } else {
+            RuleOrigin::Added { file: &place.file }
+        })
     }
 
     fn index(&self, id: &str) -> Option<usize> {

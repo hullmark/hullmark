@@ -218,10 +218,21 @@ fn cra_ref(r: &CraRef) -> Result<(), String> {
 fn source(s: &Source) -> Result<(), String> {
     let rest = s.url.strip_prefix("https://").unwrap_or_default();
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // Labels are not empty and do not start or end with `-`.
     let host_ok = host.contains('.')
-        && host
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'));
+        && host.split('.').all(|label| {
+            label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && label
+                    .bytes()
+                    .next()
+                    .is_some_and(|b| b.is_ascii_alphanumeric())
+                && label
+                    .bytes()
+                    .last()
+                    .is_some_and(|b| b.is_ascii_alphanumeric())
+        });
     let url_ok = s.url.len() <= MAX_URL && s.url.bytes().all(|b| b.is_ascii_graphic());
     if !host_ok || !url_ok {
         return Err(
@@ -229,10 +240,45 @@ fn source(s: &Source) -> Result<(), String> {
                 .to_owned(),
         );
     }
-    if !is_date(&s.retrieved) {
+    let Some(days) = date_days(&s.retrieved) else {
         return Err("`source.retrieved` must be a date written as \"YYYY-MM-DD\"".to_owned());
+    };
+    if today().is_some_and(|today| days > today + 1) {
+        return Err("`source.retrieved` is in the future".to_owned());
     }
     Ok(())
+}
+
+/// Days since 1970-01-01 in UTC.
+#[cfg(not(target_family = "wasm"))]
+fn today() -> Option<i64> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    i64::try_from(now.as_secs() / 86_400).ok()
+}
+
+/// The browser build has no system clock in std, so dates in the future
+/// are not detected there.
+#[cfg(target_family = "wasm")]
+fn today() -> Option<i64> {
+    None
+}
+
+/// Days since 1970-01-01 of a valid date `YYYY-MM-DD` from the year 2000
+/// on (Howard Hinnant's `days_from_civil`).
+pub(super) fn date_days(s: &str) -> Option<i64> {
+    if !is_date(s) {
+        return None;
+    }
+    let number = |range: std::ops::Range<usize>| s.get(range).and_then(|p| p.parse::<i64>().ok());
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year / 400;
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    Some(era * 146_097 + day_of_era - 719_468)
 }
 
 /// A valid calendar date `YYYY-MM-DD` from the year 2000 on.

@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use super::load::{EMBEDDED, Entries, add, build, parse};
+use super::validate::date_days;
 use super::{Answers, Applicability, RuleSet};
+use super::{Place, RuleOrigin};
 use crate::error::{Error, Result};
 
 const SOURCE: &str = "cra_ref = [{ article = 13 }]\nsource = { url = \"https://eur-lex.europa.eu/eli/reg/2024/2847/oj\", retrieved = \"2026-12-01\" }\nseverity = \"high\"\n";
@@ -27,7 +29,8 @@ fn load(files: &[&str]) -> Result<RuleSet> {
     let mut entries = Entries::new();
     for (n, text) in files.iter().enumerate() {
         let path = Path::new("test").join(format!("{n}.toml"));
-        add(&mut entries, &path, parse(&path, text)?)?;
+        let rules = parse(&path, text)?;
+        add(&mut entries, &Place::file(path), rules)?;
     }
     build(entries, Vec::new(), Path::new("test"))
 }
@@ -55,6 +58,17 @@ fn accepts_valid_rules() {
     assert_eq!(ids, ["c", "q"]);
     assert_eq!(set.get("q").unwrap().answers.len(), 2);
     assert!(set.overridden().is_empty());
+}
+
+#[test]
+fn records_where_rules_come_from() {
+    let mut entries = Entries::new();
+    let builtin = Path::new("rules/cra/a.toml");
+    let rules = parse(builtin, &question("q", "")).unwrap();
+    add(&mut entries, &Place::builtin(builtin.to_path_buf()), rules).unwrap();
+    let set = build(entries, Vec::new(), Path::new("rules/cra")).unwrap();
+    assert_eq!(set.origin("q"), Some(RuleOrigin::Builtin));
+    assert_eq!(set.origin("nope"), None);
 }
 
 #[test]
@@ -88,6 +102,15 @@ fn rejects_bad_sources() {
         ("https://example.com/", "2026-13-01"),
         ("https://example.com/", "1999-01-01"),
         ("https://example.com/", "26-12-01"),
+        ("https://example.com/", "2999-01-01"),
+        ("https://.", "2026-12-01"),
+        ("https://../", "2026-12-01"),
+        ("https://-.-", "2026-12-01"),
+        ("https://a..b/", "2026-12-01"),
+        ("https://-a.com/", "2026-12-01"),
+        ("https://a-.com/", "2026-12-01"),
+        ("https://a.com./", "2026-12-01"),
+        ("https://a.com:443/", "2026-12-01"),
     ] {
         let text = question("q", "").replace(
             "https://eur-lex.europa.eu/eli/reg/2024/2847/oj\", retrieved = \"2026-12-01",
@@ -98,6 +121,49 @@ fn rejects_bad_sources() {
     }
     let leap = question("q", "").replace("2026-12-01", "2024-02-29");
     load(&[&leap]).unwrap();
+    let ok = question("q", "").replace("eur-lex.europa.eu", "a-b.x1.example");
+    load(&[&ok]).unwrap();
+    let future = question("q", "").replace("2026-12-01", "2999-01-01");
+    assert!(error(&[&future]).contains("in the future"));
+}
+
+#[test]
+fn counts_days_like_the_calendar() {
+    assert_eq!(date_days("2000-01-01"), Some(10_957));
+    assert_eq!(date_days("2024-02-29"), Some(19_782));
+    assert_eq!(date_days("2024-03-01"), Some(19_783));
+    assert_eq!(date_days("2026-12-31"), Some(20_818));
+    assert_eq!(date_days("2026-02-29"), None);
+}
+
+#[test]
+fn tomorrow_is_not_in_the_future_but_the_day_after_is() {
+    let today = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        / 86_400;
+    // Find dates by counting: `date_days` is checked above.
+    let date = |days: u64| {
+        let mut probe = String::new();
+        'search: for year in 2000..3000 {
+            for month in 1..=12 {
+                for day in 1..=31 {
+                    let text = format!("{year:04}-{month:02}-{day:02}");
+                    if date_days(&text) == Some(i64::try_from(days).unwrap()) {
+                        probe = text;
+                        break 'search;
+                    }
+                }
+            }
+        }
+        probe
+    };
+    // Midnight UTC may pass between the two calls; allow one day of slack.
+    let tomorrow = question("q", "").replace("2026-12-01", &date(today + 1));
+    load(&[&tomorrow]).unwrap();
+    let later = question("q", "").replace("2026-12-01", &date(today + 3));
+    assert!(error(&[&later]).contains("in the future"));
 }
 
 #[test]
@@ -193,7 +259,7 @@ fn checks_cra_references() {
     assert!(error(&[&empty]).contains("cra_ref"));
     let set = load(&[&question("q", "").replace(
         "{ article = 13 }",
-        "{ article = 13, paragraph = 6, point = \"a\" }, { annex = \"I\", part = \"II\", paragraph = 5 }",
+        "{ article = 14, paragraph = 2, point = \"a\" }, { annex = \"I\", part = \"II\", paragraph = 5 }",
     )])
     .unwrap();
     let refs: Vec<String> = set.rules()[0]
@@ -201,7 +267,7 @@ fn checks_cra_references() {
         .iter()
         .map(ToString::to_string)
         .collect();
-    assert_eq!(refs, ["Article 13(6)(a)", "Annex I, Part II(5)"]);
+    assert_eq!(refs, ["Article 14(2)(a)", "Annex I, Part II(5)"]);
 }
 
 #[test]
@@ -221,6 +287,13 @@ fn rejects_control_and_invisible_characters() {
         assert!(error(&[&notes]).contains("`notes`"));
         let evidence = check("c", &format!("evidence = [\"a{bad}\"]"));
         assert!(error(&[&evidence]).contains("`evidence`"));
+    }
+    for bad in ["\\u0007", "\\n", "\\u2800", "\\u180b"] {
+        let text = check("c", "").replace(
+            "type = \"file_exists\"",
+            &format!("type = \"file_contains\", text = \"a{bad}\""),
+        );
+        assert!(error(&[&text]).contains("`check.text`"), "{bad}");
     }
     let blank = question("q", "").replace("title = \"T\"", "title = \"  \"");
     assert!(error(&[&blank]).contains("`title` is empty"));
@@ -457,6 +530,13 @@ fn schema_documents_every_key() {
 #[test]
 fn embedded_rules_match_the_rules_directory() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rules/cra");
+    // `include_str!` follows symbolic links, so only regular files may be
+    // embedded.
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let entry = entry.unwrap();
+        let kind = entry.file_type().unwrap();
+        assert!(kind.is_file() && !kind.is_symlink(), "{:?}", entry.path());
+    }
     let mut on_disk: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())

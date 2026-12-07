@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hullmark_core::rules::{
-    Answers, Applicability, Check, MAX_RULE_FILE_SIZE, MAX_RULE_FILES, RuleKind, Severity,
+    Answers, Applicability, Check, MAX_RULE_FILE_SIZE, MAX_RULE_FILES, MAX_RULES, RuleKind,
+    RuleOrigin, Severity,
 };
 use hullmark_core::{Error, RuleSet};
 
@@ -122,6 +123,20 @@ fn overrides_replace_and_add_rules() {
     assert_eq!(policy.severity, Severity::Medium);
     assert!(policy.applies_if.is_none());
     assert!(set.get("test.extra").is_some());
+    let local = fixtures("override").join("local.toml");
+    assert_eq!(
+        set.origin("test.security-policy"),
+        Some(RuleOrigin::Replaced { file: &local })
+    );
+    assert_eq!(
+        set.origin("test.extra"),
+        Some(RuleOrigin::Added { file: &local })
+    );
+    let questions = fixtures("valid").join("questions.toml");
+    assert_eq!(
+        set.origin("test.connected"),
+        Some(RuleOrigin::Added { file: &questions })
+    );
 }
 
 #[test]
@@ -161,23 +176,92 @@ fn only_toml_files_are_read() {
     dir.write("b.toml.bak", "not toml");
     std::fs::create_dir(dir.0.join("sub")).unwrap();
     dir.write("sub/c.toml", "not toml");
-    assert_eq!(RuleSet::load_dir(&dir.0).unwrap().rules().len(), 1);
+    std::fs::create_dir(dir.0.join("d.toml")).unwrap();
+    dir.write(".#a.toml", "editor lock file");
+    dir.write(".hidden.toml", "not toml");
+    dir.write("UPPER.TOML", valid_rule("y"));
+    let set = RuleSet::load_dir(&dir.0).unwrap();
+    let ids: Vec<&str> = set.rules().iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["x", "y"]);
 }
 
 #[test]
 fn rejects_missing_directories_and_files() {
     let dir = TestDir::new();
-    let (_, msg) = rules_invalid(RuleSet::load_dir(&dir.0.join("nope")));
-    assert!(msg.contains("does not exist"), "{msg}");
-    let file = dir.write("a.toml", valid_rule("x"));
-    let (_, msg) = rules_invalid(RuleSet::load_dir(&file));
-    assert!(msg.contains("not a directory"), "{msg}");
-    std::fs::create_dir(dir.0.join("d.toml")).unwrap();
-    let (path, msg) = rules_invalid(RuleSet::load_dir(&dir.0));
+    let err = RuleSet::load_dir(&dir.0.join("nope")).unwrap_err();
     assert!(
-        path.ends_with("d.toml") && msg.contains("not a regular file"),
-        "{msg}"
+        matches!(err, Error::RulesDir { reason, .. } if reason.contains("does not exist")),
+        "{err}"
     );
+    let file = dir.write("a.toml", valid_rule("x"));
+    let err = RuleSet::load_dir(&file).unwrap_err();
+    assert!(
+        matches!(err, Error::RulesDir { reason, .. } if reason == "not a directory"),
+        "{err}"
+    );
+}
+
+/// Writes `files` files of 16 rules each, with ids `<prefix><n>`.
+fn write_many_rules(dir: &TestDir, prefix: &str, files: usize) -> usize {
+    for f in 0..files {
+        let text: String = (0..16)
+            .map(|r| valid_rule(&format!("{prefix}{f}-{r}")))
+            .collect();
+        dir.write(&format!("{f}.toml"), text);
+    }
+    files * 16
+}
+
+#[test]
+fn rejects_more_than_max_rules_in_one_directory() {
+    let dir = TestDir::new();
+    let count = write_many_rules(&dir, "x", MAX_RULES / 16 + 1);
+    assert!(count > MAX_RULES && count / 16 <= MAX_RULE_FILES);
+    let (_, msg) = rules_invalid(RuleSet::load_dir(&dir.0));
+    assert!(msg.contains("more than 1000 rules"), "{msg}");
+}
+
+#[test]
+fn rejects_more_than_max_rules_together() {
+    let first = TestDir::new();
+    let second = TestDir::new();
+    write_many_rules(&first, "a", MAX_RULES / 32 + 1);
+    write_many_rules(&second, "b", MAX_RULES / 32 + 1);
+    let set = RuleSet::load_dir(&first.0).unwrap();
+    let (path, msg) = rules_invalid(set.with_overrides(&second.0));
+    assert!(msg.contains("more than 1000 rules"), "{msg}");
+    assert_eq!(path, second.0);
+}
+
+#[test]
+fn rejects_directories_with_too_many_entries() {
+    let dir = TestDir::new();
+    for n in 0..=4096 {
+        dir.write(&format!("{n}.txt"), "");
+    }
+    let (_, msg) = rules_invalid(RuleSet::load_dir(&dir.0));
+    assert!(msg.contains("more than 4096 entries"), "{msg}");
+}
+
+#[cfg(unix)]
+#[test]
+fn error_messages_escape_file_names() {
+    let dir = TestDir::new();
+    let name = "a\n::error::x##[error]\u{1b}[2J.toml";
+    dir.write(name, "[[rule]]\nid = 1\n");
+    let err = RuleSet::load_dir(&dir.0).unwrap_err();
+    let text = err.to_string();
+    assert!(!text.chars().any(char::is_control), "{text:?}");
+    assert!(
+        !text.contains("##[") && text.contains("a\\n::error::x"),
+        "{text}"
+    );
+    dir.write(name, valid_rule("x"));
+    dir.write("b.toml", valid_rule("x"));
+    let text = RuleSet::load_dir(&dir.0).unwrap_err().to_string();
+    assert!(text.contains("already used in"), "{text}");
+    assert!(!text.chars().any(char::is_control), "{text:?}");
+    assert!(!text.contains("##["), "{text}");
 }
 
 #[test]
