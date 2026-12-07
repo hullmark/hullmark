@@ -9,8 +9,10 @@ use std::path::PathBuf;
 ///
 /// The enum is deliberately not `#[non_exhaustive]`: the command-line tool
 /// matches it exhaustively, so a new variant cannot silently get a wrong
-/// exit code. Paths are shown as given; callers escape the whole message
-/// with [`crate::escape_for_terminal`] before printing it.
+/// exit code. Paths are shown as given, except in the rule errors
+/// ([`Error::RulesDir`], [`Error::RulesInvalid`], [`Error::RuleInvalid`]),
+/// whose messages contain no control characters; callers escape the whole
+/// message with [`crate::escape_for_terminal`] before printing it.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// A configuration file passed explicitly does not exist.
@@ -160,6 +162,42 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    /// A rules directory does not exist or is not a directory.
+    #[error("cannot use rules directory {}: {reason}", shown(path))]
+    RulesDir {
+        /// Path of the directory.
+        path: PathBuf,
+        /// What is wrong.
+        reason: &'static str,
+    },
+
+    /// A rule file or directory cannot be used: too many
+    /// files or rules, a file that is a symbolic link, not a regular file,
+    /// too large, not UTF-8, or not TOML of the rule schema.
+    /// Unlike other variants, the message escapes the path, so that it
+    /// contains no control characters.
+    #[error("invalid rules in {}: {message}", shown(path))]
+    RulesInvalid {
+        /// Path of the file or directory.
+        path: PathBuf,
+        /// What is wrong, including the line and column when known.
+        /// Control characters are already escaped.
+        message: String,
+    },
+
+    /// A rule breaks the schema or refers to unknown or circular
+    /// questions (see `rules/schema.md`).
+    /// The message escapes the path.
+    #[error("invalid rule `{id}` in {}: {message}", shown(path))]
+    RuleInvalid {
+        /// Path of the file that defines the rule.
+        path: PathBuf,
+        /// Id of the rule, escaped and shortened.
+        id: String,
+        /// What is wrong. Text from the rule is escaped and shortened.
+        message: String,
+    },
+
     /// Reading a file failed.
     #[error("cannot read {}: {source}", path.display())]
     Io {
@@ -169,6 +207,12 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+}
+
+/// A path escaped with [`crate::escape_for_terminal`]. Escaping again,
+/// as the command-line tool does with whole messages, changes nothing.
+fn shown(path: &std::path::Path) -> String {
+    crate::escape_for_terminal(&path.display().to_string())
 }
 
 fn retry_note(retry_after: Option<u64>) -> String {

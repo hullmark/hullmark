@@ -17,13 +17,13 @@ fn purl_like() -> impl Strategy<Value = String> {
 }
 
 /// Text without the characters `Purl` rejects (control, format,
-/// separator and blank-looking characters); `/` excluded
+/// separator, default-ignorable and blank-looking characters); `/` excluded
 /// when `slash` is false.
 fn text(slash: bool) -> BoxedStrategy<String> {
     if slash {
-        "[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\x{34f}\\x{115f}\\x{1160}\\x{3164}\\x{fe00}-\\x{fe0f}\\x{ffa0}\\x{e0000}-\\x{e01ef}]{1,12}".boxed()
+        "[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\x{2800}]{1,12}".boxed()
     } else {
-        "[^/\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\x{34f}\\x{115f}\\x{1160}\\x{3164}\\x{fe00}-\\x{fe0f}\\x{ffa0}\\x{e0000}-\\x{e01ef}]{1,8}"
+        "[^/\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\x{2800}]{1,8}"
             .prop_filter("not a dot segment", |s| s != "." && s != "..")
             .boxed()
     }

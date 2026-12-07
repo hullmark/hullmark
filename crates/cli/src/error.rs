@@ -121,7 +121,10 @@ impl CliError {
             | Self::Core(E::SbomTooLarge { .. })
             | Self::Core(E::SbomUnsupported { .. })
             | Self::Core(E::NoCacheDir { .. })
-            | Self::Core(E::CacheDir { .. }) => Exit::Usage,
+            | Self::Core(E::CacheDir { .. })
+            | Self::Core(E::RulesDir { .. })
+            | Self::Core(E::RulesInvalid { .. })
+            | Self::Core(E::RuleInvalid { .. }) => Exit::Usage,
             Self::ToolFailed { .. }
             | Self::ToolWorkdir(_)
             | Self::Write { .. }
@@ -177,6 +180,13 @@ impl CliError {
             }
             Self::Core(E::SbomUnsupported { .. }) => {
                 "supported formats: CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3"
+            }
+            Self::Core(E::RulesDir { .. }) => "check the path of the rules directory",
+            Self::Core(E::RulesInvalid { .. }) => {
+                "rule files are regular TOML files of at most 256 KiB, at most 64 per directory; see https://github.com/hullmark/hullmark/blob/main/rules/schema.md (latest version)"
+            }
+            Self::Core(E::RuleInvalid { .. }) => {
+                "fix or remove the rule; the format is described in https://github.com/hullmark/hullmark/blob/main/rules/schema.md (latest version)"
             }
             Self::Core(E::Io { .. }) => "check the file permissions",
             Self::Core(E::NoCacheDir { .. }) => {
@@ -403,6 +413,37 @@ mod tests {
         });
         assert_eq!(io.exit(), Exit::Io);
         assert!(io.hint().contains("disk space"));
+    }
+
+    #[test]
+    fn rule_errors_are_usage_errors() {
+        let rules = CliError::from(E::RulesInvalid {
+            path: PathBuf::from("rules\n::error::x"),
+            message: "more than 64 rule files".to_owned(),
+        });
+        let rule = CliError::from(E::RuleInvalid {
+            path: PathBuf::from("a.toml"),
+            id: "x".to_owned(),
+            message: "`applies_if` conditions form a cycle".to_owned(),
+        });
+        for err in [rules, rule] {
+            assert_eq!(err.exit(), Exit::Usage);
+            let report = err.report();
+            assert_eq!(report.lines().count(), 2, "{report}");
+            assert!(
+                report.contains("https://github.com/hullmark/hullmark/blob/main/rules/schema.md (latest version)"),
+                "{report}"
+            );
+        }
+        let dir = CliError::from(E::RulesDir {
+            path: PathBuf::from("a\u{1b}[2J\n::error::x"),
+            reason: "the directory does not exist",
+        });
+        assert_eq!(dir.exit(), Exit::Usage);
+        let report = dir.report();
+        assert_eq!(report.lines().count(), 2, "{report}");
+        assert!(!report.contains('\u{1b}'), "{report}");
+        assert!(report.contains("hint: check the path of the rules directory"));
     }
 
     #[test]
