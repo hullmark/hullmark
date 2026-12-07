@@ -90,8 +90,8 @@ pub enum Error {
         url: String,
     },
 
-    /// Offline mode is on and no cached data was available, so the
-    /// request was not sent.
+    /// Offline mode is on and the cache has no data for the request, so
+    /// nothing was sent.
     #[error("no cached data from {host}, and offline mode does not use the network")]
     OfflineCacheMiss {
         /// The host the request was for.
@@ -129,6 +129,37 @@ pub enum Error {
         host: &'static str,
         /// The limit in bytes.
         limit: u64,
+    },
+
+    /// No cache directory was given and the system's cache directory is
+    /// unknown, because the environment variable it is derived from is not
+    /// set to an absolute path.
+    #[error("cannot find the system cache directory: {variable} is not set to an absolute path")]
+    NoCacheDir {
+        /// The environment variable, for example `HOME`.
+        variable: &'static str,
+    },
+
+    /// The cache directory cannot be used: it is a symbolic link or not a
+    /// directory, or on Unix it belongs to another user or is writable by
+    /// group or others.
+    #[error("cannot use cache directory {}: {reason}", path.display())]
+    CacheDir {
+        /// The directory.
+        path: PathBuf,
+        /// What is wrong.
+        reason: &'static str,
+    },
+
+    /// Creating the cache directory, or reading or writing a cache file,
+    /// failed.
+    #[error("cache error at {}: {source}", path.display())]
+    CacheIo {
+        /// Path of the directory or file.
+        path: PathBuf,
+        /// The underlying I/O error.
+        #[source]
+        source: std::io::Error,
     },
 
     /// A rules directory does not exist or is not a directory.
