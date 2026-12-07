@@ -33,6 +33,8 @@ pub enum CliError {
     Core(hullmark_core::Error),
     /// The subcommand is a placeholder.
     NotImplemented(&'static str),
+    /// `--no-cache` with offline mode from `hullmark.toml`.
+    NoCacheOffline,
     /// A program the command needs is not in `PATH`.
     ToolNotFound(&'static str),
     /// An external program could not be run, failed or timed out.
@@ -73,6 +75,9 @@ impl fmt::Display for CliError {
         match self {
             Self::Core(err) => err.fmt(f),
             Self::NotImplemented(cmd) => write!(f, "`{cmd}` is not implemented yet"),
+            Self::NoCacheOffline => {
+                f.write_str("--no-cache cannot be used in offline mode, which reads only the cache")
+            }
             Self::ToolNotFound(tool) => write!(f, "`{tool}` was not found in PATH"),
             Self::ToolFailed { message, .. } => f.write_str(message),
             Self::ToolWorkdir(source) => write!(
@@ -102,6 +107,7 @@ impl CliError {
         use hullmark_core::Error as E;
         match self {
             Self::NotImplemented(_)
+            | Self::NoCacheOffline
             | Self::ToolNotFound(_)
             | Self::NotADirectory(_)
             | Self::OutputExists(_)
@@ -136,6 +142,9 @@ impl CliError {
             Self::NotImplemented(_) => {
                 "this command is a placeholder in this early version; see CHANGELOG.md for progress"
             }
+            Self::NoCacheOffline => {
+                "remove --no-cache, or remove `offline = true` from hullmark.toml (or pass another file with --config)"
+            }
             Self::ToolNotFound(_) => {
                 "install Syft (https://github.com/anchore/syft#installation) and make sure it is in PATH, or create the SBOM with another tool and run `hullmark sbom inspect` on it"
             }
@@ -158,7 +167,7 @@ impl CliError {
                 "configuration files are limited to 1 MiB; check that this is the right file"
             }
             Self::Core(E::ConfigInvalid { .. }) => {
-                "fix, replace with a regular file, or remove it; supported keys: format, offline, cache_dir"
+                "fix, replace with a regular file, or remove it; supported keys: format, offline (the cache directory is set with --cache-dir)"
             }
             Self::Core(E::SbomInvalid { .. }) => {
                 "check that the file is a complete CycloneDX or SPDX JSON document"
@@ -174,7 +183,7 @@ impl CliError {
                 "pass a cache directory with --cache-dir, or set HOME (LOCALAPPDATA on Windows)"
             }
             Self::Core(E::CacheDir { .. }) => {
-                "pass another directory with --cache-dir, or change `cache_dir` in hullmark.toml; symbolic links are not used as the cache directory"
+                "pass another directory with --cache-dir (a directory of yours that only you can write to, not a symbolic link), or fix the permissions of this one"
             }
             Self::Core(E::CacheIo { .. }) => {
                 "check the permissions of the cache directory and the free disk space, or pass another directory with --cache-dir"
@@ -385,6 +394,8 @@ mod tests {
         assert!(config.hint().contains("--cache-dir"));
         let unknown = CliError::from(E::NoCacheDir { variable: "HOME" });
         assert_eq!(unknown.exit(), Exit::Usage);
+        assert_eq!(CliError::NoCacheOffline.exit(), Exit::Usage);
+        assert!(CliError::NoCacheOffline.report().contains("offline = true"));
         assert!(unknown.report().contains("HOME"));
         let io = CliError::from(E::CacheIo {
             path: PathBuf::from("cache"),

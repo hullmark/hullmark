@@ -34,6 +34,16 @@ pub(crate) fn read_limited(
     max: u64,
     follow_symlinks: bool,
 ) -> Result<Vec<u8>, ReadError> {
+    read_limited_with_metadata(path, max, follow_symlinks).map(|(bytes, _)| bytes)
+}
+
+/// Like [`read_limited`], and also returns the metadata of the opened file
+/// (owner and permissions as they were when it was read).
+pub(crate) fn read_limited_with_metadata(
+    path: &Path,
+    max: u64,
+    follow_symlinks: bool,
+) -> Result<(Vec<u8>, fs::Metadata), ReadError> {
     let before = if follow_symlinks {
         fs::metadata(path)
     } else {
@@ -62,7 +72,7 @@ pub(crate) fn read_limited(
     if bytes.len() as u64 > max {
         return Err(ReadError::TooLarge);
     }
-    Ok(bytes)
+    Ok((bytes, after))
 }
 
 #[cfg(unix)]

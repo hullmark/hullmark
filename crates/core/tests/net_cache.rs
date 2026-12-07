@@ -10,8 +10,8 @@ use std::time::{Duration, SystemTime};
 
 use hullmark_core::Error;
 use hullmark_core::net::{
-    Cache, CacheLocation, Client, DEFAULT_TTL, Fetched, Origin, Request, Response, Transport,
-    TransportError,
+    Cache, CacheLocation, CacheSource, Client, DEFAULT_TTL, Fetched, Origin, Request, Response,
+    Transport, TransportError,
 };
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -167,7 +167,8 @@ fn fresh_entries_are_used_without_the_network() {
         fetched.origin,
         Origin::Cache {
             age: DEFAULT_TTL - Duration::from_secs(1),
-            expired: false
+            expired: false,
+            source: CacheSource::Flag,
         }
     );
     assert_eq!(s.fake.calls.get(), 1);
@@ -220,7 +221,8 @@ fn offline_uses_entries_of_any_age_and_reports_it() {
         fetched.origin,
         Origin::Cache {
             age: 30 * HOUR,
-            expired: true
+            expired: true,
+            source: CacheSource::Flag,
         }
     );
     let err = s.get(true, &Request::get(format!("{URL}x"))).unwrap_err();
@@ -255,6 +257,10 @@ fn different_requests_have_different_entries() {
         Request::get(format!("{URL}2")),
         Request::post_json("https://api.osv.dev/v1/query", b"{\"a\":1}".to_vec()),
         Request::post_json("https://api.osv.dev/v1/query", b"{\"a\":2}".to_vec()),
+        Request {
+            headers: vec![("accept", "application/xml".to_owned())],
+            ..Request::get(URL)
+        },
     ];
     for (i, request) in requests.iter().enumerate() {
         s.fake.reply(ok(&i.to_string()));
@@ -274,13 +280,16 @@ fn writes_leave_no_temporary_files_and_failures_clean_up() {
     s.seed("b");
     assert!(!s.files().iter().any(|n| n.ends_with(".tmp")));
     // A directory in place of the entry: the rename fails, the temporary
-    // file is removed and the error names the entry.
+    // file is removed, and the response from the network is still
+    // returned, with the error naming the entry.
     std::fs::remove_file(&file).unwrap();
     std::fs::create_dir(&file).unwrap();
     std::fs::write(file.join("keep"), "x").unwrap();
     s.advance(DEFAULT_TTL);
     s.fake.reply(ok("c"));
-    let err = s.get(false, &Request::get(URL)).unwrap_err();
+    let fetched = s.get(false, &Request::get(URL)).unwrap();
+    assert_eq!(body(&fetched), "c");
+    let err = fetched.cache_error.unwrap();
     assert!(
         matches!(&err, Error::CacheIo { path, .. } if *path == file),
         "{err}"
@@ -320,7 +329,8 @@ fn unusable_entries_are_misses() {
     }
     // A body over the request's limit is not used either.
     let big = Request::get(URL).with_max_response_size(2);
-    assert!(s.get(true, &big).is_err());
+    let err = s.get(true, &big).unwrap_err();
+    assert!(matches!(err, Error::OfflineCacheMiss { .. }), "{err}");
 }
 
 trait ReplaceBytes {
@@ -383,11 +393,18 @@ fn directories_and_files_are_private() {
 
 // Test helper: a failure here must fail the calling test.
 #[allow(clippy::unwrap_used, clippy::panic)]
-fn cache_dir_error(cache: Cache) -> (PathBuf, &'static str) {
+/// The cache directory error for `dir`: in offline mode it fails the
+/// request; online, the response from the network comes with it.
+fn cache_dir_error(dir: &Path) -> (PathBuf, &'static str) {
+    let cache = || Cache::new(CacheLocation::Flag(dir.to_path_buf()));
     let fake = Fake::default();
     fake.reply(ok("x"));
-    let client = Client::with_transport(Box::new(fake), false).with_cache(cache);
-    match client.get(&Request::get(URL)).unwrap_err() {
+    let online = Client::with_transport(Box::new(fake), false).with_cache(cache());
+    let fetched = online.get(&Request::get(URL)).unwrap();
+    assert_eq!(body(&fetched), "x");
+    assert!(matches!(fetched.cache_error, Some(Error::CacheDir { .. })));
+    let offline = Client::with_transport(Box::new(Fake::default()), true).with_cache(cache());
+    match offline.get(&Request::get(URL)).unwrap_err() {
         Error::CacheDir { path, reason } => (path, reason),
         other => panic!("unexpected error: {other}"),
     }
@@ -411,7 +428,7 @@ fn unusable_cache_directories_are_errors() {
         (&slash, "symbolic link"),
         (&file, "not a directory"),
     ] {
-        let (path, why) = cache_dir_error(Cache::new(CacheLocation::Flag(dir.clone())));
+        let (path, why) = cache_dir_error(dir);
         assert_eq!(path, link.parent().unwrap().join(dir.file_name().unwrap()));
         assert!(why.contains(reason), "{why}");
     }
@@ -422,52 +439,6 @@ fn unusable_cache_directories_are_errors() {
         .get(&Request::get(URL))
         .unwrap();
     assert!(real.join("sub").is_dir());
-}
-
-#[cfg(unix)]
-#[test]
-fn cache_dir_from_a_file_must_not_go_through_links() {
-    let s = Setup::new();
-    let base = s.dir.path("project");
-    std::fs::create_dir_all(base.join("real/inner")).unwrap();
-    std::os::unix::fs::symlink(base.join("real"), base.join("link")).unwrap();
-    std::os::unix::fs::symlink(s.dir.path("outside"), base.join("dangling")).unwrap();
-    std::fs::write(base.join("file"), "x").unwrap();
-    let from_file = |rel: &str| {
-        Cache::new(CacheLocation::ConfigFile {
-            dir: base.join(rel),
-            base: base.clone(),
-        })
-    };
-    for (rel, bad, reason) in [
-        ("link/inner/cache", "link", "symbolic link"),
-        ("link", "link", "symbolic link"),
-        ("./link/new", "link", "symbolic link"),
-        ("dangling/cache", "dangling", "symbolic link"),
-        ("file/cache", "file", "not a directory"),
-    ] {
-        let (path, why) = cache_dir_error(from_file(rel));
-        assert_eq!(path, base.join(bad), "{rel}");
-        assert!(why.contains(reason), "{rel}: {why}");
-    }
-    for rel in [".", "./.", ""] {
-        let (_, why) = cache_dir_error(from_file(rel));
-        assert!(why.contains("subdirectory"), "{rel}: {why}");
-    }
-    let outside = Cache::new(CacheLocation::ConfigFile {
-        dir: s.dir.path("elsewhere"),
-        base: base.clone(),
-    });
-    assert!(cache_dir_error(outside).1.contains("subdirectory"));
-    assert!(!s.dir.path("outside").exists());
-    // A plain path below the file's directory works, and is created.
-    let fake = Fake::default();
-    fake.reply(ok("x"));
-    Client::with_transport(Box::new(fake), false)
-        .with_cache(from_file("real/inner/cache"))
-        .get(&Request::get(URL))
-        .unwrap();
-    assert!(base.join("real/inner/cache").is_dir());
 }
 
 #[test]
@@ -487,8 +458,118 @@ fn system_directory_comes_from_the_environment() {
     assert!(dir.starts_with(&home), "{}", dir.display());
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
 
-    let unset = Cache::new(CacheLocation::System).with_env(|_| None);
-    let client = Client::with_transport(Box::new(Fake::default()), false).with_cache(unset);
-    let err = client.get(&Request::get(URL)).unwrap_err();
+    // Without HOME: online the request works without the cache, offline
+    // it is an error.
+    let unset = || Cache::new(CacheLocation::System).with_env(|_| None);
+    let fake = Fake::default();
+    fake.reply(ok("y"));
+    let online = Client::with_transport(Box::new(fake), false).with_cache(unset());
+    let fetched = online.get(&Request::get(URL)).unwrap();
+    assert_eq!(body(&fetched), "y");
+    let err = fetched.cache_error.unwrap();
     assert!(matches!(err, Error::NoCacheDir { .. }), "{err}");
+    let offline = Client::with_transport(Box::new(Fake::default()), true).with_cache(unset());
+    let err = offline.get(&Request::get(URL)).unwrap_err();
+    assert!(matches!(err, Error::NoCacheDir { .. }), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_directories_and_files_are_not_trusted() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Setup::new();
+    let file = s.seed("good");
+    let set_mode = |p: &Path, mode| {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    // A cache file writable by others is ignored, offline and online.
+    set_mode(&file, 0o666);
+    let err = s.get(true, &Request::get(URL)).unwrap_err();
+    assert!(matches!(err, Error::OfflineCacheMiss { .. }), "{err}");
+    set_mode(&file, 0o620);
+    s.fake.reply(ok("fresh"));
+    let fetched = s.get(false, &Request::get(URL)).unwrap();
+    assert_eq!((body(&fetched), fetched.origin), ("fresh", Origin::Network));
+    // The new entry replaced it with mode 0600.
+    assert_eq!(
+        std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    // A cache directory writable by group or others is refused.
+    for mode in [0o777, 0o730, 0o703] {
+        set_mode(&s.cache, mode);
+        let (path, why) = cache_dir_error(&s.cache);
+        assert_eq!(path, s.cache);
+        assert!(why.contains("writable by group or others"), "{why}");
+    }
+    set_mode(&s.cache, 0o700);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_cache_directory_does_not_stop_online_requests() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Setup::new();
+    s.seed("old");
+    std::fs::set_permissions(&s.cache, std::fs::Permissions::from_mode(0o500)).unwrap();
+    // The superuser can write anyway; the case cannot be tested then.
+    let writable = std::fs::write(s.cache.join("probe"), "x").is_ok();
+    if !writable {
+        s.advance(DEFAULT_TTL);
+        s.fake.reply(ok("new"));
+        let fetched = s.get(false, &Request::get(URL)).unwrap();
+        assert_eq!(body(&fetched), "new");
+        let err = fetched.cache_error.unwrap();
+        assert!(matches!(err, Error::CacheIo { .. }), "{err}");
+    } else {
+        eprintln!("the directory stays writable (superuser?); skipping");
+    }
+    std::fs::set_permissions(&s.cache, std::fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn a_host_outside_the_allow_list_does_not_touch_the_cache() {
+    let s = Setup::new();
+    for offline in [true, false] {
+        let err = s
+            .get(offline, &Request::get("https://example.com/"))
+            .unwrap_err();
+        assert!(matches!(err, Error::HostNotAllowed { .. }), "{err}");
+    }
+    assert!(!s.cache.exists());
+    assert_eq!(s.fake.calls.get(), 0);
+}
+
+#[test]
+fn old_temporary_files_of_ours_are_removed() {
+    let s = Setup::new();
+    std::fs::create_dir(&s.cache).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let private = std::fs::Permissions::from_mode(0o700);
+        std::fs::set_permissions(&s.cache, private).unwrap();
+    }
+    let now = s.clock.get();
+    let name = |n| format!(".{}.42-{n:016x}.tmp", "b".repeat(64));
+    let touch = |name: &str, age: Duration| {
+        let path = s.cache.join(name);
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_modified(now - age).unwrap();
+        path
+    };
+    let old = touch(&name(1), 2 * HOUR);
+    let recent = touch(&name(2), HOUR / 2);
+    let foreign = touch(".notes.tmp", 2 * HOUR);
+    // A link with our name is not removed; by the fake clock it is old.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&foreign, s.cache.join(name(3))).unwrap();
+    s.fake.reply(ok("x"));
+    s.get(false, &Request::get(URL)).unwrap();
+    assert!(!old.exists());
+    assert!(recent.exists());
+    assert!(foreign.exists());
+    let files = s.files();
+    let expected = if cfg!(unix) { 4 } else { 3 };
+    assert_eq!(files.len(), expected, "{files:?}");
 }

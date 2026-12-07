@@ -65,6 +65,9 @@ fn damaged_or_foreign_entries_are_rejected() {
         "hullmark-cache 1\nfetched 1\nstatus 200\nheader etag 99999999999\nx\nbody 0\n",
         "hullmark-cache 1\nfetched 1\nstatus 200\nbody 2\nx",
         "hullmark-cache 1\nfetched 1\nstatus 200\nbody  0\n",
+        "hullmark-cache 1\nfetched 01\nstatus 200\nbody 0\n",
+        "hullmark-cache 1\nfetched 1\nstatus 0200\nbody 0\n",
+        "hullmark-cache 1\nfetched 1\nstatus 200\nbody 00\n",
     ] {
         assert_eq!(entry(text), None, "{text:?}");
     }
@@ -90,6 +93,8 @@ fn keys_are_hex_and_differ_per_request() {
         Request::post_json("https://api.osv.dev/v1/query", b"{\"a\":2}".to_vec()),
         // The same bytes split differently between URL and body.
         Request::post_json("https://api.osv.dev/v1/query{", b"\"a\":2}".to_vec()),
+        with_header("accept", "application/xml"),
+        with_header("x-extra", "1"),
     ];
     let mut keys: Vec<String> = others.iter().map(key).collect();
     keys.push(k);
@@ -98,16 +103,115 @@ fn keys_are_hex_and_differ_per_request() {
     assert_eq!(keys.len(), others.len() + 1);
 }
 
+fn with_header(name: &'static str, value: &str) -> Request {
+    let mut request = Request::get("https://api.osv.dev/v1/vulns/A");
+    request.headers.retain(|(n, _)| *n != name);
+    request.headers.push((name, value.to_owned()));
+    request
+}
+
+#[test]
+fn keys_ignore_header_order_case_and_dropped_headers() {
+    let base = Request::get("https://api.osv.dev/v1/vulns/A");
+    let mut two = base.clone();
+    two.headers = vec![
+        ("x-b", "2".to_owned()),
+        ("accept", "application/json".to_owned()),
+    ];
+    let mut swapped = base.clone();
+    swapped.headers = vec![
+        ("Accept", "application/json".to_owned()),
+        ("X-B", "2".to_owned()),
+    ];
+    assert_eq!(key(&two), key(&swapped));
+    let mut dropped = base.clone();
+    dropped.headers.push(("user-agent", "other".to_owned()));
+    dropped.headers.push(("Authorization", "secret".to_owned()));
+    assert_eq!(key(&base), key(&dropped));
+}
+
+#[test]
+fn temporary_names_are_recognised() {
+    let hex64 = "a".repeat(64);
+    for name in [
+        format!(".{hex64}.123-0123456789abcdef.tmp"),
+        format!(".{PROBE}.1-ffffffffffffffff.tmp"),
+    ] {
+        assert!(is_temp_name(&name), "{name}");
+    }
+    for name in [
+        hex64.clone(),
+        format!("{hex64}.123-0123456789abcdef.tmp"),
+        format!(".{hex64}.123-0123456789abcdef.tmp.x"),
+        format!(".{hex64}.123-0123456789ABCDEF.tmp"),
+        format!(".{hex64}.-0123456789abcdef.tmp"),
+        format!(".{hex64}.12a-0123456789abcdef.tmp"),
+        format!(".{}.1-0123456789abcdef.tmp", "a".repeat(63)),
+        ".hullmark.toml.1-0123456789abcdef.tmp".to_owned(),
+        ".x.tmp".to_owned(),
+    ] {
+        assert!(!is_temp_name(&name), "{name}");
+    }
+}
+
+fn env(vars: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
+    move |name| {
+        (vars.iter())
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| OsString::from(v))
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn system_directory_on_macos() {
+    let dir = |vars| system_dir(&env(vars));
+    assert_eq!(
+        dir(&[("HOME", "/Users/u"), ("XDG_CACHE_HOME", "/x")]).unwrap(),
+        PathBuf::from("/Users/u/Library/Caches/hullmark")
+    );
+    for vars in [&[][..], &[("HOME", "")], &[("HOME", "u")]] {
+        let err = dir(vars).unwrap_err();
+        assert!(
+            matches!(err, Error::NoCacheDir { variable: "HOME" }),
+            "{err}"
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn system_directory_on_windows() {
+    let dir = |vars| system_dir(&env(vars));
+    assert_eq!(
+        dir(&[
+            ("LOCALAPPDATA", r"C:\Users\u\AppData\Local"),
+            ("HOME", r"C:\h")
+        ])
+        .unwrap(),
+        PathBuf::from(r"C:\Users\u\AppData\Local\hullmark\cache")
+    );
+    for vars in [
+        &[("HOME", r"C:\h")][..],
+        &[("LOCALAPPDATA", "")],
+        &[("LOCALAPPDATA", "Local")],
+    ] {
+        let err = dir(vars).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::NoCacheDir {
+                    variable: "LOCALAPPDATA"
+                }
+            ),
+            "{err}"
+        );
+    }
+}
+
 #[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn system_directory_follows_xdg_and_home() {
-    fn env(vars: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
-        move |name| {
-            (vars.iter())
-                .find(|(n, _)| *n == name)
-                .map(|(_, v)| OsString::from(v))
-        }
-    }
     let dir = |vars| system_dir(&env(vars));
     assert_eq!(
         dir(&[("XDG_CACHE_HOME", "/x/cache"), ("HOME", "/u")]).unwrap(),

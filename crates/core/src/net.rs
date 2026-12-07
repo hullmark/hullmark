@@ -16,14 +16,14 @@
 pub mod cache;
 mod ureq_transport;
 
-pub use cache::{Cache, CacheLocation, DEFAULT_TTL};
+pub use cache::{Cache, CacheLocation, CacheSource, DEFAULT_TTL};
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
-use crate::text::snippet;
+use crate::text::{escape_for_terminal, snippet};
 
 /// The hosts `hullmark` may contact. See `docs/privacy.md`.
 pub const ALLOWED_HOSTS: [&str; 3] = ["api.osv.dev", "www.cisa.gov", "api.github.com"];
@@ -196,16 +196,64 @@ pub enum Origin {
         age: Duration,
         /// Whether the entry is older than the time to live.
         expired: bool,
+        /// Where the cache directory came from.
+        source: CacheSource,
     },
 }
 
 /// A 2xx response from [`Client::get`] and where it came from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Fetched {
     /// The response.
     pub response: Response,
     /// Network or cache, with the age of cached data.
     pub origin: Origin,
+    /// A cache problem that did not stop the request: the cache directory
+    /// could not be used or the response could not be stored. The caller
+    /// should show it as a warning, for example with [`cache_warnings`].
+    pub cache_error: Option<Error>,
+}
+
+/// Warnings to show for a response from [`Client::get`], escaped for the
+/// terminal and without a `warning:` prefix:
+/// - in `offline` mode with cached data, its age and where the cache
+///   directory came from, for example `using cached data from api.osv.dev
+///   that is 30 hours old (offline mode; cache directory from --cache-dir)`;
+/// - a [`Fetched::cache_error`].
+///
+/// Cached data outside offline mode is fresh and from a trusted directory,
+/// so it gets no warning.
+pub fn cache_warnings(host: &str, fetched: &Fetched, offline: bool) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if let (true, Origin::Cache { age, source, .. }) = (offline, fetched.origin) {
+        let source = match source {
+            CacheSource::Flag => "--cache-dir",
+            CacheSource::System => "the system default",
+        };
+        warnings.push(format!(
+            "using cached data from {} that is {} old (offline mode; cache directory from {source})",
+            escape_for_terminal(host),
+            format_age(age)
+        ));
+    }
+    if let Some(err) = &fetched.cache_error {
+        let text = format!("the cache was not used: {err}");
+        warnings.push(escape_for_terminal(&text));
+    }
+    warnings
+}
+
+/// `N minutes` below 2 hours, `N hours` below 2 days, otherwise `N days`,
+/// rounded down.
+fn format_age(age: Duration) -> String {
+    let minutes = age.as_secs() / 60;
+    let (n, unit) = match minutes {
+        m if m < 120 => (m, "minute"),
+        m if m < 48 * 60 => (m / 60, "hour"),
+        m => (m / (24 * 60), "day"),
+    };
+    let plural = if n == 1 { "" } else { "s" };
+    format!("{n} {unit}{plural}")
 }
 
 /// The network client: allow-list, offline mode, size limit, retries and
@@ -286,6 +334,9 @@ impl Client {
     /// - Otherwise the request is sent; a 2xx response replaces the entry.
     ///   If the request fails, the error is returned even when an expired
     ///   entry exists: old data is never used silently.
+    /// - If the cache cannot be used or the response cannot be stored, the
+    ///   response from the network is still returned, with the problem in
+    ///   [`Fetched::cache_error`].
     /// - In offline mode the cache is the only source, and an entry of any
     ///   age is returned with its age.
     ///
@@ -295,41 +346,54 @@ impl Client {
     /// - [`Error::HostNotAllowed`] if the URL is not allowed; neither the
     ///   cache nor the network is used.
     /// - [`Error::OfflineCacheMiss`] in offline mode without a cached entry.
-    /// - [`Error::NoCacheDir`], [`Error::CacheDir`] and [`Error::CacheIo`]
-    ///   if the cache directory cannot be used or a cache file cannot be
-    ///   read or written. A damaged or unknown cache file is not an error:
-    ///   it is treated as missing.
+    /// - In offline mode only: [`Error::NoCacheDir`], [`Error::CacheDir`]
+    ///   and [`Error::CacheIo`] if the cache directory cannot be used or a
+    ///   cache file cannot be read. A damaged, unknown or foreign cache
+    ///   file is not an error: it is treated as missing.
     /// - The errors of [`Client::send`].
     pub fn get(&self, request: &Request) -> Result<Fetched> {
         let host = allowed_host(&request.url).ok_or_else(|| Error::HostNotAllowed {
             url: snippet(&request.url, MAX_QUOTED_CHARS),
         })?;
-        let Some(cache) = &self.cache else {
-            let response = self.send(request)?;
-            return Ok(Fetched {
+        let network = |cache_error| {
+            self.send(request).map(|response| Fetched {
                 response,
                 origin: Origin::Network,
-            });
+                cache_error,
+            })
+        };
+        let Some(cache) = &self.cache else {
+            if self.offline {
+                return Err(Error::OfflineCacheMiss { host });
+            }
+            return network(None);
         };
         let key = cache::key(request);
-        let cached = cache.load(&key, request.max_response_size)?;
-        if let Some((response, age)) = cached {
-            let expired = age >= cache.ttl();
-            if self.offline || !expired {
-                return Ok(Fetched {
-                    response,
-                    origin: Origin::Cache { age, expired },
-                });
+        match cache.load(&key, request.max_response_size) {
+            Ok(Some((response, age))) => {
+                let expired = age >= cache.ttl();
+                if self.offline || !expired {
+                    let source = cache.location().source();
+                    return Ok(Fetched {
+                        response,
+                        origin: Origin::Cache {
+                            age,
+                            expired,
+                            source,
+                        },
+                        cache_error: None,
+                    });
+                }
             }
-        } else if self.offline {
-            return Err(Error::OfflineCacheMiss { host });
+            Ok(None) if self.offline => return Err(Error::OfflineCacheMiss { host }),
+            Ok(None) => {}
+            Err(e) if self.offline => return Err(e),
+            // The cache directory is unusable: do not try to write to it.
+            Err(e) => return network(Some(e)),
         }
-        let response = self.send(request)?;
-        cache.store(&key, &response)?;
-        Ok(Fetched {
-            response,
-            origin: Origin::Network,
-        })
+        let mut fetched = network(None)?;
+        fetched.cache_error = cache.store(&key, &fetched.response).err();
+        Ok(fetched)
     }
 
     /// Sends `request` and returns a response with a 2xx status.

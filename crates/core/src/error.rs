@@ -139,8 +139,8 @@ pub enum Error {
     },
 
     /// The cache directory cannot be used: it is a symbolic link or not a
-    /// directory, or a `cache_dir` from a configuration file goes through a
-    /// symbolic link.
+    /// directory, or on Unix it belongs to another user or is writable by
+    /// group or others.
     #[error("cannot use cache directory {}: {reason}", path.display())]
     CacheDir {
         /// The directory.

@@ -1,24 +1,31 @@
 //! On-disk cache of successful responses, used by [`super::Client::get`].
 //!
 //! Each response is one file in the cache directory. Its name is the
-//! SHA-256 of the method, URL and body of the request in lowercase hex, so
-//! nothing from a request or response ends up in a path. Files are written
-//! atomically (a new temporary file in the same directory, synced, then
-//! renamed) and read as untrusted input: a file that is not a regular file,
-//! is too large, is damaged, has another format or was fetched in the
-//! future is ignored.
+//! SHA-256 of the method, URL, headers and body of the request in
+//! lowercase hex, so nothing from a request or response ends up in a path.
+//! Files are written atomically (a new temporary file in the same
+//! directory, synced, then renamed) and read as untrusted input: a file
+//! that is not a regular file, is too large, is damaged, has another
+//! format or was fetched in the future is ignored, and on Unix so is a
+//! file owned by another user or writable by group or others.
+//!
+//! The cache directory is trusted at the level of the user account: it is
+//! only `--cache-dir` or the system cache directory, never a path from a
+//! file in the project being checked. On Unix it must belong to the user
+//! running hullmark and must not be writable by group or others.
 
+use std::cell::Cell;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
-use super::{KEPT_HEADERS, MAX_HEADER_VALUE, Method, Request, Response};
+use super::{KEPT_HEADERS, MAX_HEADER_VALUE, Method, Request, Response, is_reserved};
 use crate::error::{Error, Result};
-use crate::file::{ReadError, read_limited};
+use crate::file::{ReadError, read_limited_with_metadata};
 
 /// How long a cached response is used without asking the server again
 /// (24 hours).
@@ -34,26 +41,42 @@ const MAX_PREAMBLE: u64 = 4096;
 /// have become a 3-byte replacement character.
 const MAX_STORED_HEADER: usize = 3 * MAX_HEADER_VALUE;
 
+/// Temporary files of ours older than this are removed.
+const STALE_TEMP: Duration = Duration::from_secs(60 * 60);
+
+/// Name part of the file that finds out the user ID of this process.
+const PROBE: &str = "owner-probe";
+
 /// Where the cache directory comes from. The path is not checked until the
 /// cache is used.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CacheLocation {
-    /// A directory the user passed (`--cache-dir`). Any path is accepted.
+    /// A directory the user passed (`--cache-dir`). Any path is accepted,
+    /// but the directory itself must not be a symbolic link.
     Flag(PathBuf),
-    /// `cache_dir` from a configuration file, which may come from the
-    /// project being checked. `dir` must lie below `base`, the directory of
-    /// the file, and no existing component between them may be a symbolic
-    /// link.
-    ConfigFile {
-        /// The cache directory, `base` joined with the value from the file.
-        dir: PathBuf,
-        /// The directory that contains the configuration file.
-        base: PathBuf,
-    },
     /// The user's cache directory: `$XDG_CACHE_HOME/hullmark` or
     /// `$HOME/.cache/hullmark` on Linux and other Unix systems,
     /// `$HOME/Library/Caches/hullmark` on macOS and
     /// `%LOCALAPPDATA%\hullmark\cache` on Windows.
+    System,
+}
+
+impl CacheLocation {
+    /// Where the directory comes from, without the path.
+    pub fn source(&self) -> CacheSource {
+        match self {
+            Self::Flag(_) => CacheSource::Flag,
+            Self::System => CacheSource::System,
+        }
+    }
+}
+
+/// Where the cache directory of cached data came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheSource {
+    /// `--cache-dir`.
+    Flag,
+    /// The system cache directory.
     System,
 }
 
@@ -65,6 +88,11 @@ pub struct Cache {
     ttl: Duration,
     now: Box<dyn Fn() -> SystemTime>,
     env: Box<EnvFn>,
+    /// The user ID of this process, once known.
+    #[cfg(unix)]
+    uid: Cell<Option<u32>>,
+    /// Whether old temporary files were removed in this run.
+    swept: Cell<bool>,
 }
 
 impl Cache {
@@ -75,6 +103,9 @@ impl Cache {
             ttl: DEFAULT_TTL,
             now: Box::new(SystemTime::now),
             env: Box::new(|name| std::env::var_os(name)),
+            #[cfg(unix)]
+            uid: Cell::new(None),
+            swept: Cell::new(false),
         }
     }
 
@@ -110,39 +141,38 @@ impl Cache {
         self.ttl
     }
 
-    /// The checked cache directory, created with mode 0700 if `create` is
-    /// set; `None` if it does not exist and `create` is not set.
+    /// The checked cache directory, created (with mode 0700 on Unix) if
+    /// `create` is set; `None` if it does not exist and `create` is not
+    /// set.
+    ///
+    /// On Unix, the user ID of this process is taken from a file created
+    /// and removed in the directory (std has no `getuid`), so an existing
+    /// directory must be writable.
     ///
     /// # Errors
-    /// [`Error::NoCacheDir`], [`Error::CacheDir`] if the directory or, for
-    /// [`CacheLocation::ConfigFile`], a component below the file's
-    /// directory is a symbolic link or not a directory;
-    /// [`Error::CacheIo`] if it cannot be examined or created.
+    /// [`Error::NoCacheDir`]; [`Error::CacheDir`] if the directory is a
+    /// symbolic link or not a directory, or on Unix belongs to another
+    /// user or is writable by group or others; [`Error::CacheIo`] if it
+    /// cannot be examined or created.
     pub fn dir(&self, create: bool) -> Result<Option<PathBuf>> {
         let dir = match &self.location {
             CacheLocation::Flag(dir) => dir.clone(),
-            CacheLocation::ConfigFile { dir, base } => {
-                check_below(dir, base)?;
-                dir.clone()
-            }
             CacheLocation::System => system_dir(&*self.env)?,
         };
         // Without a trailing `/`, which would make `symlink_metadata`
         // follow a link.
         let dir: PathBuf = dir.components().collect();
-        match fs::symlink_metadata(&dir) {
-            Ok(meta) => check_dir(&dir, &meta)?,
+        let meta = match fs::symlink_metadata(&dir) {
+            Ok(meta) => meta,
             Err(e) if e.kind() == ErrorKind::NotFound && !create => return Ok(None),
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 create_private_dir(&dir).map_err(io_error(&dir))?;
-                if let CacheLocation::ConfigFile { base, .. } = &self.location {
-                    check_below(&dir, base)?;
-                }
-                let meta = fs::symlink_metadata(&dir).map_err(io_error(&dir))?;
-                check_dir(&dir, &meta)?;
+                fs::symlink_metadata(&dir).map_err(io_error(&dir))?
             }
             Err(e) => return Err(io_error(&dir)(e)),
-        }
+        };
+        check_dir(&dir, &meta)?;
+        self.check_private(&dir, &meta)?;
         Ok(Some(dir))
     }
 
@@ -153,11 +183,15 @@ impl Cache {
             return Ok(None);
         };
         let path = dir.join(key);
-        let bytes = match read_limited(&path, max_body.saturating_add(MAX_PREAMBLE), false) {
-            Ok(bytes) => bytes,
+        let limit = max_body.saturating_add(MAX_PREAMBLE);
+        let (bytes, meta) = match read_limited_with_metadata(&path, limit, false) {
+            Ok(read) => read,
             Err(ReadError::Io(e)) => return Err(io_error(&path)(e)),
             Err(_) => return Ok(None),
         };
+        if !self.is_private_file(&meta) {
+            return Ok(None);
+        }
         let Some((fetched, response)) = decode(&bytes) else {
             return Ok(None);
         };
@@ -170,6 +204,8 @@ impl Cache {
     }
 
     /// Stores a 2xx `response` under `key`; other statuses are not stored.
+    /// The first call also removes temporary files of ours older than an
+    /// hour, left behind by interrupted runs.
     pub(super) fn store(&self, key: &str, response: &Response) -> Result<()> {
         if !(200..=299).contains(&response.status) {
             return Ok(());
@@ -177,25 +213,117 @@ impl Cache {
         let Some(dir) = self.dir(true)? else {
             return Ok(());
         };
+        if !self.swept.replace(true) {
+            self.sweep(&dir);
+        }
         let now = (self.now)().duration_since(UNIX_EPOCH);
         let bytes = encode(now.map_or(0, |d| d.as_secs()), response);
         write_atomic(&dir, key, &bytes)
     }
+
+    /// Removes regular files named like our temporary files that were last
+    /// modified more than [`STALE_TEMP`] ago. Errors are ignored.
+    fn sweep(&self, dir: &Path) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        let now = (self.now)();
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if !name.to_str().is_some_and(is_temp_name) {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            let old = meta
+                .modified()
+                .ok()
+                .and_then(|m| now.duration_since(m).ok())
+                .is_some_and(|age| age > STALE_TEMP);
+            if meta.is_file() && old {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+
+    /// Checks that `dir` belongs to this process's user and is not
+    /// writable by group or others.
+    #[cfg(unix)]
+    fn check_private(&self, dir: &Path, meta: &fs::Metadata) -> Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        let invalid = |reason| Error::CacheDir {
+            path: dir.to_path_buf(),
+            reason,
+        };
+        if meta.mode() & 0o022 != 0 {
+            return Err(invalid("it is writable by group or others"));
+        }
+        let uid = match self.uid.get() {
+            Some(uid) => uid,
+            None => {
+                let (probe, file) = create_temp(dir, PROBE).map_err(io_error(dir))?;
+                let uid = file.metadata().map(|m| m.uid());
+                let _ = fs::remove_file(&probe);
+                let uid = uid.map_err(io_error(dir))?;
+                self.uid.set(Some(uid));
+                uid
+            }
+        };
+        if meta.uid() != uid {
+            return Err(invalid("it belongs to another user"));
+        }
+        Ok(())
+    }
+
+    #[cfg(not(unix))]
+    fn check_private(&self, _: &Path, _: &fs::Metadata) -> Result<()> {
+        Ok(())
+    }
+
+    /// Whether a cache file belongs to this process's user and is not
+    /// writable by group or others. Called after [`Cache::dir`], which
+    /// finds out the user ID.
+    #[cfg(unix)]
+    fn is_private_file(&self, meta: &fs::Metadata) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        self.uid.get() == Some(meta.uid()) && meta.mode() & 0o022 == 0
+    }
+
+    #[cfg(not(unix))]
+    fn is_private_file(&self, _: &fs::Metadata) -> bool {
+        true
+    }
 }
 
-/// The cache key of `request`: lowercase hex SHA-256 of its method, URL
-/// and body, each with its length.
+/// The cache key of `request`: lowercase hex SHA-256 of its method, URL,
+/// headers (without those [`super::Client::send`] drops, with lowercase
+/// names, sorted) and body, each with its length.
 pub(super) fn key(request: &Request) -> String {
     let method: &[u8] = match request.method {
         Method::Get => b"GET",
         Method::Post => b"POST",
     };
+    let mut headers: Vec<(String, &str)> = (request.headers.iter())
+        .filter(|(name, _)| !is_reserved(name))
+        .map(|(name, value)| (name.to_ascii_lowercase(), value.as_str()))
+        .collect();
+    headers.sort();
     let mut hasher = Sha256::new();
-    hasher.update(b"hullmark-cache-key 1\n");
-    for part in [method, request.url.as_bytes(), &request.body] {
-        hasher.update((part.len() as u64).to_be_bytes());
-        hasher.update(part);
+    let mut part = |bytes: &[u8]| {
+        hasher.update((bytes.len() as u64).to_be_bytes());
+        hasher.update(bytes);
+    };
+    part(b"hullmark-cache-key 2");
+    part(method);
+    part(request.url.as_bytes());
+    part(&(headers.len() as u64).to_be_bytes());
+    for (name, value) in &headers {
+        part(name.as_bytes());
+        part(value.as_bytes());
     }
+    part(&request.body);
     hasher
         .finalize()
         .iter()
@@ -222,45 +350,6 @@ fn check_dir(dir: &Path, meta: &fs::Metadata) -> Result<()> {
         path: dir.to_path_buf(),
         reason,
     })
-}
-
-/// Checks that `dir` names a directory below `base` and that no existing
-/// path component from `base` down to `dir` is a symbolic link or not a
-/// directory. `base` itself is trusted.
-fn check_below(dir: &Path, base: &Path) -> Result<()> {
-    let invalid = |path: &Path, reason| Error::CacheDir {
-        path: path.to_path_buf(),
-        reason,
-    };
-    let outside = "not a subdirectory of the configuration file's directory";
-    let relative = dir.strip_prefix(base).map_err(|_| invalid(dir, outside))?;
-    if !relative
-        .components()
-        .any(|c| matches!(c, Component::Normal(_)))
-    {
-        return Err(invalid(dir, outside));
-    }
-    let mut current = base.to_path_buf();
-    for component in relative.components() {
-        match component {
-            Component::Normal(name) => current.push(name),
-            Component::CurDir => continue,
-            _ => return Err(invalid(dir, outside)),
-        }
-        match fs::symlink_metadata(&current) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                return Err(invalid(
-                    &current,
-                    "a symbolic link; `cache_dir` from a configuration file must not go through one",
-                ));
-            }
-            Ok(meta) if !meta.is_dir() => return Err(invalid(&current, "not a directory")),
-            Ok(_) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => break,
-            Err(e) => return Err(io_error(&current)(e)),
-        }
-    }
-    Ok(())
 }
 
 fn create_private_dir(dir: &Path) -> std::io::Result<()> {
@@ -315,12 +404,13 @@ fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Creates `.<name>.<pid>-<n>.tmp` in `dir` with `create_new` (mode 0600
-/// on Unix), trying a few numbers if the name is taken.
+/// Creates `.<name>.<pid>-<random>.tmp` in `dir` with `create_new` (mode
+/// 0600 on Unix), trying again if the name is taken.
 fn create_temp(dir: &Path, name: &str) -> std::io::Result<(PathBuf, File)> {
     let mut last = std::io::Error::from(ErrorKind::AlreadyExists);
     for n in 0..100 {
-        let temp = dir.join(format!(".{name}.{}-{n}.tmp", std::process::id()));
+        let pid = std::process::id();
+        let temp = dir.join(format!(".{name}.{pid}-{:016x}.tmp", random(n)));
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -332,6 +422,38 @@ fn create_temp(dir: &Path, name: &str) -> std::io::Result<(PathBuf, File)> {
         }
     }
     Err(last)
+}
+
+/// A hard-to-guess number without a random number crate: the time in
+/// nanoseconds and `n`, hashed with the random keys of `RandomState`.
+fn random(n: u32) -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let mut hasher = std::hash::RandomState::new().build_hasher();
+    hasher.write_u128(nanos);
+    hasher.write_u32(n);
+    hasher.finish()
+}
+
+/// Whether `name` has the form [`create_temp`] uses:
+/// `.<64 hex digits or PROBE>.<digits>-<16 hex digits>.tmp`.
+fn is_temp_name(name: &str) -> bool {
+    let Some(inner) = name.strip_prefix('.').and_then(|n| n.strip_suffix(".tmp")) else {
+        return false;
+    };
+    let Some((stem, unique)) = inner.split_once('.') else {
+        return false;
+    };
+    let Some((pid, rand)) = unique.split_once('-') else {
+        return false;
+    };
+    let hex =
+        |s: &str, len| s.len() == len && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let stem_ok = stem == PROBE || hex(stem, 64);
+    let pid_ok = !pid.is_empty() && pid.len() <= 10 && pid.bytes().all(|b| b.is_ascii_digit());
+    stem_ok && pid_ok && hex(rand, 16)
 }
 
 /// A cache file: [`MAGIC`], `fetched <unix seconds>`, `status <code>`,
@@ -397,9 +519,12 @@ fn next_line<'a>(rest: &mut &'a [u8]) -> Option<&'a str> {
     std::str::from_utf8(line).ok()
 }
 
-/// A decimal number of 1 to 20 ASCII digits.
+/// A decimal number of 1 to 20 ASCII digits, without leading zeros.
 fn number(text: &str) -> Option<u64> {
-    let digits = !text.is_empty() && text.len() <= 20 && text.bytes().all(|b| b.is_ascii_digit());
+    let digits = !text.is_empty()
+        && text.len() <= 20
+        && text.bytes().all(|b| b.is_ascii_digit())
+        && (text == "0" || !text.starts_with('0'));
     digits.then(|| text.parse().ok()).flatten()
 }
 

@@ -16,7 +16,8 @@ Options:
 Global options:
       --format <FORMAT>   Output format [default: table] [possible values: table, json, markdown]
       --offline           Never use the network; work only with local and cached data
-      --cache-dir <PATH>  Directory for cached vulnerability data
+      --cache-dir <PATH>  Directory for cached vulnerability data [default: the system cache directory]
+      --no-cache          Neither read nor write cached vulnerability data
       --config <PATH>     Configuration file [default: ./hullmark.toml if it exists]
       --no-color          Disable colored output (also when NO_COLOR is set)
   -q, --quiet             Print only results and errors

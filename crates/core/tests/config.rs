@@ -59,12 +59,11 @@ fn missing_file() {
 }
 
 #[test]
-fn reads_a_regular_file_and_resolves_cache_dir() {
+fn reads_a_regular_file() {
     let dir = TestDir::new();
-    dir.write("offline = true\ncache_dir = \"cache\"\n");
+    dir.write("offline = true\n");
     let config = Config::discover_in(&dir.0).unwrap().unwrap();
     assert_eq!(config.offline, Some(true));
-    assert_eq!(config.cache_dir, Some(dir.0.join("cache")));
 }
 
 #[test]

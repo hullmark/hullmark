@@ -132,6 +132,35 @@ fn unknown_config_key_exits_with_2() {
 }
 
 #[test]
+fn cache_dir_in_the_config_file_exits_with_2() {
+    let dir = TestDir::with_config("cache_dir = \".hm\"\n");
+    let output = dir.run(&["vulns"]);
+    assert_eq!(output.status.code(), Some(2));
+    let err = stderr(&output);
+    assert!(err.contains("no longer read from hullmark.toml"), "{err}");
+    assert!(err.contains("--cache-dir"), "{err}");
+}
+
+#[test]
+fn no_cache_conflicts_with_offline_mode() {
+    let dir = TestDir::new();
+    let output = dir.run(&["vulns", "--no-cache", "--offline"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("--offline"));
+    let output = dir.run(&["vulns", "--no-cache", "--cache-dir", "c"]);
+    assert_eq!(output.status.code(), Some(2));
+    let dir = TestDir::with_config("offline = true\n");
+    let output = dir.run(&["vulns", "--no-cache"]);
+    assert_eq!(output.status.code(), Some(2));
+    let err = stderr(&output);
+    assert!(
+        err.contains("--no-cache cannot be used in offline mode"),
+        "{err}"
+    );
+    assert!(err.contains("hint: "), "{err}");
+}
+
+#[test]
 fn config_text_cannot_inject_terminal_or_ci_commands() {
     let payload = "\\u001b[31m\\u001b]8;;x\\u0007a\\n::error title=x::injected";
     for text in [

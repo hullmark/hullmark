@@ -4,7 +4,7 @@
 //! precedence over values from the file. The file usually lives in the
 //! repository being checked, so it is treated as untrusted input.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use serde::Deserialize;
 
@@ -35,6 +35,10 @@ pub enum OutputFormat {
 }
 
 /// Settings read from `hullmark.toml`. Unknown keys are rejected.
+///
+/// The cache directory is deliberately not a setting: a file from the
+/// project being checked could otherwise point hullmark at cached data
+/// planted in the project. It comes only from `--cache-dir` or the system.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -42,50 +46,41 @@ pub struct Config {
     pub format: Option<OutputFormat>,
     /// Never use the network.
     pub offline: Option<bool>,
-    /// Directory for cached vulnerability data.
-    ///
-    /// In the file it must be a relative path without `..` that names a
-    /// directory below the file's own (not `.`); after loading it is
-    /// joined to [`Config::base_dir`].
-    pub cache_dir: Option<PathBuf>,
-    /// The directory that contains the file, as given (empty for the
-    /// current directory). Set by [`Config::parse`]; not a key in the file.
-    #[serde(skip)]
-    pub base_dir: PathBuf,
+}
+
+/// [`Config`] plus keys that are recognised only to explain why they are
+/// rejected.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Raw {
+    format: Option<OutputFormat>,
+    offline: Option<bool>,
+    cache_dir: Option<serde::de::IgnoredAny>,
 }
 
 impl Config {
-    /// Parses configuration text read from `path`.
-    ///
-    /// `path` is used in error messages and to resolve `cache_dir`, which is
-    /// joined to the directory of `path`.
+    /// Parses configuration text read from `path`, which is used in error
+    /// messages.
     ///
     /// # Errors
     /// [`Error::ConfigInvalid`] if the text is not valid TOML, has unknown
-    /// keys or invalid values, or if `cache_dir` is empty, absolute,
-    /// contains `..` or names the file's own directory (`.`).
+    /// keys or invalid values, or sets `cache_dir`, which is no longer read
+    /// from the file.
     pub fn parse(text: &str, path: &Path) -> Result<Self> {
         let invalid = |message| Error::ConfigInvalid {
             path: path.to_path_buf(),
             message,
         };
-        let mut config: Self =
-            toml::from_str(text).map_err(|e| invalid(parser_message(&e, text)))?;
-        config.base_dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
-        if let Some(dir) = config.cache_dir.take() {
-            let relative = dir
-                .components()
-                .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-            let below = dir.components().any(|c| matches!(c, Component::Normal(_)));
-            if !relative || !below {
-                return Err(invalid(
-                    "`cache_dir` must be a relative path without `..` that names a subdirectory"
-                        .to_owned(),
-                ));
-            }
-            config.cache_dir = Some(config.base_dir.join(dir));
+        let raw: Raw = toml::from_str(text).map_err(|e| invalid(parser_message(&e, text)))?;
+        if raw.cache_dir.is_some() {
+            return Err(invalid(
+                "`cache_dir` is no longer read from hullmark.toml; use --cache-dir".to_owned(),
+            ));
         }
-        Ok(config)
+        Ok(Self {
+            format: raw.format,
+            offline: raw.offline,
+        })
     }
 
     /// Reads the configuration file the user passed explicitly. Symbolic
@@ -180,14 +175,12 @@ mod tests {
 
     #[test]
     fn parses_all_fields() {
-        let config = parse("format = \"json\"\noffline = true\ncache_dir = \"cache\"\n").unwrap();
+        let config = parse("format = \"json\"\noffline = true\n").unwrap();
         assert_eq!(
             config,
             Config {
                 format: Some(OutputFormat::Json),
                 offline: Some(true),
-                cache_dir: Some(PathBuf::from("cache")),
-                base_dir: PathBuf::new(),
             }
         );
     }
@@ -231,26 +224,13 @@ mod tests {
     }
 
     #[test]
-    fn cache_dir_is_relative_to_the_file() {
-        let config = Config::parse("cache_dir = \"./c\"", Path::new("project/hullmark.toml"));
-        let config = config.unwrap();
-        assert_eq!(config.cache_dir, Some(PathBuf::from("project/./c")));
-        assert_eq!(config.base_dir, PathBuf::from("project"));
-    }
-
-    #[test]
-    fn cache_dir_must_stay_below_the_file() {
-        for dir in [
-            "/tmp/cache",
-            "../cache",
-            "a/../../b",
-            "",
-            ".",
-            "./.",
-            "a/..",
-        ] {
-            let msg = message(parse(&format!("cache_dir = \"{dir}\"")).unwrap_err());
-            assert!(msg.contains("cache_dir"), "{dir}: {msg}");
+    fn cache_dir_is_rejected_with_a_pointer_to_the_flag() {
+        for value in ["\"cache\"", "\"/tmp/cache\"", "\".\"", "1", "{ a = 1 }"] {
+            let msg = message(parse(&format!("cache_dir = {value}")).unwrap_err());
+            assert!(
+                msg.contains("no longer read") && msg.contains("--cache-dir"),
+                "{msg}"
+            );
         }
     }
 }

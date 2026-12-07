@@ -74,9 +74,13 @@ struct GlobalArgs {
     #[arg(long, global = true)]
     offline: bool,
 
-    /// Directory for cached vulnerability data
+    /// Directory for cached vulnerability data [default: the system cache directory]
     #[arg(long, global = true, value_name = "PATH")]
     cache_dir: Option<PathBuf>,
+
+    /// Neither read nor write cached vulnerability data
+    #[arg(long, global = true, conflicts_with_all = ["offline", "cache_dir"])]
+    no_cache: bool,
 
     /// Configuration file [default: ./hullmark.toml if it exists]
     #[arg(long, global = true, value_name = "PATH")]
@@ -160,7 +164,7 @@ fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<(), CliError> {
         // An empty path means the current directory.
         None => Config::discover_in(Path::new(""))?.unwrap_or_default(),
     };
-    let settings = settings::resolve(&cli.global, &file, no_color_env);
+    let settings = settings::resolve(&cli.global, &file, no_color_env)?;
     match &cli.command {
         Command::Sbom(command) => sbom::run(command, &settings),
         other => Err(CliError::NotImplemented(other.name())),
