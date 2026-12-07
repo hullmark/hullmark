@@ -113,7 +113,9 @@ impl CliError {
             | Self::Core(E::ConfigInvalid { .. })
             | Self::Core(E::SbomInvalid { .. })
             | Self::Core(E::SbomTooLarge { .. })
-            | Self::Core(E::SbomUnsupported { .. }) => Exit::Usage,
+            | Self::Core(E::SbomUnsupported { .. })
+            | Self::Core(E::RulesInvalid { .. })
+            | Self::Core(E::RuleInvalid { .. }) => Exit::Usage,
             Self::ToolFailed { .. }
             | Self::ToolWorkdir(_)
             | Self::Write { .. }
@@ -165,6 +167,12 @@ impl CliError {
             }
             Self::Core(E::SbomUnsupported { .. }) => {
                 "supported formats: CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3"
+            }
+            Self::Core(E::RulesInvalid { .. }) => {
+                "rule files are TOML files of at most 256 KiB, regular files only; see rules/schema.md"
+            }
+            Self::Core(E::RuleInvalid { .. }) => {
+                "fix or remove the rule; the format is described in rules/schema.md"
             }
             Self::Core(E::Io { .. }) => "check the file permissions",
             Self::Core(E::HostNotAllowed { .. }) => {
@@ -358,6 +366,25 @@ mod tests {
             reason: "SOCKS proxies are not supported".to_owned(),
         });
         assert!(network.hint().contains("HTTP(S) CONNECT"));
+    }
+
+    #[test]
+    fn rule_errors_are_usage_errors() {
+        let rules = CliError::from(E::RulesInvalid {
+            path: PathBuf::from("rules\n::error::x"),
+            message: "not a directory".to_owned(),
+        });
+        let rule = CliError::from(E::RuleInvalid {
+            path: PathBuf::from("a.toml"),
+            id: "x".to_owned(),
+            message: "`applies_if` conditions form a cycle".to_owned(),
+        });
+        for err in [rules, rule] {
+            assert_eq!(err.exit(), Exit::Usage);
+            let report = err.report();
+            assert_eq!(report.lines().count(), 2, "{report}");
+            assert!(report.contains("rules/schema.md"), "{report}");
+        }
     }
 
     #[test]

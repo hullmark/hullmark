@@ -1,0 +1,30 @@
+# Test rules for the rules engine. Not real checklist content.
+
+[[rule]]
+id = "test.eu-market"
+title = "EU market"
+summary = "Whether the product is made available on the EU market."
+kind = "question"
+question = "Do you make the product available on the EU market?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "no", label = "No" },
+    { id = "unsure", label = "Not sure yet" },
+]
+severity = "high"
+cra_ref = [{ article = 2, paragraph = 1 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }
+
+[[rule]]
+id = "test.connected"
+title = "Network connection"
+summary = "Whether the product connects to a device or network."
+kind = "question"
+question = "Does the product connect to another device or a network?"
+answers = [{ id = "yes", label = "Yes" }, { id = "no", label = "No" }]
+applies_if = { all = [{ question = "test.eu-market", in = ["yes", "unsure"] }] }
+severity = "medium"
+evidence = ["A short description of the product's interfaces."]
+cra_ref = [{ article = 3, paragraph = 1 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }
+notes = "Only asked when the product may be sold in the EU."

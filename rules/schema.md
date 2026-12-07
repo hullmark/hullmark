@@ -1,0 +1,164 @@
+# Rule schema
+
+Rules are the readiness checklist of `hullmark`: questions the user answers
+and automatic checks of a repository. They are data in TOML files, not code.
+Each rule names the parts of Regulation (EU) 2024/2847 (the Cyber Resilience
+Act, CRA) it is based on and the source its content comes from.
+
+Rules help you prepare and support self-assessment. They are not legal advice,
+and passing them does not make a product compliant or certified.
+
+## Where rules come from
+
+- **Built-in rules** are the `*.toml` files in [`cra/`](cra/). They are
+  embedded in the binary when it is built, so `hullmark` needs no rule files
+  at run time.
+- **Override directory.** A directory of your own `*.toml` files can add rules
+  or replace built-in rules with the same `id`. Only the `*.toml` files
+  directly in the directory are read; other files and subdirectories are
+  ignored. Replaced rules are listed, so that reports can show them.
+
+Limits for an override directory: at most 64 rule files and 4096 directory
+entries, at most 256 KiB per file, and at most 1000 rules in total (built-in
+and overrides together). Rule files must be regular files in UTF-8; symbolic
+links to rule files are rejected.
+
+## File layout
+
+A rule file holds one or more `[[rule]]` tables and nothing else:
+
+```toml
+[[rule]]
+id = "example.eu-market"
+title = "EU market"
+summary = "Whether the product is made available on the EU market."
+kind = "question"
+question = "Do you make the product available on the EU market?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "no", label = "No" },
+    { id = "unsure", label = "Not sure yet" },
+]
+severity = "high"
+cra_ref = [{ article = 2, paragraph = 1 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = 2026-12-01 }
+
+[[rule]]
+id = "example.security-policy"
+title = "Security policy"
+summary = "The repository has a security policy that explains how to report vulnerabilities."
+kind = "check"
+applies_if = { any = [{ question = "example.eu-market", in = ["yes", "unsure"] }] }
+check = { type = "file_exists", paths = ["SECURITY.md", ".github/SECURITY.md"] }
+evidence = ["The security policy file."]
+severity = "high"
+cra_ref = [{ annex = "I", part = "II", paragraph = 5 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }
+notes = "An example, not checklist content."
+```
+
+## Fields of a rule
+
+Unknown keys are errors, at every level.
+
+| Key | Required | Value |
+|---|---|---|
+| `id` | yes | Unique id: 1 to 64 characters from `a-z`, `0-9`, `.` and `-`, starting and ending with a letter or digit. |
+| `title` | yes | One line, at most 200 characters. |
+| `summary` | yes | What the rule is about, at most 4000 characters. |
+| `kind` | yes | `"question"` (the user answers) or `"check"` (the repository is checked). |
+| `question` | questions only | The question text, at most 4000 characters. |
+| `answers` | questions only | 2 to 16 answers, each `{ id = "...", label = "..." }`. The answer `id` follows the rules for rule ids and is unique within the question; the `label` is one line of at most 200 characters. |
+| `applies_if` | no | When the rule applies; see below. Without it the rule always applies. |
+| `check` | checks only | The automatic check; see below. |
+| `evidence` | no | Up to 16 descriptions of what a manufacturer can keep as evidence. |
+| `cra_ref` | yes | 1 to 16 references to the regulation; see below. |
+| `source` | yes | `{ url = "...", retrieved = ... }`; see below. A rule without a source is rejected. |
+| `severity` | yes | `"high"`, `"medium"` or `"low"`. |
+| `notes` | no | Further remarks, at most 4000 characters. |
+
+A question must not have `check`, and a check must not have `question` or
+`answers`.
+
+### Text
+
+No text in a rule may be blank or contain control characters (line breaks
+and tabs included), format characters such as bidirectional overrides and
+zero-width spaces, or other invisible characters. Such a rule is rejected when
+it is loaded, rather than escaped when it is shown: rule text ends up in
+terminals, CI logs, Markdown reports and generated documents, and a rejected
+file shows the problem at once instead of being rendered differently by each
+output format. Reports still escape rule text, because override files come
+from the user's repository.
+
+### `applies_if`
+
+Conditions on the answers to other questions. Exactly one of `all` and `any`
+is given, with 1 to 16 conditions; conditions do not nest and there are no
+other operators.
+
+```toml
+applies_if = { all = [
+    { question = "example.eu-market", in = ["yes", "unsure"] },
+    { question = "example.connected", in = ["yes"] },
+] }
+```
+
+A condition has two keys, `question` and `in`:
+`{ question = "Q", in = ["A", ...] }` holds if the question `Q`
+applies and its answer is one of the listed answers. `Q` must be the `id` of
+a question rule (not a check) and every listed answer must be one of its
+answer ids. Conditions must not form a cycle: a question cannot depend,
+directly or through other questions, on itself.
+
+Whether a rule applies has three outcomes:
+
+- **applies**: the conditions hold;
+- **does not apply**: the conditions fail;
+- **unknown**: the result depends on questions that are not answered yet
+  (or that are themselves unknown).
+
+A condition is unknown if `Q` is not answered or if it is unknown whether
+`Q` applies; it fails if `Q` does not apply or has another answer. `all`
+fails as soon as one condition fails and `any` holds as soon as one
+condition holds, even if other conditions are unknown (Kleene's three-valued
+logic). An unanswered question therefore never makes a rule "not
+applicable" on its own.
+
+### `check`
+
+A declarative description of an automatic check of the repository. Checks
+are only described and validated for now; running them will come with the
+`check` command.
+
+| `type` | Other keys | Passes if |
+|---|---|---|
+| `"file_exists"` | `paths` | one of the files exists |
+| `"file_contains"` | `paths`, `text` | one of the files contains `text` (literal, case-sensitive, one line of at most 200 characters) |
+
+`paths` lists 1 to 16 paths relative to the repository root, separated by
+`/`. Each path component uses only `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`;
+`.`, `..`, empty components and wildcards are not allowed.
+
+### `cra_ref`
+
+A list of references to Regulation (EU) 2024/2847. Each reference has
+exactly one of:
+
+- `article`: the article number, 1 to 71;
+- `annex`: the annex in Roman numerals, `"I"` to `"VIII"`, optionally with a
+  `part` (`"I"` to `"VIII"`).
+
+Then optionally a `paragraph` (1 to 99; for annexes the numbered point) and,
+after a paragraph, a lettered `point` (`"a"` to `"z"`). For example,
+`{ article = 13, paragraph = 6, point = "a" }` is shown as
+"Article 13(6)(a)", and `{ annex = "I", part = "II", paragraph = 5 }` as
+"Annex I, Part II(5)".
+
+### `source`
+
+- `url`: an `https` URL with a host name (no user name or port), at most
+  2048 printable ASCII characters. Other schemes are rejected.
+- `retrieved`: the date the source was read, as a TOML date
+  (`retrieved = 2026-12-01`) or a string (`retrieved = "2026-12-01"`), from
+  the year 2000 on.

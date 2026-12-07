@@ -129,6 +129,30 @@ pub enum Error {
         limit: u64,
     },
 
+    /// A rule file or directory cannot be used: not a directory, too many
+    /// files or rules, a file that is a symbolic link, not a regular file,
+    /// too large, not UTF-8, or not TOML of the rule schema.
+    #[error("invalid rules in {}: {message}", path.display())]
+    RulesInvalid {
+        /// Path of the file or directory.
+        path: PathBuf,
+        /// What is wrong, including the line and column when known.
+        /// Control characters are already escaped.
+        message: String,
+    },
+
+    /// A rule breaks the schema or refers to unknown or circular
+    /// questions (see `rules/schema.md`).
+    #[error("invalid rule `{id}` in {}: {message}", path.display())]
+    RuleInvalid {
+        /// Path of the file that defines the rule.
+        path: PathBuf,
+        /// Id of the rule, escaped and shortened.
+        id: String,
+        /// What is wrong. Text from the rule is escaped and shortened.
+        message: String,
+    },
+
     /// Reading a file failed.
     #[error("cannot read {}: {source}", path.display())]
     Io {
