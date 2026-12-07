@@ -1,7 +1,9 @@
 //! Command-line entry point for Hullmark.
 
+mod diff;
 mod error;
 mod generate;
+mod init;
 mod net;
 mod sbom;
 mod settings;
@@ -47,8 +49,8 @@ enum Command {
     Sbom(sbom::SbomCommand),
     /// Check SBOM components for known vulnerabilities (not implemented yet)
     Vulns,
-    /// Create draft SECURITY.md and security.txt files (not implemented yet)
-    Init,
+    /// Create draft SECURITY.md and .well-known/security.txt files
+    Init(init::InitArgs),
 }
 
 impl Command {
@@ -57,7 +59,7 @@ impl Command {
             Self::Check => "check",
             Self::Sbom(_) => "sbom",
             Self::Vulns => "vulns",
-            Self::Init => "init",
+            Self::Init(_) => "init",
         }
     }
 }
@@ -167,6 +169,7 @@ fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<(), CliError> {
     let settings = settings::resolve(&cli.global, &file, no_color_env)?;
     match &cli.command {
         Command::Sbom(command) => sbom::run(command, &settings),
+        Command::Init(args) => init::run(args, &settings),
         other => Err(CliError::NotImplemented(other.name())),
     }
 }

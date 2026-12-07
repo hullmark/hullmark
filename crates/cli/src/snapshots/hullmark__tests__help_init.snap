@@ -2,12 +2,20 @@
 source: crates/cli/src/main.rs
 expression: err.to_string()
 ---
-Create draft SECURITY.md and security.txt files (not implemented yet)
+Create draft SECURITY.md and .well-known/security.txt files
 
 Usage: hullmark init [OPTIONS]
 
 Options:
-  -h, --help  Print help
+      --dir <DIR>                Directory to create the files in [default: .]
+      --contact <URI>            Where to report vulnerabilities: a mailto: address or an https:// URL
+      --policy-url <URL>         https:// URL where SECURITY.md will be published (security.txt Policy)
+      --canonical <URL>          https:// URL where security.txt will be published (Canonical)
+      --languages <TAGS>         Languages for reports, as comma-separated language tags [default: en]
+      --support-until <YYYY-MM>  Last month of security updates
+      --force                    Replace existing files
+      --dry-run                  Show the changes as a diff and write nothing
+  -h, --help                     Print help
 
 Global options:
       --format <FORMAT>   Output format [default: table] [possible values: table, json, markdown]

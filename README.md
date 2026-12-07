@@ -2,7 +2,7 @@
 
 Hullmark is an open-source command-line tool that helps small software and device makers prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847): reading and generating SBOMs, checking dependencies for known vulnerabilities, tracking a readiness checklist, and drafting security contact files. It is designed to run as a single binary with no telemetry: the only data it will send over the network are package names and versions for vulnerability lookups, and an offline mode turns that off.
 
-**Status:** early development. Nothing is released yet, and the command-line interface will change. Today [`hullmark sbom`](docs/commands/sbom.md) generates an SBOM with Syft (if installed) and summarises CycloneDX and SPDX JSON SBOMs; `check`, `vulns` and `init` are placeholders that are not implemented yet. See [exit codes](docs/exit-codes.md) and [configuration](docs/configuration.md) for the command-line conventions.
+**Status:** early development. Nothing is released yet, and the command-line interface will change. Today [`hullmark sbom`](docs/commands/sbom.md) generates an SBOM with Syft (if installed) and summarises CycloneDX and SPDX JSON SBOMs, and [`hullmark init`](docs/commands/init.md) drafts `SECURITY.md`, `.well-known/security.txt` and a support period section for your README; `check` and `vulns` are placeholders that are not implemented yet. See [exit codes](docs/exit-codes.md) and [configuration](docs/configuration.md) for the command-line conventions.
 
 **Disclaimer:** Hullmark is a tool, not legal advice. It does not certify products or make them compliant with any regulation, and it is not a substitute for your own assessment.
 

@@ -10,7 +10,7 @@ Commands:
   check  Run the CRA readiness checklist for a project (not implemented yet)
   sbom   Generate or inspect a software bill of materials (SBOM)
   vulns  Check SBOM components for known vulnerabilities (not implemented yet)
-  init   Create draft SECURITY.md and security.txt files (not implemented yet)
+  init   Create draft SECURITY.md and .well-known/security.txt files
   help   Print this message or the help of the given subcommand(s)
 
 Options:
