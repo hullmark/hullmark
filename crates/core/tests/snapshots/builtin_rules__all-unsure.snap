@@ -1,0 +1,65 @@
+---
+source: crates/core/tests/builtin_rules.rs
+expression: render(&answers)
+---
+answers:
+  scope.commercial-activity = unsure
+  scope.data-connection = unsure
+  scope.digital-element = unsure
+  scope.enterprise-size = unsure
+  scope.eu-market = unsure
+  scope.manufacturer-role = unsure
+  scope.oss-steward = unsure
+  scope.other-exclusions = unsure
+  scope.placed-before-2027 = unsure
+  scope.rdps = unsure
+  scope.sector-exclusion = unsure
+  scope.web-only = unsure
+applies (44):
+  annex1.attack-surface
+  annex1.data-and-availability
+  annex1.logging-and-erasure
+  annex1.no-known-exploitable-vulns
+  annex1.protection
+  annex1.secure-by-default
+  annex1.security-updates
+  category.critical
+  category.important-class-i
+  category.important-class-ii
+  docs.ce-marking
+  docs.declaration-of-conformity
+  docs.manufacturer-identification
+  docs.retention
+  docs.technical-documentation
+  docs.user-information
+  report.csirt-and-platform
+  report.exploited-vulnerability
+  report.inform-users
+  report.severe-incident
+  risk.assessment-documented
+  scope.commercial-activity
+  scope.data-connection
+  scope.digital-element
+  scope.enterprise-size
+  scope.eu-market
+  scope.manufacturer-role
+  scope.other-exclusions
+  scope.placed-before-2027
+  scope.rdps
+  scope.sector-exclusion
+  scope.web-only
+  support.period-declared
+  support.period-length
+  support.update-availability
+  vuln.contact
+  vuln.cvd-policy
+  vuln.free-updates
+  vuln.public-advisories
+  vuln.remediation
+  vuln.sbom
+  vuln.secure-distribution
+  vuln.testing
+  vuln.third-party-components
+does not apply (1):
+  scope.oss-steward
+unknown (0):
