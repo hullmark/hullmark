@@ -64,8 +64,8 @@ impl Config {
     ///
     /// # Errors
     /// [`Error::ConfigInvalid`] if the text is not valid TOML, has unknown
-    /// keys or invalid values, or sets `cache_dir`, which is no longer read
-    /// from the file.
+    /// keys or invalid values, or sets `cache_dir`, which is not supported
+    /// in the file.
     pub fn parse(text: &str, path: &Path) -> Result<Self> {
         let invalid = |message| Error::ConfigInvalid {
             path: path.to_path_buf(),
@@ -74,7 +74,7 @@ impl Config {
         let raw: Raw = toml::from_str(text).map_err(|e| invalid(parser_message(&e, text)))?;
         if raw.cache_dir.is_some() {
             return Err(invalid(
-                "`cache_dir` is no longer read from hullmark.toml; use --cache-dir".to_owned(),
+                "`cache_dir` is not supported in hullmark.toml; use --cache-dir".to_owned(),
             ));
         }
         Ok(Self {
@@ -228,7 +228,7 @@ mod tests {
         for value in ["\"cache\"", "\"/tmp/cache\"", "\".\"", "1", "{ a = 1 }"] {
             let msg = message(parse(&format!("cache_dir = {value}")).unwrap_err());
             assert!(
-                msg.contains("no longer read") && msg.contains("--cache-dir"),
+                msg.contains("not supported") && msg.contains("--cache-dir"),
                 "{msg}"
             );
         }

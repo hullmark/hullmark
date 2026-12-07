@@ -474,7 +474,7 @@ fn fetched(origin: Origin, cache_error: Option<Error>) -> Fetched {
 }
 
 #[test]
-fn cache_warnings_show_age_and_source_offline_only() {
+fn cache_warnings_show_age_and_sources_offline_only() {
     let hour = Duration::from_secs(3600);
     let cached = |age, source| Origin::Cache {
         age,
@@ -484,28 +484,33 @@ fn cache_warnings_show_age_and_source_offline_only() {
     let warnings = cache_warnings(
         "api.osv.dev",
         &fetched(cached(30 * hour, CacheSource::System), None),
-        true,
+        Some(OfflineSource::ConfigFile),
     );
     assert_eq!(
         warnings,
         [
-            "using cached data from api.osv.dev that is 30 hours old (offline mode; cache directory from the system default)"
+            "using cached data from api.osv.dev that is 30 hours old (offline mode from hullmark.toml; cache directory from the system default)"
         ]
     );
     let warnings = cache_warnings(
         "www.cisa.gov",
         &fetched(cached(72 * hour, CacheSource::Flag), None),
-        true,
+        Some(OfflineSource::Flag),
     );
-    assert!(warnings[0].ends_with("3 days old (offline mode; cache directory from --cache-dir)"));
+    assert!(
+        warnings[0].ends_with(
+            "3 days old (offline mode from --offline; cache directory from --cache-dir)"
+        )
+    );
     // Fresh cached data online and data from the network: no warning.
     let fresh = Origin::Cache {
         age: hour,
         expired: false,
         source: CacheSource::Flag,
     };
-    assert!(cache_warnings("api.osv.dev", &fetched(fresh, None), false).is_empty());
-    assert!(cache_warnings("api.osv.dev", &fetched(Origin::Network, None), true).is_empty());
+    assert!(cache_warnings("api.osv.dev", &fetched(fresh, None), None).is_empty());
+    let network = fetched(Origin::Network, None);
+    assert!(cache_warnings("api.osv.dev", &network, Some(OfflineSource::Flag)).is_empty());
 }
 
 #[test]
@@ -514,9 +519,9 @@ fn cache_errors_become_escaped_warnings() {
         path: std::path::PathBuf::from("c\u{1b}[2J\n::error::x"),
         source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
     };
-    let warnings = cache_warnings("api.osv.dev", &fetched(Origin::Network, Some(err)), false);
+    let warnings = cache_warnings("api.osv.dev", &fetched(Origin::Network, Some(err)), None);
     assert_eq!(warnings.len(), 1);
-    assert!(warnings[0].starts_with("the cache was not used: cache error at c"));
+    assert!(warnings[0].starts_with("could not use or update the cache: cache error at c"));
     assert!(!warnings[0].chars().any(char::is_control), "{warnings:?}");
 }
 

@@ -26,6 +26,7 @@ fn entries_round_trip() {
 fn unknown_and_oversized_headers_are_not_stored() {
     let mut r = response();
     r.headers.push(("set-cookie".to_owned(), "x".to_owned()));
+    r.headers.push(("retry-after".to_owned(), "5".to_owned()));
     r.headers.push((
         "last-modified".to_owned(),
         "x".repeat(MAX_STORED_HEADER + 1),
@@ -60,6 +61,7 @@ fn damaged_or_foreign_entries_are_rejected() {
         "hullmark-cache 1\nfetched 1\nstatus 70000\nbody 0\n",
         "hullmark-cache 1\nstatus 200\nfetched 1\nbody 0\n",
         "hullmark-cache 1\nfetched 1\nstatus 200\nheader cookie 1\nx\nbody 0\n",
+        "hullmark-cache 1\nfetched 1\nstatus 200\nheader retry-after 1\n5\nbody 0\n",
         "hullmark-cache 1\nfetched 1\nstatus 200\nheader etag 1\nx\nheader etag 1\ny\nbody 0\n",
         "hullmark-cache 1\nfetched 1\nstatus 200\nheader etag 2\nx\nbody 0\n",
         "hullmark-cache 1\nfetched 1\nstatus 200\nheader etag 99999999999\nx\nbody 0\n",

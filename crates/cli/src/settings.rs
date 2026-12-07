@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 
-use hullmark_core::net::CacheLocation;
+use hullmark_core::net::{CacheLocation, OfflineSource};
 use hullmark_core::{Config, OutputFormat};
 
 use crate::GlobalArgs;
@@ -23,6 +23,8 @@ pub enum Verbosity {
 pub struct Settings {
     pub format: OutputFormat,
     pub offline: bool,
+    /// Where offline mode was turned on; `None` when it is off.
+    pub offline_source: Option<OfflineSource>,
     /// `--cache-dir`, else the system's; `None` with `--no-cache`.
     pub cache: Option<CacheLocation>,
     pub color: bool,
@@ -39,7 +41,14 @@ pub fn resolve(
     file: &Config,
     no_color_env: Option<&OsStr>,
 ) -> Result<Settings, CliError> {
-    let offline = args.offline || file.offline.unwrap_or(false);
+    let offline_source = if args.offline {
+        Some(OfflineSource::Flag)
+    } else if file.offline == Some(true) {
+        Some(OfflineSource::ConfigFile)
+    } else {
+        None
+    };
+    let offline = offline_source.is_some();
     if args.no_cache && offline {
         return Err(CliError::NoCacheOffline);
     }
@@ -50,6 +59,7 @@ pub fn resolve(
             .or(file.format)
             .unwrap_or_default(),
         offline,
+        offline_source,
         cache: match (&args.cache_dir, args.no_cache) {
             (_, true) => None,
             (Some(dir), false) => Some(CacheLocation::Flag(dir.clone())),
@@ -89,6 +99,7 @@ mod tests {
         let s = resolve(&GlobalArgs::default(), &Config::default(), None).unwrap();
         assert_eq!(s.format, OutputFormat::Table);
         assert!(!s.offline);
+        assert_eq!(s.offline_source, None);
         assert_eq!(s.cache, Some(CacheLocation::System));
         assert!(s.color);
         assert_eq!(s.verbosity, Verbosity::Normal);
@@ -103,6 +114,7 @@ mod tests {
         let s = resolve(&GlobalArgs::default(), &file, None).unwrap();
         assert_eq!(s.format, OutputFormat::Markdown);
         assert!(s.offline);
+        assert_eq!(s.offline_source, Some(OfflineSource::ConfigFile));
         assert_eq!(s.cache, Some(CacheLocation::System));
     }
 
@@ -122,6 +134,7 @@ mod tests {
         let s = resolve(&args, &file, Some(OsStr::new("1"))).unwrap();
         assert_eq!(s.format, OutputFormat::Json);
         assert!(s.offline);
+        assert_eq!(s.offline_source, Some(OfflineSource::Flag));
         assert_eq!(
             s.cache,
             Some(CacheLocation::Flag(PathBuf::from("from-flag")))

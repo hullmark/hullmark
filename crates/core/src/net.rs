@@ -214,30 +214,49 @@ pub struct Fetched {
     pub cache_error: Option<Error>,
 }
 
+/// Where offline mode was turned on, for [`cache_warnings`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfflineSource {
+    /// `--offline`.
+    Flag,
+    /// `offline = true` in the configuration file.
+    ConfigFile,
+}
+
 /// Warnings to show for a response from [`Client::get`], escaped for the
 /// terminal and without a `warning:` prefix:
-/// - in `offline` mode with cached data, its age and where the cache
-///   directory came from, for example `using cached data from api.osv.dev
-///   that is 30 hours old (offline mode; cache directory from --cache-dir)`;
+/// - in offline mode (`offline` is where it was turned on) with cached
+///   data, its age and where offline mode and the cache directory came
+///   from, for example `using cached data from api.osv.dev that is 30
+///   hours old (offline mode from --offline; cache directory from
+///   --cache-dir)`;
 /// - a [`Fetched::cache_error`].
 ///
 /// Cached data outside offline mode is fresh and from a trusted directory,
 /// so it gets no warning.
-pub fn cache_warnings(host: &str, fetched: &Fetched, offline: bool) -> Vec<String> {
+pub fn cache_warnings(
+    host: &str,
+    fetched: &Fetched,
+    offline: Option<OfflineSource>,
+) -> Vec<String> {
     let mut warnings = Vec::new();
-    if let (true, Origin::Cache { age, source, .. }) = (offline, fetched.origin) {
+    if let (Some(mode), Origin::Cache { age, source, .. }) = (offline, fetched.origin) {
+        let mode = match mode {
+            OfflineSource::Flag => "--offline",
+            OfflineSource::ConfigFile => "hullmark.toml",
+        };
         let source = match source {
             CacheSource::Flag => "--cache-dir",
             CacheSource::System => "the system default",
         };
         warnings.push(format!(
-            "using cached data from {} that is {} old (offline mode; cache directory from {source})",
+            "using cached data from {} that is {} old (offline mode from {mode}; cache directory from {source})",
             escape_for_terminal(host),
             format_age(age)
         ));
     }
     if let Some(err) = &fetched.cache_error {
-        let text = format!("the cache was not used: {err}");
+        let text = format!("could not use or update the cache: {err}");
         warnings.push(escape_for_terminal(&text));
     }
     warnings

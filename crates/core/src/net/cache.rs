@@ -23,7 +23,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
-use super::{KEPT_HEADERS, MAX_HEADER_VALUE, Method, Request, Response, is_reserved};
+use super::{MAX_HEADER_VALUE, Method, Request, Response, is_reserved};
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited_with_metadata};
 
@@ -36,6 +36,10 @@ const MAGIC: &[u8] = b"hullmark-cache 1\n";
 
 /// Room for the lines before the body of a cache file, in bytes.
 const MAX_PREAMBLE: u64 = 4096;
+
+/// Response headers stored in the cache: [`super::KEPT_HEADERS`] without
+/// `retry-after`, which is meaningless for a stored 2xx response.
+const CACHED_HEADERS: [&str; 3] = ["content-type", "etag", "last-modified"];
 
 /// Longest stored header value: [`MAX_HEADER_VALUE`] bytes that may each
 /// have become a 3-byte replacement character.
@@ -263,10 +267,7 @@ impl Cache {
         let uid = match self.uid.get() {
             Some(uid) => uid,
             None => {
-                let (probe, file) = create_temp(dir, PROBE).map_err(io_error(dir))?;
-                let uid = file.metadata().map(|m| m.uid());
-                let _ = fs::remove_file(&probe);
-                let uid = uid.map_err(io_error(dir))?;
+                let uid = probe_uid(dir)?;
                 self.uid.set(Some(uid));
                 uid
             }
@@ -295,6 +296,24 @@ impl Cache {
     fn is_private_file(&self, _: &fs::Metadata) -> bool {
         true
     }
+}
+
+/// The user ID of this process: the owner of a new file created (with
+/// `create_new`, mode 0600, a random name) and removed at once, in `dir`
+/// or, if that fails (a read-only or foreign directory), in the system's
+/// temporary directory. std has no `getuid`.
+#[cfg(unix)]
+fn probe_uid(dir: &Path) -> Result<u32> {
+    use std::os::unix::fs::MetadataExt;
+    let probe = |in_dir: &Path| {
+        let (path, file) = create_temp(in_dir, PROBE)?;
+        let uid = file.metadata().map(|m| m.uid());
+        let _ = fs::remove_file(&path);
+        uid
+    };
+    probe(dir)
+        .or_else(|_| probe(&std::env::temp_dir()))
+        .map_err(io_error(dir))
 }
 
 /// The cache key of `request`: lowercase hex SHA-256 of its method, URL,
@@ -463,7 +482,7 @@ fn encode(fetched: u64, response: &Response) -> Vec<u8> {
     let mut out = MAGIC.to_vec();
     out.extend(format!("fetched {fetched}\nstatus {}\n", response.status).bytes());
     let kept = (response.headers.iter()).filter(|(name, value)| {
-        KEPT_HEADERS.contains(&name.as_str()) && value.len() <= MAX_STORED_HEADER
+        CACHED_HEADERS.contains(&name.as_str()) && value.len() <= MAX_STORED_HEADER
     });
     for (name, value) in kept {
         out.extend(format!("header {name} {}\n", value.len()).bytes());
@@ -489,7 +508,7 @@ fn decode(bytes: &[u8]) -> Option<(u64, Response)> {
         }
         let (name, len) = line.strip_prefix("header ")?.split_once(' ')?;
         let len = usize::try_from(number(len)?).ok()?;
-        let known = KEPT_HEADERS.contains(&name) && !headers.iter().any(|(n, _)| n == name);
+        let known = CACHED_HEADERS.contains(&name) && !headers.iter().any(|(n, _)| n == name);
         if !known || len > MAX_STORED_HEADER || rest.len() <= len || rest[len] != b'\n' {
             return None;
         }

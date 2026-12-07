@@ -507,7 +507,7 @@ fn shared_directories_and_files_are_not_trusted() {
 
 #[cfg(unix)]
 #[test]
-fn a_read_only_cache_directory_does_not_stop_online_requests() {
+fn a_read_only_cache_directory_is_read_and_does_not_stop_online_requests() {
     use std::os::unix::fs::PermissionsExt;
     let s = Setup::new();
     s.seed("old");
@@ -515,6 +515,14 @@ fn a_read_only_cache_directory_does_not_stop_online_requests() {
     // The superuser can write anyway; the case cannot be tested then.
     let writable = std::fs::write(s.cache.join("probe"), "x").is_ok();
     if !writable {
+        // A fresh client (no user ID known yet) reads the entry offline
+        // and, while it is fresh, online.
+        let fetched = s.get(true, &Request::get(URL)).unwrap();
+        assert_eq!(body(&fetched), "old");
+        assert!(fetched.cache_error.is_none());
+        let fetched = s.get(false, &Request::get(URL)).unwrap();
+        assert!(matches!(fetched.origin, Origin::Cache { .. }));
+        // Expired: the response comes from the network and cannot be stored.
         s.advance(DEFAULT_TTL);
         s.fake.reply(ok("new"));
         let fetched = s.get(false, &Request::get(URL)).unwrap();

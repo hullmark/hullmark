@@ -137,7 +137,10 @@ fn cache_dir_in_the_config_file_exits_with_2() {
     let output = dir.run(&["vulns"]);
     assert_eq!(output.status.code(), Some(2));
     let err = stderr(&output);
-    assert!(err.contains("no longer read from hullmark.toml"), "{err}");
+    assert!(
+        err.contains("`cache_dir` is not supported in hullmark.toml"),
+        "{err}"
+    );
     assert!(err.contains("--cache-dir"), "{err}");
 }
 
