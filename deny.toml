@@ -33,7 +33,13 @@ allow = [
     "Zlib",
     "CC0-1.0",
 ]
-exceptions = []
+# webpki-root-certs carries Mozilla's root certificate data under
+# CDLA-Permissive-2.0 (a permissive data license). It is pulled in by
+# rustls-platform-verifier only for the wasm32 target, where the network
+# feature of hullmark-core is never built. Allowed for this crate only.
+exceptions = [
+    { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+]
 # The allow list is policy, not an inventory: do not warn about licenses
 # that no current dependency uses.
 unused-allowed-license = "allow"

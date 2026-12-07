@@ -80,6 +80,55 @@ pub enum Error {
         reason: &'static str,
     },
 
+    /// A URL is not HTTPS to one of the allowed hosts on the default port.
+    /// Nothing was sent.
+    #[error("refusing to connect to {url}: not an allowed host")]
+    HostNotAllowed {
+        /// The URL, escaped and shortened.
+        url: String,
+    },
+
+    /// Offline mode is on and no cached data was available, so the
+    /// request was not sent.
+    #[error("no cached data from {host}, and offline mode does not use the network")]
+    OfflineCacheMiss {
+        /// The host the request was for.
+        host: &'static str,
+    },
+
+    /// A request failed: DNS, connection, TLS, protocol error or timeout.
+    #[error("request to {host} failed: {reason}")]
+    Network {
+        /// The host.
+        host: &'static str,
+        /// What went wrong, escaped and shortened.
+        reason: String,
+    },
+
+    /// The server answered with a status other than 2xx, including a
+    /// redirect, or with 429 or 5xx when no retry was left: after the last
+    /// attempt, at the deadline, or when it asked to wait too long.
+    #[error("{host} answered with HTTP status {status}{}", retry_note(*.retry_after))]
+    HttpStatus {
+        /// The host.
+        host: &'static str,
+        /// The status code.
+        status: u16,
+        /// The wait in seconds that a 429 or 5xx response asked for with a
+        /// numeric `Retry-After`, if it is longer than
+        /// `net::MAX_RETRY_DELAY` (60 s) and so was not retried.
+        retry_after: Option<u64>,
+    },
+
+    /// A response body is larger than the limit for the request.
+    #[error("response from {host} is larger than {limit} bytes")]
+    ResponseTooLarge {
+        /// The host.
+        host: &'static str,
+        /// The limit in bytes.
+        limit: u64,
+    },
+
     /// Reading a file failed.
     #[error("cannot read {}: {source}", path.display())]
     Io {
@@ -89,6 +138,12 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+}
+
+fn retry_note(retry_after: Option<u64>) -> String {
+    retry_after.map_or_else(String::new, |s| {
+        format!(" and asked to retry after {s} seconds")
+    })
 }
 
 /// Result type used across `hullmark-core`.

@@ -6,6 +6,8 @@
 pub mod config;
 mod error;
 mod file;
+#[cfg(feature = "net")]
+pub mod net;
 pub mod purl;
 pub mod sbom;
 mod text;

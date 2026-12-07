@@ -1,2 +1,31 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+
+# The network is reached only through `hullmark_core::net::Client::send`.
+# `ureq` may be used only in `crates/core/src/net/ureq_transport.rs`, which
+# expects `disallowed_types` with a reason. `allow-invalid` keeps crates without
+# `ureq` (cli, wasm, core without the `net` feature) free of config warnings.
+disallowed-types = [
+    { path = "ureq::Agent", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::RequestBuilder", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::Proxy", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::config::Config", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::RequestExt", reason = "use hullmark_core::net::Client", allow-invalid = true },
+]
+disallowed-methods = [
+    { path = "ureq::run", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::agent", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::get", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::post", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::put", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::delete", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::head", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::options", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::connect", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::patch", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::trace", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::Agent::new_with_defaults", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::Agent::new_with_config", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::RequestExt::with_default_agent", reason = "use hullmark_core::net::Client", allow-invalid = true },
+    { path = "ureq::RequestExt::with_agent", reason = "use hullmark_core::net::Client", allow-invalid = true },
+]

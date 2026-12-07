@@ -117,7 +117,12 @@ impl CliError {
             Self::ToolFailed { .. }
             | Self::ToolWorkdir(_)
             | Self::Write { .. }
-            | Self::Core(E::Io { .. }) => Exit::Io,
+            | Self::Core(E::Io { .. })
+            | Self::Core(E::HostNotAllowed { .. })
+            | Self::Core(E::OfflineCacheMiss { .. })
+            | Self::Core(E::Network { .. })
+            | Self::Core(E::HttpStatus { .. })
+            | Self::Core(E::ResponseTooLarge { .. }) => Exit::Io,
         }
     }
 
@@ -162,6 +167,28 @@ impl CliError {
                 "supported formats: CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3"
             }
             Self::Core(E::Io { .. }) => "check the file permissions",
+            Self::Core(E::HostNotAllowed { .. }) => {
+                "this is a bug in hullmark; please report it (https://github.com/hullmark/hullmark/issues)"
+            }
+            Self::Core(E::OfflineCacheMiss { .. }) => {
+                "run once without --offline (and without `offline = true` in hullmark.toml) to download the data"
+            }
+            Self::Core(E::Network { .. }) => {
+                "check the internet connection and the proxy settings (ALL_PROXY, HTTPS_PROXY, HTTP_PROXY, NO_PROXY; only HTTP(S) CONNECT proxies are supported), then try again"
+            }
+            Self::Core(E::HttpStatus {
+                retry_after: Some(_),
+                ..
+            }) => "the service asked to wait longer than hullmark waits; try again after that time",
+            Self::Core(E::HttpStatus { status, .. }) if *status == 429 || *status >= 500 => {
+                "the service may be unavailable or rate-limiting requests; try again later"
+            }
+            Self::Core(E::HttpStatus { .. }) => {
+                "unexpected response from the service; please report it with the message above (https://github.com/hullmark/hullmark/issues)"
+            }
+            Self::Core(E::ResponseTooLarge { .. }) => {
+                "the response exceeds a safety limit; try again later, and report it if it persists"
+            }
         }
     }
 
@@ -274,6 +301,63 @@ mod tests {
             source: std::io::Error::from(std::io::ErrorKind::StorageFull),
         };
         assert_eq!(write.exit(), Exit::Io);
+    }
+
+    #[test]
+    fn network_errors_exit_with_3() {
+        for err in [
+            E::HostNotAllowed {
+                url: "https://example.com/".to_owned(),
+            },
+            E::OfflineCacheMiss {
+                host: "api.osv.dev",
+            },
+            E::Network {
+                host: "api.osv.dev",
+                reason: "timed out".to_owned(),
+            },
+            E::HttpStatus {
+                host: "www.cisa.gov",
+                status: 503,
+                retry_after: None,
+            },
+            E::ResponseTooLarge {
+                host: "api.github.com",
+                limit: 1,
+            },
+        ] {
+            let err = CliError::from(err);
+            assert_eq!(err.exit(), Exit::Io, "{err}");
+            assert_eq!(err.report().lines().count(), 2, "{err}");
+        }
+        let offline = CliError::from(E::OfflineCacheMiss {
+            host: "api.osv.dev",
+        });
+        assert!(offline.report().contains("--offline"));
+    }
+
+    #[test]
+    fn http_status_hints() {
+        let hint = |status, retry_after| {
+            CliError::from(E::HttpStatus {
+                host: "api.osv.dev",
+                status,
+                retry_after,
+            })
+            .hint()
+        };
+        for status in [429, 500, 503] {
+            assert!(hint(status, None).contains("try again later"), "{status}");
+        }
+        for status in [301, 400, 404] {
+            assert!(hint(status, None).contains("please report it"), "{status}");
+        }
+        assert!(hint(429, Some(3600)).contains("try again after that time"));
+        let network = CliError::from(E::Network {
+            host: "api.osv.dev",
+            reason: "SOCKS proxies are not supported".to_owned(),
+        });
+        assert!(network.hint().contains("HTTP(S) CONNECT"));
     }
 
     #[test]

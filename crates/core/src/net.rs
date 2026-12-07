@@ -1,0 +1,422 @@
+//! The only way `hullmark` reaches the network.
+//!
+//! Every request goes through [`Client::send`], which checks the URL
+//! against [`ALLOWED_HOSTS`] (HTTPS on port 443 only) before anything is
+//! sent, refuses all requests in offline mode, limits the size of the
+//! response, and retries on HTTP 429 and 5xx with exponential backoff,
+//! within an overall [`DEADLINE`]. Redirects are never followed: a 3xx
+//! response is an error.
+//!
+//! The HTTP client itself sits behind the [`Transport`] trait, so tests can
+//! replay recorded responses without a network.
+
+mod ureq_transport;
+
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::time::{Duration, Instant};
+
+use crate::error::{Error, Result};
+use crate::text::snippet;
+
+/// The hosts `hullmark` may contact. See `docs/privacy.md`.
+pub const ALLOWED_HOSTS: [&str; 3] = ["api.osv.dev", "www.cisa.gov", "api.github.com"];
+
+/// The `User-Agent` header sent with every request.
+pub const USER_AGENT: &str = concat!("hullmark/", env!("CARGO_PKG_VERSION"));
+
+/// Default limit for a response body, in bytes (32 MiB).
+pub const DEFAULT_MAX_RESPONSE_SIZE: u64 = 32 * 1024 * 1024;
+
+/// Time allowed to resolve the host and set up the connection, including
+/// TLS.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Time allowed for one attempt, from connecting to the end of the body.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Attempts per request, including the first one.
+pub const MAX_ATTEMPTS: u32 = 4;
+
+/// Longest wait before a retry. If the server asks for more with
+/// `Retry-After`, the request is not retried.
+pub const MAX_RETRY_DELAY: Duration = Duration::from_secs(60);
+
+/// Time allowed for one call of [`Client::send`]: all attempts and the
+/// waits between them.
+pub const DEADLINE: Duration = Duration::from_secs(180);
+
+/// Request headers set only by the transport or never sent; [`Client::send`]
+/// drops them from a [`Request`].
+const RESERVED_HEADERS: [&str; 5] = [
+    "authorization",
+    "cookie",
+    "host",
+    "proxy-authorization",
+    "user-agent",
+];
+
+/// Response headers kept in [`Response::headers`]; all others are dropped.
+const KEPT_HEADERS: [&str; 4] = ["content-type", "etag", "last-modified", "retry-after"];
+
+/// Longest header value kept, in bytes.
+const MAX_HEADER_VALUE: usize = 256;
+
+/// Longest URL or error text quoted in an error message, in characters.
+const MAX_QUOTED_CHARS: usize = 200;
+
+/// HTTP request method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    /// `GET`.
+    Get,
+    /// `POST`.
+    Post,
+}
+
+/// An HTTP request to one of the [`ALLOWED_HOSTS`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request {
+    /// The method.
+    pub method: Method,
+    /// The full URL, starting with `https://` and an allowed host.
+    pub url: String,
+    /// Extra request headers. `User-Agent`, `Host`, `Authorization`,
+    /// `Cookie` and `Proxy-Authorization` are dropped: `User-Agent` is
+    /// always [`USER_AGENT`].
+    pub headers: Vec<(&'static str, String)>,
+    /// The request body; empty for `GET`.
+    pub body: Vec<u8>,
+    /// Largest accepted response body, in bytes.
+    pub max_response_size: u64,
+}
+
+impl Request {
+    /// A `GET` request that accepts JSON.
+    pub fn get(url: impl Into<String>) -> Self {
+        Self {
+            method: Method::Get,
+            url: url.into(),
+            headers: vec![("accept", "application/json".to_owned())],
+            body: Vec::new(),
+            max_response_size: DEFAULT_MAX_RESPONSE_SIZE,
+        }
+    }
+
+    /// A `POST` request with a JSON body that accepts JSON.
+    pub fn post_json(url: impl Into<String>, body: Vec<u8>) -> Self {
+        let mut request = Self::get(url);
+        request.method = Method::Post;
+        request
+            .headers
+            .push(("content-type", "application/json".to_owned()));
+        request.body = body;
+        request
+    }
+
+    /// Sets the largest accepted response body, in bytes.
+    #[must_use]
+    pub fn with_max_response_size(mut self, max: u64) -> Self {
+        self.max_response_size = max;
+        self
+    }
+}
+
+/// An HTTP response. The body and header values are untrusted input.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Response {
+    /// The status code.
+    pub status: u16,
+    /// Selected headers (`content-type`, `etag`, `last-modified`,
+    /// `retry-after`) with lowercase names; values are cut to 256 bytes.
+    pub headers: Vec<(String, String)>,
+    /// The body, at most [`Request::max_response_size`] bytes.
+    pub body: Vec<u8>,
+}
+
+impl Response {
+    /// The value of a header kept in [`Response::headers`]; `name` is
+    /// lowercase.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// Why a [`Transport`] could not complete a request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TransportError {
+    /// A resolve, connection or request timeout expired.
+    Timeout,
+    /// The response body is larger than [`Request::max_response_size`].
+    TooLarge,
+    /// The connection could not be set up: DNS failure, connection refused
+    /// or reset, TLS handshake failure. Retried once.
+    Connect(String),
+    /// Any other failure, described in a short text that may quote the
+    /// server and is escaped before display.
+    Other(String),
+}
+
+/// Sends one HTTP request without retries or redirects.
+///
+/// Implementations read at most `max_response_size + 1` bytes of the body
+/// and keep only the headers listed in [`Response::headers`]. They are
+/// called only by [`Client`], after the URL has been checked.
+pub trait Transport {
+    /// Sends `request` and returns the response, whatever its status. The
+    /// whole attempt must finish within `timeout`.
+    ///
+    /// # Errors
+    /// See [`TransportError`].
+    fn send(
+        &self,
+        request: &Request,
+        timeout: Duration,
+    ) -> std::result::Result<Response, TransportError>;
+}
+
+/// The network client: allow-list, offline mode, size limit and retries.
+pub struct Client {
+    transport: Box<dyn Transport>,
+    offline: bool,
+    sleep: Box<dyn Fn(Duration)>,
+    clock: Box<dyn Fn() -> Instant>,
+}
+
+impl Client {
+    /// A client that uses HTTPS with rustls, certificates checked by the
+    /// operating system's verifier, the timeouts above and an HTTP(S)
+    /// CONNECT proxy from the first non-empty of `ALL_PROXY`, `all_proxy`,
+    /// `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy`, unless
+    /// `NO_PROXY` (or `no_proxy`) exempts the host. If that variable holds a
+    /// SOCKS proxy or an invalid URL, requests fail with
+    /// [`Error::Network`] without connecting, rather than bypassing the
+    /// proxy. With `offline`, every request fails before anything is sent.
+    pub fn new(offline: bool) -> Self {
+        Self::with_transport(
+            Box::new(ureq_transport::UreqTransport::from_env(CONNECT_TIMEOUT)),
+            offline,
+        )
+    }
+
+    /// A client with another transport, for example recorded responses in
+    /// tests.
+    pub fn with_transport(transport: Box<dyn Transport>, offline: bool) -> Self {
+        Self {
+            transport,
+            offline,
+            sleep: Box::new(std::thread::sleep),
+            clock: Box::new(Instant::now),
+        }
+    }
+
+    /// Replaces the function that waits between attempts (by default
+    /// [`std::thread::sleep`]), so tests do not wait.
+    #[must_use]
+    pub fn with_sleep(mut self, sleep: impl Fn(Duration) + 'static) -> Self {
+        self.sleep = Box::new(sleep);
+        self
+    }
+
+    /// Replaces the clock used for the [`DEADLINE`] (by default
+    /// [`Instant::now`]).
+    #[must_use]
+    pub fn with_clock(mut self, clock: impl Fn() -> Instant + 'static) -> Self {
+        self.clock = Box::new(clock);
+        self
+    }
+
+    /// Whether the client refuses all requests.
+    pub fn is_offline(&self) -> bool {
+        self.offline
+    }
+
+    /// Sends `request` and returns a response with a 2xx status.
+    ///
+    /// HTTP 429 and 5xx are retried up to [`MAX_ATTEMPTS`] times in total,
+    /// waiting 1, 2, 4 ... seconds plus up to 50 % random jitter, or as long
+    /// as a numeric `Retry-After` asks if that is at most
+    /// [`MAX_RETRY_DELAY`]. A connection failure before the request is sent
+    /// ([`TransportError::Connect`]) is retried once after about a second.
+    /// Timeouts are not retried. All attempts and waits share the
+    /// [`DEADLINE`]: a retry that would not start before it is not made,
+    /// and each attempt gets at most the time that is left.
+    ///
+    /// # Errors
+    /// - [`Error::HostNotAllowed`] if the URL is not `https://` with an
+    ///   allowed host and the default port; nothing is sent.
+    /// - [`Error::OfflineCacheMiss`] in offline mode; nothing is sent.
+    /// - [`Error::Network`] if the transport fails or times out.
+    /// - [`Error::ResponseTooLarge`] if the body exceeds the request's
+    ///   limit.
+    /// - [`Error::HttpStatus`] for any other status, including redirects,
+    ///   and for 429 and 5xx when no retry is left.
+    pub fn send(&self, request: &Request) -> Result<Response> {
+        let host = allowed_host(&request.url).ok_or_else(|| Error::HostNotAllowed {
+            url: snippet(&request.url, MAX_QUOTED_CHARS),
+        })?;
+        if self.offline {
+            return Err(Error::OfflineCacheMiss { host });
+        }
+        let cleaned;
+        let request = if request.headers.iter().any(|(n, _)| is_reserved(n)) {
+            cleaned = Request {
+                headers: (request.headers.iter())
+                    .filter(|(n, _)| !is_reserved(n))
+                    .cloned()
+                    .collect(),
+                ..request.clone()
+            };
+            &cleaned
+        } else {
+            request
+        };
+        let limit = request.max_response_size;
+        let start = (self.clock)();
+        let mut attempt = 1;
+        let mut connect_retried = false;
+        loop {
+            let elapsed = (self.clock)().saturating_duration_since(start);
+            let timeout = REQUEST_TIMEOUT.min(DEADLINE.saturating_sub(elapsed));
+            if timeout.is_zero() {
+                return Err(transport_error(TransportError::Timeout, host, limit));
+            }
+            let response = match self.transport.send(request, timeout) {
+                Ok(response) => response,
+                Err(TransportError::Connect(reason)) if !connect_retried => {
+                    connect_retried = true;
+                    if self.wait(start, retry_delay(1, None, random())) {
+                        continue;
+                    }
+                    return Err(transport_error(
+                        TransportError::Connect(reason),
+                        host,
+                        limit,
+                    ));
+                }
+                Err(e) => return Err(transport_error(e, host, limit)),
+            };
+            if response.body.len() as u64 > limit {
+                return Err(Error::ResponseTooLarge { host, limit });
+            }
+            let status = response.status;
+            if (200..=299).contains(&status) {
+                return Ok(response);
+            }
+            let retry_after = parse_retry_after(response.header("retry-after"));
+            let retryable = status == 429 || (500..=599).contains(&status);
+            if retryable
+                && attempt < MAX_ATTEMPTS
+                && self.wait(start, retry_delay(attempt, retry_after, random()))
+            {
+                attempt += 1;
+                continue;
+            }
+            // Only a wait longer than we are willing to make is reported, so
+            // that the hint can tell the user to come back later.
+            let too_long = |s: &u64| retryable && Duration::from_secs(*s) > MAX_RETRY_DELAY;
+            return Err(Error::HttpStatus {
+                host,
+                status,
+                retry_after: retry_after.filter(too_long),
+            });
+        }
+    }
+
+    /// Sleeps for `delay` and returns `true` if the next attempt can still
+    /// start before the [`DEADLINE`]; otherwise returns `false` at once.
+    fn wait(&self, start: Instant, delay: Option<Duration>) -> bool {
+        let Some(delay) = delay else { return false };
+        let elapsed = (self.clock)().saturating_duration_since(start);
+        if elapsed.saturating_add(delay) >= DEADLINE {
+            return false;
+        }
+        (self.sleep)(delay);
+        true
+    }
+}
+
+fn is_reserved(name: &str) -> bool {
+    RESERVED_HEADERS
+        .iter()
+        .any(|r| r.eq_ignore_ascii_case(name))
+}
+
+fn transport_error(err: TransportError, host: &'static str, limit: u64) -> Error {
+    match err {
+        TransportError::Timeout => Error::Network {
+            host,
+            reason: "timed out".to_owned(),
+        },
+        TransportError::TooLarge => Error::ResponseTooLarge { host, limit },
+        TransportError::Connect(reason) | TransportError::Other(reason) => Error::Network {
+            host,
+            reason: snippet(&reason, MAX_QUOTED_CHARS),
+        },
+    }
+}
+
+/// The allowed host of `url`, or `None` unless the URL is `https://`, an
+/// allowed host in lowercase, optionally `:443`, then the end or `/` or
+/// `?`. User info, other ports, fragments, backslashes, whitespace and
+/// control characters are rejected.
+pub fn allowed_host(url: &str) -> Option<&'static str> {
+    if url
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || c == '\\' || c == '#')
+    {
+        return None;
+    }
+    let rest = url.strip_prefix("https://")?;
+    let end = rest.find(['/', '?']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    let host = authority.strip_suffix(":443").unwrap_or(authority);
+    ALLOWED_HOSTS.into_iter().find(|allowed| *allowed == host)
+}
+
+/// A numeric `Retry-After` value in seconds; HTTP dates and anything else
+/// are ignored.
+fn parse_retry_after(value: Option<&str>) -> Option<u64> {
+    value
+        .map(str::trim)
+        .filter(|v| !v.is_empty() && v.len() <= 10 && v.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|v| v.parse().ok())
+}
+
+/// The wait before attempt `attempt + 1`: `retry_after` seconds if given,
+/// otherwise `2^(attempt-1)` seconds plus a jitter of up to half of that
+/// taken from `random`, at most [`MAX_RETRY_DELAY`]. `None` if the server
+/// asks for a longer wait than that.
+fn retry_delay(attempt: u32, retry_after: Option<u64>, random: u64) -> Option<Duration> {
+    match retry_after {
+        Some(seconds) => Some(Duration::from_secs(seconds)).filter(|d| *d <= MAX_RETRY_DELAY),
+        None => {
+            let base_ms = 1000u64 << attempt.saturating_sub(1).min(16);
+            let delay = Duration::from_millis(base_ms + random % (base_ms / 2 + 1));
+            Some(delay.min(MAX_RETRY_DELAY))
+        }
+    }
+}
+
+/// A random number for jitter, from the hasher keys std seeds per process.
+fn random() -> u64 {
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u64(0);
+    hasher.finish()
+}
+
+/// Keeps a response header if it is listed in [`KEPT_HEADERS`].
+pub(crate) fn keep_header(name: &str, value: &[u8]) -> Option<(String, String)> {
+    let name = name.to_ascii_lowercase();
+    if !KEPT_HEADERS.contains(&name.as_str()) {
+        return None;
+    }
+    let value = &value[..value.len().min(MAX_HEADER_VALUE)];
+    Some((name, String::from_utf8_lossy(value).into_owned()))
+}
+
+#[cfg(test)]
+mod tests;
