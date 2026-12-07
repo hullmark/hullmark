@@ -1,0 +1,23 @@
+# Overrides for the test rules: replaces one rule and adds another.
+
+[[rule]]
+id = "test.security-policy"
+title = "Security policy (local)"
+summary = "The repository has a security policy in the docs directory."
+kind = "check"
+check = { type = "file_contains", paths = ["docs/SECURITY.md"], text = "Contact:" }
+severity = "medium"
+cra_ref = [{ annex = "I", part = "II", paragraph = 5 }]
+source = { url = "https://example.com/policy", retrieved = "2026-11-30" }
+
+[[rule]]
+id = "test.extra"
+title = "Extra question"
+summary = "A question that only exists in the override directory."
+kind = "question"
+question = "Is this an extra question?"
+answers = [{ id = "yes", label = "Yes" }, { id = "no", label = "No" }]
+applies_if = { all = [{ question = "test.connected", in = ["yes"] }] }
+severity = "low"
+cra_ref = [{ article = 14, paragraph = 2, point = "a" }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }

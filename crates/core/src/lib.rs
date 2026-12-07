@@ -9,12 +9,14 @@ mod file;
 #[cfg(feature = "net")]
 pub mod net;
 pub mod purl;
+pub mod rules;
 pub mod sbom;
 mod text;
 
 pub use config::{Config, OutputFormat};
 pub use error::{Error, Result};
 pub use purl::{Purl, PurlError};
+pub use rules::{Rule, RuleSet};
 pub use text::{
     escape_for_log_line, escape_for_markdown, escape_for_terminal, escape_json_for_terminal,
 };

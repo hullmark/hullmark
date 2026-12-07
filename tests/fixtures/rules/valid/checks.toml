@@ -1,0 +1,16 @@
+# Test rules for the rules engine. Not real checklist content.
+
+[[rule]]
+id = "test.security-policy"
+title = "Security policy"
+summary = "The repository has a security policy that explains how to report vulnerabilities."
+kind = "check"
+applies_if = { any = [
+    { question = "test.eu-market", in = ["yes"] },
+    { question = "test.connected", in = ["yes"] },
+] }
+check = { type = "file_exists", paths = ["SECURITY.md", ".github/SECURITY.md"] }
+severity = "high"
+evidence = ["The security policy file.", "The contact address it names."]
+cra_ref = [{ annex = "I", part = "II", paragraph = 5 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }

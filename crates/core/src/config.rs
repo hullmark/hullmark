@@ -139,7 +139,7 @@ fn read(path: &Path, follow_symlinks: bool) -> Result<Option<Config>> {
 
 /// The parser message, shortened and escaped, with " (line L, column C)".
 /// The message may quote keys and values from the file.
-fn parser_message(err: &toml::de::Error, text: &str) -> String {
+pub(crate) fn parser_message(err: &toml::de::Error, text: &str) -> String {
     let raw = err.message();
     let mut message: String = raw.chars().take(MAX_MESSAGE_CHARS).collect();
     if message.len() < raw.len() {
