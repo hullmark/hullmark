@@ -6,6 +6,7 @@
 pub mod config;
 mod error;
 mod file;
+pub mod kev;
 #[cfg(feature = "net")]
 pub mod net;
 pub mod policy;

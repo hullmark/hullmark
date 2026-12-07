@@ -135,7 +135,8 @@ impl CliError {
             | Self::Core(E::OfflineCacheMiss { .. })
             | Self::Core(E::Network { .. })
             | Self::Core(E::HttpStatus { .. })
-            | Self::Core(E::ResponseTooLarge { .. }) => Exit::Io,
+            | Self::Core(E::ResponseTooLarge { .. })
+            | Self::Core(E::KevInvalid { .. }) => Exit::Io,
         }
     }
 
@@ -221,6 +222,9 @@ impl CliError {
             }
             Self::Core(E::ResponseTooLarge { .. }) => {
                 "the response exceeds a safety limit; try again later, and report it if it persists"
+            }
+            Self::Core(E::KevInvalid { .. }) => {
+                "a damaged catalog is never cached; try again later (in offline mode, run once without --offline to download it again), and report it if it persists (https://github.com/hullmark/hullmark/issues)"
             }
         }
     }
@@ -358,6 +362,9 @@ mod tests {
                 host: "api.github.com",
                 limit: 1,
             },
+            E::KevInvalid {
+                message: "count is 2, but the catalog has 1 entries".to_owned(),
+            },
         ] {
             let err = CliError::from(err);
             assert_eq!(err.exit(), Exit::Io, "{err}");
@@ -367,6 +374,13 @@ mod tests {
             host: "api.osv.dev",
         });
         assert!(offline.report().contains("--offline"));
+        let kev = CliError::from(E::KevInvalid {
+            message: "invalid cveID `x`".to_owned(),
+        });
+        assert!(
+            kev.report()
+                .starts_with("error: invalid CISA KEV catalog: invalid cveID")
+        );
     }
 
     #[test]
