@@ -22,6 +22,8 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 # Blocking HTTP client. TLS is rustls with the `ring` provider and the
 # operating system's certificate verifier; no aws-lc, no OpenSSL, no gzip.
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+# SHA-256 for the names of cache files.
+sha2 = { version = "0.11", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [workspace.lints.rust]

@@ -2,6 +2,7 @@
 
 mod error;
 mod generate;
+mod net;
 mod sbom;
 mod settings;
 mod syft;

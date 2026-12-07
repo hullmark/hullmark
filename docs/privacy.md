@@ -53,11 +53,20 @@ Hullmark reads the proxy from the first of these environment variables that is s
 - The proxy sees the host name and port of each request and the `User-Agent` header, and resolves the host name itself. A user name and password in the proxy URL (`http://user:password@proxy:3128`) are sent to the proxy with Basic authentication; with an `http://` proxy URL they travel in plain text to the proxy, with `https://` they are encrypted.
 - The request and the response travel encrypted between hullmark and the service, so the proxy cannot read them, unless your trust store contains a certificate authority of a proxy that intercepts TLS.
 
+## Cache
+
+The network layer keeps responses from the services above in a local cache, so that repeated runs do not ask again and offline mode can work with data from an earlier run. No command sends requests yet, so nothing is cached yet; the cache is in place for the vulnerability lookups that come next.
+
+- **Where:** the directory passed with `--cache-dir`, otherwise `cache_dir` from `hullmark.toml` (see [configuration](configuration.md)), otherwise the system cache directory: `$XDG_CACHE_HOME/hullmark` or `~/.cache/hullmark` on Linux and other Unix systems, `~/Library/Caches/hullmark` on macOS, `%LOCALAPPDATA%\hullmark\cache` on Windows. Hullmark writes nowhere else for the cache.
+- **What:** one file per request with the response body (the public vulnerability data), its status, the `Content-Type`, `ETag` and `Last-Modified` headers and the time it was fetched. Only successful (2xx) responses are stored. The file name is a SHA-256 hash of the request (method, URL and body), so no package name or other text from your project appears in a file name; the request itself, which for OSV holds package identifiers from your SBOM, is not stored.
+- **Permissions:** on Unix, directories hullmark creates for the cache get mode 0700 and cache files mode 0600, so other users cannot read them. An existing directory keeps its permissions. A cache directory that is a symbolic link or not a directory is refused.
+- **Lifetime:** an entry is used without asking the service again for 24 hours. After that the request is sent again and a successful response replaces the entry. If that request fails, the command stops with the error: older data is not used without you asking for it with `--offline`.
+- **Untrusted files:** cache files are read as untrusted input. A file that is not a regular file, is larger than the response size limit, is damaged, has another format or a time in the future is ignored and fetched again.
+- **Clearing:** delete the cache directory, or the files in it, at any time; hullmark recreates what it needs.
+
 ## Offline mode
 
-With `--offline` (or `offline = true` in `hullmark.toml`), hullmark sends no request at all. A command that needs data from the network then stops with an error (exit code 3) instead of silently reporting fewer results.
-
-A local cache of downloaded vulnerability data, with a 24-hour lifetime, will follow, so that offline mode can work with data from an earlier run and tell you how old it is.
+With `--offline` (or `offline = true` in `hullmark.toml`), hullmark sends no request at all and uses only the cache. A command that uses cached data in offline mode will print a warning with the age of the data, for example `warning: using cached data from api.osv.dev that is 30 hours old (offline mode; cache directory from --cache-dir)`; data of any age is used. If the cache has no entry for a request, the command stops with an error (exit code 3) instead of silently reporting fewer results. Offline mode does not create the cache directory. The warning names where the cache directory came from, because `offline = true` and `cache_dir` in a `hullmark.toml` from the repository being checked could point a run at cached data planted in that repository.
 
 ## External tools
 

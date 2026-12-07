@@ -1,8 +1,8 @@
 //! Effective settings: command-line flags over `hullmark.toml` over defaults.
 
 use std::ffi::OsStr;
-use std::path::PathBuf;
 
+use hullmark_core::net::CacheLocation;
 use hullmark_core::{Config, OutputFormat};
 
 use crate::GlobalArgs;
@@ -22,7 +22,8 @@ pub enum Verbosity {
 pub struct Settings {
     pub format: OutputFormat,
     pub offline: bool,
-    pub cache_dir: Option<PathBuf>,
+    /// `--cache-dir`, else `cache_dir` from the file, else the system's.
+    pub cache: CacheLocation,
     pub color: bool,
     pub verbosity: Verbosity,
 }
@@ -37,7 +38,14 @@ pub fn resolve(args: &GlobalArgs, file: &Config, no_color_env: Option<&OsStr>) -
             .or(file.format)
             .unwrap_or_default(),
         offline: args.offline || file.offline.unwrap_or(false),
-        cache_dir: args.cache_dir.clone().or_else(|| file.cache_dir.clone()),
+        cache: match (&args.cache_dir, &file.cache_dir) {
+            (Some(dir), _) => CacheLocation::Flag(dir.clone()),
+            (None, Some(dir)) => CacheLocation::ConfigFile {
+                dir: dir.clone(),
+                base: file.base_dir.clone(),
+            },
+            (None, None) => CacheLocation::System,
+        },
         color: color_enabled(args.no_color, no_color_env),
         verbosity: match (args.quiet, args.verbose) {
             (true, _) => Verbosity::Quiet,
@@ -57,6 +65,7 @@ pub fn color_enabled(no_color_flag: bool, no_color_env: Option<&OsStr>) -> bool 
 mod tests {
     use super::*;
     use crate::FormatArg;
+    use std::path::PathBuf;
 
     #[test]
     fn no_color_env_and_flag() {
@@ -71,7 +80,7 @@ mod tests {
         let s = resolve(&GlobalArgs::default(), &Config::default(), None);
         assert_eq!(s.format, OutputFormat::Table);
         assert!(!s.offline);
-        assert_eq!(s.cache_dir, None);
+        assert_eq!(s.cache, CacheLocation::System);
         assert!(s.color);
         assert_eq!(s.verbosity, Verbosity::Normal);
     }
@@ -81,12 +90,19 @@ mod tests {
         let file = Config {
             format: Some(OutputFormat::Markdown),
             offline: Some(true),
-            cache_dir: Some(PathBuf::from("from-file")),
+            cache_dir: Some(PathBuf::from("project/from-file")),
+            base_dir: PathBuf::from("project"),
         };
         let s = resolve(&GlobalArgs::default(), &file, None);
         assert_eq!(s.format, OutputFormat::Markdown);
         assert!(s.offline);
-        assert_eq!(s.cache_dir, Some(PathBuf::from("from-file")));
+        assert_eq!(
+            s.cache,
+            CacheLocation::ConfigFile {
+                dir: PathBuf::from("project/from-file"),
+                base: PathBuf::from("project"),
+            }
+        );
     }
 
     #[test]
@@ -95,6 +111,7 @@ mod tests {
             format: Some(OutputFormat::Markdown),
             offline: Some(false),
             cache_dir: Some(PathBuf::from("from-file")),
+            base_dir: PathBuf::new(),
         };
         let args = GlobalArgs {
             format: Some(FormatArg::Json),
@@ -106,7 +123,7 @@ mod tests {
         let s = resolve(&args, &file, Some(OsStr::new("1")));
         assert_eq!(s.format, OutputFormat::Json);
         assert!(s.offline);
-        assert_eq!(s.cache_dir, Some(PathBuf::from("from-flag")));
+        assert_eq!(s.cache, CacheLocation::Flag(PathBuf::from("from-flag")));
         assert!(!s.color);
         assert_eq!(s.verbosity, Verbosity::Quiet);
     }

@@ -44,9 +44,14 @@ pub struct Config {
     pub offline: Option<bool>,
     /// Directory for cached vulnerability data.
     ///
-    /// In the file it must be a relative path without `..`; after loading
-    /// it is relative to the directory that contains the file.
+    /// In the file it must be a relative path without `..` that names a
+    /// directory below the file's own (not `.`); after loading it is
+    /// joined to [`Config::base_dir`].
     pub cache_dir: Option<PathBuf>,
+    /// The directory that contains the file, as given (empty for the
+    /// current directory). Set by [`Config::parse`]; not a key in the file.
+    #[serde(skip)]
+    pub base_dir: PathBuf,
 }
 
 impl Config {
@@ -57,8 +62,8 @@ impl Config {
     ///
     /// # Errors
     /// [`Error::ConfigInvalid`] if the text is not valid TOML, has unknown
-    /// keys or invalid values, or if `cache_dir` is empty, absolute or
-    /// contains `..`.
+    /// keys or invalid values, or if `cache_dir` is empty, absolute,
+    /// contains `..` or names the file's own directory (`.`).
     pub fn parse(text: &str, path: &Path) -> Result<Self> {
         let invalid = |message| Error::ConfigInvalid {
             path: path.to_path_buf(),
@@ -66,17 +71,19 @@ impl Config {
         };
         let mut config: Self =
             toml::from_str(text).map_err(|e| invalid(parser_message(&e, text)))?;
+        config.base_dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         if let Some(dir) = config.cache_dir.take() {
             let relative = dir
                 .components()
                 .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-            if dir.as_os_str().is_empty() || !relative {
+            let below = dir.components().any(|c| matches!(c, Component::Normal(_)));
+            if !relative || !below {
                 return Err(invalid(
-                    "`cache_dir` must be a relative path without `..`".to_owned(),
+                    "`cache_dir` must be a relative path without `..` that names a subdirectory"
+                        .to_owned(),
                 ));
             }
-            let base = path.parent().unwrap_or(Path::new(""));
-            config.cache_dir = Some(base.join(dir));
+            config.cache_dir = Some(config.base_dir.join(dir));
         }
         Ok(config)
     }
@@ -180,6 +187,7 @@ mod tests {
                 format: Some(OutputFormat::Json),
                 offline: Some(true),
                 cache_dir: Some(PathBuf::from("cache")),
+                base_dir: PathBuf::new(),
             }
         );
     }
@@ -225,15 +233,22 @@ mod tests {
     #[test]
     fn cache_dir_is_relative_to_the_file() {
         let config = Config::parse("cache_dir = \"./c\"", Path::new("project/hullmark.toml"));
-        assert_eq!(
-            config.unwrap().cache_dir,
-            Some(PathBuf::from("project/./c"))
-        );
+        let config = config.unwrap();
+        assert_eq!(config.cache_dir, Some(PathBuf::from("project/./c")));
+        assert_eq!(config.base_dir, PathBuf::from("project"));
     }
 
     #[test]
     fn cache_dir_must_stay_below_the_file() {
-        for dir in ["/tmp/cache", "../cache", "a/../../b", ""] {
+        for dir in [
+            "/tmp/cache",
+            "../cache",
+            "a/../../b",
+            "",
+            ".",
+            "./.",
+            "a/..",
+        ] {
             let msg = message(parse(&format!("cache_dir = \"{dir}\"")).unwrap_err());
             assert!(msg.contains("cache_dir"), "{dir}: {msg}");
         }

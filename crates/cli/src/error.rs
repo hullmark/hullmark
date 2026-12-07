@@ -113,11 +113,14 @@ impl CliError {
             | Self::Core(E::ConfigInvalid { .. })
             | Self::Core(E::SbomInvalid { .. })
             | Self::Core(E::SbomTooLarge { .. })
-            | Self::Core(E::SbomUnsupported { .. }) => Exit::Usage,
+            | Self::Core(E::SbomUnsupported { .. })
+            | Self::Core(E::NoCacheDir { .. })
+            | Self::Core(E::CacheDir { .. }) => Exit::Usage,
             Self::ToolFailed { .. }
             | Self::ToolWorkdir(_)
             | Self::Write { .. }
             | Self::Core(E::Io { .. })
+            | Self::Core(E::CacheIo { .. })
             | Self::Core(E::HostNotAllowed { .. })
             | Self::Core(E::OfflineCacheMiss { .. })
             | Self::Core(E::Network { .. })
@@ -167,6 +170,15 @@ impl CliError {
                 "supported formats: CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3"
             }
             Self::Core(E::Io { .. }) => "check the file permissions",
+            Self::Core(E::NoCacheDir { .. }) => {
+                "pass a cache directory with --cache-dir, or set HOME (LOCALAPPDATA on Windows)"
+            }
+            Self::Core(E::CacheDir { .. }) => {
+                "pass another directory with --cache-dir, or change `cache_dir` in hullmark.toml; symbolic links are not used as the cache directory"
+            }
+            Self::Core(E::CacheIo { .. }) => {
+                "check the permissions of the cache directory and the free disk space, or pass another directory with --cache-dir"
+            }
             Self::Core(E::HostNotAllowed { .. }) => {
                 "this is a bug in hullmark; please report it (https://github.com/hullmark/hullmark/issues)"
             }
@@ -174,14 +186,14 @@ impl CliError {
                 "run once without --offline (and without `offline = true` in hullmark.toml) to download the data"
             }
             Self::Core(E::Network { .. }) => {
-                "check the internet connection and the proxy settings (ALL_PROXY, HTTPS_PROXY, HTTP_PROXY, NO_PROXY; only HTTP(S) CONNECT proxies are supported), then try again"
+                "check the internet connection and the proxy settings (ALL_PROXY, HTTPS_PROXY, HTTP_PROXY, NO_PROXY; only HTTP(S) CONNECT proxies are supported), then try again; --offline uses data cached by an earlier run"
             }
             Self::Core(E::HttpStatus {
                 retry_after: Some(_),
                 ..
             }) => "the service asked to wait longer than hullmark waits; try again after that time",
             Self::Core(E::HttpStatus { status, .. }) if *status == 429 || *status >= 500 => {
-                "the service may be unavailable or rate-limiting requests; try again later"
+                "the service may be unavailable or rate-limiting requests; try again later, or use data cached by an earlier run with --offline"
             }
             Self::Core(E::HttpStatus { .. }) => {
                 "unexpected response from the service; please report it with the message above (https://github.com/hullmark/hullmark/issues)"
@@ -358,6 +370,28 @@ mod tests {
             reason: "SOCKS proxies are not supported".to_owned(),
         });
         assert!(network.hint().contains("HTTP(S) CONNECT"));
+    }
+
+    #[test]
+    fn cache_errors_map_to_exit_codes() {
+        let config = CliError::from(E::CacheDir {
+            path: PathBuf::from("project/link\u{1b}[2J\n::error::x"),
+            reason: "it is a symbolic link",
+        });
+        assert_eq!(config.exit(), Exit::Usage);
+        let report = config.report();
+        assert_eq!(report.lines().count(), 2, "{report}");
+        assert!(!report.contains('\u{1b}'), "{report}");
+        assert!(config.hint().contains("--cache-dir"));
+        let unknown = CliError::from(E::NoCacheDir { variable: "HOME" });
+        assert_eq!(unknown.exit(), Exit::Usage);
+        assert!(unknown.report().contains("HOME"));
+        let io = CliError::from(E::CacheIo {
+            path: PathBuf::from("cache"),
+            source: std::io::Error::from(std::io::ErrorKind::StorageFull),
+        });
+        assert_eq!(io.exit(), Exit::Io);
+        assert!(io.hint().contains("disk space"));
     }
 
     #[test]
