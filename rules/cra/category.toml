@@ -7,7 +7,7 @@ id = "category.important-class-i"
 title = "Important product, class I (Annex III)"
 summary = "A product whose core functionality falls within a class I category of Annex III is an important product and follows the conformity assessment procedures of Article 32(2)."
 kind = "question"
-question = "Is the core functionality of the product one of these: identity management or privileged access management (including authentication and access control readers, also biometric); standalone or embedded browser; password manager; software that searches for, removes or quarantines malware; product with VPN function; network management system; security information and event management (SIEM); boot manager; public key infrastructure or digital certificate issuance software; physical or virtual network interface; operating system; router, internet-connected modem or switch; microprocessor, microcontroller, ASIC or FPGA with security functions; smart home general purpose virtual assistant; smart home product with security functions (such as smart door locks, security cameras, baby monitoring systems and alarm systems); internet-connected toy with social interaction or location tracking features; personal wearable for health monitoring that is not a medical device, or wearable intended for children?"
+question = "Is the core functionality of the product one of these: identity management or privileged access management (including authentication and access control readers, also biometric); standalone or embedded browser; password manager; software that searches for, removes or quarantines malware; product with VPN function; network management system; security information and event management (SIEM); boot manager; public key infrastructure or digital certificate issuance software; physical or virtual network interface; operating system; router, internet-connected modem or switch; microprocessor, microcontroller, ASIC or FPGA with security functions; smart home general purpose virtual assistant; smart home product with security functions (such as smart door locks, security cameras, baby monitoring systems and alarm systems); internet-connected toy covered by Directive 2009/48/EC with social interaction features (such as speaking or filming) or location tracking features; personal wearable for health monitoring that is not a medical device, or wearable intended for children?"
 answers = [
     { id = "yes", label = "Yes" },
     { id = "no", label = "No" },
@@ -56,7 +56,7 @@ evidence = ["Product description stating its core functionality."]
 severity = "high"
 cra_ref = [{ article = 7, paragraph = 1 }, { annex = "III" }, { article = 32, paragraph = 3 }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "Article 32(3) routes: module B with module C, module H, or a European cybersecurity certification scheme at level 'substantial' or higher where available and applicable. The technical descriptions are in Implementing Regulation (EU) 2025/2392."
+notes = "Article 32(3) routes: module B with module C, module H, or a European cybersecurity certification scheme at level 'substantial' or higher where available and applicable. Article 32(5): free and open-source software in Annex III, class II included, may use any route of Article 32(1) if its technical documentation is public; the Commission guidance C/2026/6013 (not binding, point 148) reads it the same way. The technical descriptions are in Implementing Regulation (EU) 2025/2392."
 
 [[rule]]
 id = "category.critical"

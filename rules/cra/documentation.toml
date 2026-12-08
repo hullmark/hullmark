@@ -87,7 +87,7 @@ applies_if = { all = [
     { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
 ] }
 evidence = ["A documentation index mapped to the points of Annex VII."]
-severity = "medium"
+severity = "high"
 cra_ref = [
     { article = 13, paragraph = 12 },
     { article = 31, paragraph = 1 },
@@ -122,7 +122,7 @@ applies_if = { all = [
     { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
 ] }
 evidence = ["The signed declaration.", "The internet address of the full declaration."]
-severity = "medium"
+severity = "high"
 cra_ref = [
     { article = 13, paragraph = 12 },
     { article = 13, paragraph = 20 },
@@ -159,7 +159,7 @@ applies_if = { all = [
     { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
 ] }
 evidence = ["The website section or declaration with the CE marking.", "The notified body number, where module H applies."]
-severity = "medium"
+severity = "high"
 cra_ref = [
     { article = 13, paragraph = 12 },
     { article = 30, paragraph = 1 },

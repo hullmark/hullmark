@@ -31,9 +31,11 @@ cra_ref = [
     { article = 13, paragraph = 3 },
     { article = 13, paragraph = 4 },
     { annex = "VII", paragraph = 3 },
+    { article = 13, paragraph = 1 },
+    { annex = "I", part = "I", paragraph = 1 },
 ]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "Annex I Part I(2) applies its requirements on the basis of this assessment and where applicable. Article 13(4): where a requirement does not apply, the technical documentation gives a clear justification."
+notes = "Article 13(1): products are designed, developed and produced in line with the essential requirements of Annex I Part I. Annex I Part I(1) asks for an appropriate level of cybersecurity based on the risks, and Annex I Part I(2) applies its requirements on the basis of this assessment and where applicable. Article 13(4): where a requirement does not apply, the technical documentation gives a clear justification. The Commission guidance C/2026/6013 (not binding, points 164 to 166) explains that point (1) covers risks not addressed by the other requirements. For products designed before 11 December 2027 but placed on the market later, the guidance (section 2.7) says no redesign is needed where this assessment shows that the existing measures are adequate."
 
 [[rule]]
 id = "annex1.no-known-exploitable-vulns"
@@ -129,7 +131,7 @@ id = "annex1.protection"
 title = "Access control, confidentiality and integrity"
 summary = "Products protect against unauthorised access with appropriate control mechanisms and report possible unauthorised access, protect the confidentiality of stored, transmitted or processed data (for example by encryption at rest and in transit), and protect the integrity of data, commands, programs and configuration, reporting on corruption."
 kind = "question"
-question = "Does the product use appropriate authentication, identity or access management, protect the confidentiality of relevant data at rest and in transit with state of the art mechanisms, and protect data, commands, programs and configuration against unauthorised changes?"
+question = "Does the product use appropriate authentication, identity or access management and report on possible unauthorised access, protect the confidentiality of relevant data at rest and in transit with state of the art mechanisms, and protect data, commands, programs and configuration against unauthorised changes, reporting on corruption?"
 answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },

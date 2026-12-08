@@ -37,7 +37,7 @@ cra_ref = [
     { article = 71, paragraph = 2 },
 ]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "Deadlines run from the moment the manufacturer becomes aware. The early warning names, where applicable, the Member States where the product is made available. The 72-hour notification and the final report are needed unless the information was already given. Article 3(42): actively exploited means there is reliable evidence that a malicious actor has exploited the vulnerability in a system without the owner's permission. The CSIRT may ask for an intermediate status report (Article 14(6)). Missing the 24-hour deadline is not fined for micro and small enterprises (Article 64(10)(a)); the duty to report remains. The Commission guidance C/2026/6013 (not binding) explains when a manufacturer becomes aware and that no reports are expected for exploitation known before 11 September 2026."
+notes = "Deadlines run from the moment the manufacturer becomes aware. The early warning names, where applicable, the Member States where the product is made available. The 72-hour notification and the final report are needed unless the information was already given. Article 3(42): actively exploited means there is reliable evidence that a malicious actor has exploited the vulnerability in a system without the owner's permission. The CSIRT may ask for an intermediate status report (Article 14(6)). Missing the 24-hour deadline is not fined for micro and small enterprises (Article 64(10)(a)); the duty to report remains. The Commission guidance C/2026/6013 (not binding, points 211 to 217) explains when a manufacturer becomes aware, and that a manufacturer that was already aware of the active exploitation before 11 September 2026 does not have to report it retroactively; if it becomes aware of exploitation on or after that date, the duty applies even if the vulnerability was known earlier (point 217; also ENISA FAQ 13, https://www.enisa.europa.eu/node/19439)."
 
 [[rule]]
 id = "report.severe-incident"
@@ -76,7 +76,7 @@ notes = "Article 14(5): an incident is severe if it negatively affects, or can a
 [[rule]]
 id = "report.csirt-and-platform"
 title = "Coordinating CSIRT and access to the reporting platform"
-summary = "Notifications are sent through the single reporting platform to the CSIRT of the Member State of the manufacturer's main establishment in the EU. Without one, the order is: Member State of the authorised representative, then of the importer, then of the distributor with the most products, then where most users are."
+summary = "Notifications are sent through the single reporting platform to the CSIRT of the Member State of the manufacturer's main establishment in the EU. Without one, the order is: the Member State where the authorised representative acts for the most products, then where the importer places the most products on the market, then where the distributor makes the most products available, then where most users are."
 kind = "question"
 question = "Has it been determined which Member State's CSIRT receives your notifications under Article 14(7), and is access to the ENISA single reporting platform set up in advance?"
 answers = [
@@ -98,7 +98,7 @@ evidence = ["A note naming the coordinating CSIRT.", "An account on the single r
 severity = "medium"
 cra_ref = [{ article = 14, paragraph = 7 }, { article = 16 }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "The main establishment is where decisions on cybersecurity are mainly taken, or otherwise where the largest number of EU employees work. ENISA announced the launch of the single reporting platform on 11 September 2026 (https://www.enisa.europa.eu/news/the-cra-single-reporting-platform-is-launched); registration steps were not checked. Article 14(10) lets the Commission set the format and procedure of notifications by implementing act; whether such an act has been adopted was not checked."
+notes = "The main establishment is where decisions on cybersecurity are mainly taken, or otherwise where the largest number of EU employees work. The order for manufacturers without a main establishment in the EU follows the ENISA FAQ on the single reporting platform (https://www.enisa.europa.eu/node/19439, FAQ 18, read on 2026-12-08); ENISA warns that a notification sent to the wrong CSIRT may be invalidated. ENISA announced the launch of the single reporting platform on 11 September 2026 (https://www.enisa.europa.eu/news/the-cra-single-reporting-platform-is-launched); registration steps were not checked. Article 14(10) lets the Commission set the format and procedure of notifications by implementing act; whether such an act has been adopted was not checked."
 
 [[rule]]
 id = "report.inform-users"

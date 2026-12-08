@@ -61,12 +61,12 @@ notes = "Where the manufacturer is established does not decide scope; where the 
 [[rule]]
 id = "scope.commercial-activity"
 title = "Supplied in the course of a commercial activity"
-summary = "Making available means supply in the course of a commercial activity, paid or free of charge. Free and open-source software that its manufacturer does not monetise is not supplied in a commercial activity."
+summary = "Making available means supply in the course of a commercial activity, paid or free of charge (Article 3(22)). The articles do not define a commercial activity; recitals 15 and 18 to 20 explain it. Under recital 18, free and open-source software that its manufacturer does not monetise is not supplied in a commercial activity."
 kind = "question"
 question = "How is this product, or this edition of it, supplied?"
 answers = [
     { id = "paid", label = "For a price: sold, licensed for a fee, or a paid edition" },
-    { id = "monetised", label = "Free of charge but monetised (other paid services, ads, or required personal data processing beyond security or compatibility)" },
+    { id = "monetised", label = "Free of charge but monetised: paid technical support beyond cost recovery, other services monetised through it, or required personal data use beyond security or compatibility" },
     { id = "foss-not-monetised", label = "As free and open-source software that is not monetised" },
     { id = "not-commercial", label = "Otherwise outside a commercial activity" },
     { id = "unsure", label = "Not sure yet" },
@@ -80,7 +80,7 @@ cra_ref = [
     { article = 2, paragraph = 1 },
 ]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "The articles do not define 'commercial activity'. Recital 15 gives indicators: a price for technical support beyond cost recovery, monetisation through other services, or required processing of personal data for purposes other than security, compatibility or interoperability. Recital 15 also says donations without a profit intent are not commercial; recital 18 says financial support, contributions or regular releases alone do not make FOSS commercial; recital 20 says hosting on public repositories or package managers is not by itself making available. In an open-core model, the Commission guidance (C/2026/6013, not binding) treats the paid edition as placed on the market and the free community edition as not placed on the market; answer for the edition you assess."
+notes = "The exclusion of non-monetised free and open-source software rests on the recitals, not on an article; references to recitals cannot be listed in cra_ref and are given here. Recital 15 gives indicators of a commercial activity besides a price for the product: a price for technical support services that does more than recover actual costs, an intention to monetise, for example a software platform through which the manufacturer monetises other services, requiring the processing of personal data as a condition for use for reasons other than security, compatibility or interoperability, and accepting donations that exceed the costs of the product. Recital 18 says that how FOSS is developed or financed does not by itself decide the matter; recital 19 covers open-source software stewards (see scope.oss-steward); recital 20 says hosting on public repositories or package managers is not by itself making available. The Commission guidance C/2026/6013 (https://data.europa.eu/eli/C/2026/6013/oj, not binding, read on 2026-12-08) adds: optional paid professional services next to freely available FOSS do not by themselves make it commercial, while a paid edition, or access conditioned on payment, is placed on the market (points 52 and 55 to 58); an app through which the publisher monetises other products or services, for example through advertisements, commission or subscription fees, is placed on the market (example 14). In an open-core model, the guidance treats the paid edition as placed on the market and the free community edition as not placed on the market (point 52); answer for the edition you assess."
 
 [[rule]]
 id = "scope.oss-steward"
@@ -93,7 +93,7 @@ answers = [
     { id = "no", label = "No" },
     { id = "unsure", label = "Not sure yet" },
 ]
-applies_if = { all = [{ question = "scope.commercial-activity", in = ["foss-not-monetised"] }] }
+applies_if = { all = [{ question = "scope.commercial-activity", in = ["foss-not-monetised", "unsure"] }] }
 evidence = ["Type of organisation and its role in the project (hosting, governance, steering development)."]
 severity = "medium"
 cra_ref = [
@@ -109,7 +109,7 @@ id = "scope.web-only"
 title = "Only a remotely accessed service"
 summary = "Software that runs only remotely and is used through a browser or remote API is not in itself a product with digital elements under the Commission guidance; it can still be remote data processing of another product."
 kind = "question"
-question = "Is the offering used only through a web browser or a remote API, with no software or device supplied by you running on the user's side?"
+question = "Is the offering used only through a web browser or a remote API, with no software or device supplied by you running on the user's side (scripts that your web pages run in the browser do not count; a browser extension or an installed app does)?"
 answers = [
     { id = "yes", label = "Yes, it is only a remote service" },
     { id = "no", label = "No, software or a device runs on the user's side" },
@@ -120,7 +120,7 @@ evidence = ["Delivery model; whether any client, browser extension, desktop or m
 severity = "high"
 cra_ref = [{ article = 3, paragraph = 1 }, { article = 3, paragraph = 2 }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "No article excludes SaaS by name. This follows from the definitions in Article 3(1) and 3(2), from recital 12 (cloud services such as SaaS, PaaS and IaaS fall under Directive (EU) 2022/2555) and from the Commission guidance C/2026/6013 (not binding). Under that guidance, browser extensions, locally installed apps and mobile apps from app stores run on the user's device and are products. If you also supply a product that needs this service to perform a function, the service is part of that product as remote data processing (see scope.rdps)."
+notes = "No article excludes SaaS by name. This follows from the definitions in Article 3(1) and 3(2), from recital 12 (cloud services such as SaaS, PaaS and IaaS fall under Directive (EU) 2022/2555) and from the Commission guidance C/2026/6013 (not binding). Under that guidance (points 20 and 21, examples 3 to 6), browser extensions, locally installed apps (also when built with web technologies) and mobile apps from app stores run on the user's device and are products, while web applications, including progressive web apps, used only through a browser are not; websites are not products even though some of their code runs in the browser, unless they support the functions of a product. If you also supply a product that needs this service to perform a function, the service is part of that product as remote data processing (see scope.rdps)."
 
 [[rule]]
 id = "scope.rdps"
@@ -197,14 +197,14 @@ notes = "The national security exclusion needs the word 'exclusively': products 
 [[rule]]
 id = "scope.manufacturer-role"
 title = "Your role for this product"
-summary = "The manufacturer develops or manufactures the product, or has it developed, and markets it under its own name or trademark. Anyone who substantially modifies a product and makes it available is treated as a manufacturer. Importers and distributors have other duties."
+summary = "The manufacturer develops or manufactures the product, or has it developed, and markets it under its own name or trademark. Anyone who substantially modifies a product and makes it available is treated as a manufacturer. An importer or distributor that places a product on the market under its own name or trademark, or substantially modifies it, is also treated as a manufacturer. Other importers and distributors have other duties."
 kind = "question"
 question = "What is your role for this product?"
 answers = [
-    { id = "manufacturer", label = "We develop it or have it developed and market it under our name or trademark" },
-    { id = "substantial-modifier", label = "We substantially modify someone else's product and make it available" },
-    { id = "importer", label = "Importer" },
-    { id = "distributor", label = "Distributor" },
+    { id = "manufacturer", label = "We develop it or have it developed and market it under our name or trademark (also as an importer or distributor that sells it under our own name or trademark)" },
+    { id = "substantial-modifier", label = "We substantially modify someone else's product and make it available (also as an importer or distributor)" },
+    { id = "importer", label = "Importer, not under our own name or trademark and without substantial modification" },
+    { id = "distributor", label = "Distributor, not under our own name or trademark and without substantial modification" },
     { id = "unsure", label = "Not sure yet" },
 ]
 applies_if = { all = [
@@ -222,19 +222,20 @@ cra_ref = [
     { article = 3, paragraph = 13 },
     { article = 22, paragraph = 1 },
     { article = 22, paragraph = 2 },
+    { article = 21 },
 ]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "This checklist covers manufacturer duties only. Importers (Article 19) and distributors (Article 20) have separate duties that are not covered here. Under Article 22(2), whoever substantially modifies a product has the duties of Articles 13 and 14 for the modified part, or for the whole product if the modification affects its cybersecurity as a whole."
+notes = "This checklist covers manufacturer duties only. Importers (Article 19) and distributors (Article 20) have separate duties that are not covered here. Article 21: an importer or distributor that places a product on the market under its own name or trademark, or carries out a substantial modification of a product already on the market, is considered a manufacturer and has the duties of Articles 13 and 14; the Commission guidance C/2026/6013 (not binding, points 91(a), 114 and 117) confirms this for substantial modifications. Under Article 22(2), whoever substantially modifies a product has the duties of Articles 13 and 14 for the modified part, or for the whole product if the modification affects its cybersecurity as a whole."
 
 [[rule]]
 id = "scope.placed-before-2027"
-title = "Only versions placed on the market before 11 December 2027"
-summary = "Products placed on the market before 11 December 2027 are subject to the CRA only if they are substantially modified after that date. The reporting duties of Article 14 apply to them anyway, from 11 September 2026."
+title = "Only units or versions already placed on the market before 11 December 2027"
+summary = "Products placed on the market before 11 December 2027 are subject to the CRA only if they are substantially modified after that date; the reporting duties of Article 14 apply to them anyway, from 11 September 2026. Placing on the market concerns each individual product, not a type or model: a hardware unit first supplied in the EU from 11 December 2027 is covered even if its design is older. For standalone software, the Commission guidance treats all copies of a version as placed on the market when that version is first offered."
 kind = "question"
-question = "From 11 December 2027 on, will you only supply versions of this product that were placed on the market before that date and are not substantially modified afterwards?"
+question = "From 11 December 2027 on, will everything you supply in the EU for this product already have been placed on the market before that date: for hardware, and for software that a device needs to work, only units already supplied in the EU before then (units still in your own stock count as new); for standalone software, only versions first offered in the EU before then and not substantially modified since?"
 answers = [
-    { id = "legacy-only", label = "Yes, only versions placed before 11 December 2027, without substantial modification" },
-    { id = "new-versions", label = "No, we will place new or substantially modified versions from 11 December 2027 on" },
+    { id = "legacy-only", label = "Yes, only units and versions already placed on the market before 11 December 2027, without substantial modification" },
+    { id = "new-versions", label = "No, we will place new units, new versions or substantially modified versions from 11 December 2027 on" },
     { id = "unsure", label = "Not sure yet" },
 ]
 applies_if = { all = [
@@ -246,15 +247,17 @@ applies_if = { all = [
     { question = "scope.sector-exclusion", in = ["none", "unsure"] },
     { question = "scope.other-exclusions", in = ["none", "unsure"] },
 ] }
-evidence = ["Release dates of the versions; release plan; change history."]
+evidence = ["Release dates of the software versions; release plan; change history.", "For hardware: delivery records showing when each unit was first supplied in the EU; production and stock plan."]
 severity = "high"
 cra_ref = [
     { article = 69, paragraph = 2 },
     { article = 69, paragraph = 3 },
     { article = 71, paragraph = 2 },
+    { article = 3, paragraph = 21 },
+    { article = 3, paragraph = 30 },
 ]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "If the answer is 'legacy-only', only the reporting rules apply. Article 71(2): the regulation applies from 11 December 2027, Article 14 from 11 September 2026. The regulation does not define for each software update whether it is a substantial modification; the Commission guidance C/2026/6013 (not binding) explains this and treats each substantially modified software version as newly placed on the market."
+notes = "If the answer is 'legacy-only', this checklist shows only the reporting rules. Article 71(2): the regulation applies from 11 December 2027, Article 14 from 11 September 2026; Article 69(3): Article 14 also covers products placed on the market before 11 December 2027. Article 3(21): placing on the market is the first making available in the EU. The Commission guidance C/2026/6013 (https://data.europa.eu/eli/C/2026/6013/oj, not binding, read on 2026-12-08) explains: placing on the market refers to each individual product, not to a type, citing section 2.3 of the Blue Guide 2022 (OJ C 247, 29.6.2022) (point 11); units made to a type or model designed before 11 December 2027 but placed on the market after that date are covered, need no redesign where the risk assessment shows adequate existing measures, but still need conformity assessment, the EU declaration of conformity, CE marking and the vulnerability handling of Annex I Part II (section 2.7, points 33 to 39); all copies of a standalone software version are placed on the market when that version is first offered, and updates that are not substantial modifications do not change that date (points 13 to 15, examples 1 and 2); this does not apply to software combined with hardware, which is placed with the hardware units (points 16 and 25); products placed before 11 December 2027 do not have to meet Annex I Part II (point 210). The guidance does not apply points 13 to 15 to Article 69(2) in so many words; the software part of the question is our reading of them. Whether a software update is a substantial modification (Article 3(30)) is assessed case by case (guidance section 4.3); each substantially modified version is newly placed on the market."
 
 [[rule]]
 id = "scope.enterprise-size"
