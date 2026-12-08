@@ -28,13 +28,17 @@
 //! whatever the scope. `CONTAINS` is not a dependency: SBOMs of a
 //! directory use it for every package found, direct or not.
 //!
-//! If the described package declares no dependencies (in Syft SBOMs of a
-//! directory it is the directory, a `FILE` package that only `CONTAINS`
-//! the packages), or several or no packages are described, direct
-//! dependencies are found from the dependency relationships between the
-//! packages with the rule in [`super::graph`]: what a package that no
-//! package depends on depends on is direct. Other relationship types,
-//! including `CONTAINS`, are not part of that graph.
+//! If nothing is described, or the only described element is a directory
+//! and declares no dependencies (in Syft SBOMs of a directory it is a
+//! `FILE` package that only `CONTAINS` the packages; an element that is
+//! not a package counts the same), direct dependencies are found from the
+//! dependency relationships between the packages with the rule in
+//! [`super::graph`]: what a package that no package depends on depends on
+//! is direct. Other relationship types, including `CONTAINS`, are not
+//! part of that graph. A described package without dependencies, or
+//! several described packages, leave `direct` unknown; `product
+//! DEPENDS_ON NONE` declares that there are none, so every package is not
+//! direct.
 //!
 //! Packages are streamed as in the CycloneDX reader. The document is read
 //! three times: the format probe; the described packages, from
@@ -75,6 +79,7 @@ const DEPENDENCY_OF: [&str; 7] = [
 /// Adds the packages of the SPDX document in `bytes` to `builder`.
 pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
     let mut described = BTreeSet::new();
+    let mut root_package = false;
     stream(bytes, builder, |deserializer, builder| {
         let mut document = Document {
             builder,
@@ -82,6 +87,7 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
             root: None,
             first_pass: true,
             graph: false,
+            root_package: &mut root_package,
         };
         deserializer.deserialize_map(Element(&mut document))
     })?;
@@ -96,21 +102,26 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
             root: root.as_deref(),
             first_pass: false,
             graph: false,
+            root_package: &mut root_package,
         };
         deserializer.deserialize_map(Element(&mut document))
     })?;
-    // SPDX has no entry for a root without dependencies (`DEPENDS_ON
-    // NONE` is recorded as a direct key), so the root is never listed.
-    if builder.wants_graph(false) {
+    // No subject, or one that is a `FILE` package or not a package.
+    let directory_root = described.is_empty() || (root.is_some() && !root_package);
+    if builder.wants_graph(directory_root) {
+        // The first pass finds the edges, the second marks direct ones.
         for _ in 0..2 {
+            if !builder.start_graph_pass() {
+                break;
+            }
             stream(bytes, builder, |deserializer, builder| {
-                builder.start_graph_pass()?;
                 let mut document = Document {
                     builder,
                     described: &mut described,
                     root: None,
                     first_pass: false,
                     graph: true,
+                    root_package: &mut root_package,
                 };
                 deserializer.deserialize_map(Element(&mut document))
             })?;
@@ -129,6 +140,9 @@ struct Document<'a> {
     /// Whether only the graph between packages is read, after the
     /// packages.
     graph: bool,
+    /// Set if the only described element is a package, not of purpose
+    /// `FILE`.
+    root_package: &'a mut bool,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq)]
@@ -185,6 +199,7 @@ impl MapElement for Document<'_> {
                         sharing_product_id: 0,
                     };
                     map.next_value_seed(OrNull(Each(&mut packages)))?;
+                    *self.root_package |= packages.product_seen;
                     let sharing = packages.sharing_product_id;
                     if sharing > 0 {
                         self.builder.warn(format!(

@@ -11,21 +11,22 @@
 //! Direct dependencies: if `metadata.component` has a `bom-ref` and the
 //! `dependencies` graph lists at least one dependency for it, components
 //! it depends on are direct and all other components with a `bom-ref` are
-//! not. An entry for a root package with an empty `dependsOn` says the
-//! package has no dependencies: the graph between components is not used
-//! and `direct` stays unknown.
-//! Otherwise (no root, or no entry for the root, or a root that is a
-//! directory, of type `file` or without a package URL, as in Syft SBOMs
-//! of a directory) direct dependencies are found from the graph between the
-//! components with the rule in [`super::graph`]: what a component that
-//! nothing depends on depends on is direct.
+//! not. If there is no `metadata.component`, or it is of type `file` (a
+//! directory, as in Syft SBOMs of a directory) and lists no dependencies,
+//! direct dependencies are found from the graph between the components
+//! with the rule in [`super::graph`]: what a component that nothing
+//! depends on depends on is direct. Otherwise `direct` is unknown, also
+//! for a root package (`application`, `container`, `firmware`, ...)
+//! without dependencies: an empty `dependsOn` says it has none, and with
+//! no entry the SBOM does not say.
 //!
 //! Components and dependencies are streamed: each list element is counted
 //! and reduced to a [`RawComponent`] as it is read (see [`super::stream`]).
 //! With the format probe, the document is read three times: the probe,
 //! the root `bom-ref` (which may come after the graph), and the components
-//! and graph; twice more for the graph between components if the root
-//! declares no dependencies.
+//! and graph; twice more for the graph between components if needed.
+//! The type of `metadata.component` is read with derived `Deserialize`:
+//! a repeated key or a wrong type there is an error.
 
 use std::fmt;
 
@@ -54,7 +55,6 @@ struct Root {
     bom_ref: Option<String>,
     #[serde(rename = "type")]
     ty: Option<String>,
-    purl: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -79,10 +79,10 @@ struct CdxHash {
 pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
     let head: Head = from_json(bytes)?;
     let root = head.metadata.and_then(|m| m.component);
-    // Syft describes a directory as a `file` without a package URL.
+    // Syft describes the scanned directory as a component of type `file`.
     let directory_root = root
         .as_ref()
-        .is_none_or(|r| r.ty.as_deref() == Some("file") || r.purl.is_none());
+        .is_none_or(|r| r.ty.as_deref() == Some("file"));
     let root = root.and_then(|r| r.bom_ref);
     stream(bytes, builder, |deserializer, builder| {
         deserializer.deserialize_map(Document {
@@ -92,9 +92,12 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
         })
     })?;
     if builder.wants_graph(directory_root) {
+        // The first pass finds the edges, the second marks direct ones.
         for _ in 0..2 {
+            if !builder.start_graph_pass() {
+                break;
+            }
             stream(bytes, builder, |deserializer, builder| {
-                builder.start_graph_pass()?;
                 deserializer.deserialize_map(Document {
                     builder,
                     root: None,
@@ -405,7 +408,6 @@ impl<'de> Visitor<'de> for Dependency<'_> {
         let buffered: usize = depends_on.iter().map(|r| entry_cost(r)).sum();
         self.builder.release(buffered);
         if self.root.is_some() && reference.as_deref() == self.root {
-            self.builder.root_listed();
             for key in depends_on {
                 self.builder.add_direct(key)?;
             }
@@ -415,11 +417,12 @@ impl<'de> Visitor<'de> for Dependency<'_> {
 }
 
 impl Dependency<'_> {
-    /// Reads an entry in a graph pass: the components its references
-    /// resolve to are buffered, as `ref` may come after `dependsOn`.
+    /// Reads an entry in a graph pass. If `ref` comes first, edges are
+    /// recorded as the references are read; otherwise the components they
+    /// resolve to are buffered until `ref` is known.
     fn visit_edges<'de, A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
         let mut reference = None::<String>;
-        let mut targets = Vec::new();
+        let mut buffered = Vec::new();
         // Keys were checked in the first pass; checked again so that the
         // passes read the same entry.
         let mut seen = SeenFields::default();
@@ -430,7 +433,11 @@ impl Dependency<'_> {
             match key {
                 DependencyField::Ref => reference = map.next_value()?,
                 DependencyField::DependsOn => {
-                    targets = map.next_value_seed(OrNull(Targets(&mut *self.builder)))?;
+                    let from = reference.as_deref().map(|r| self.builder.node(r));
+                    buffered = map.next_value_seed(OrNull(Targets {
+                        builder: &mut *self.builder,
+                        from,
+                    }))?;
                 }
                 DependencyField::Other => {
                     map.next_value::<IgnoredAny>()?;
@@ -438,9 +445,9 @@ impl Dependency<'_> {
             }
         }
         self.builder
-            .release(targets.len().saturating_mul(BUFFERED_COST));
+            .release_graph(buffered.len().saturating_mul(BUFFERED_COST));
         if let Some(from) = reference.and_then(|r| self.builder.node(&r)) {
-            for to in targets {
+            for to in buffered {
                 self.builder.edge(from, to);
             }
         }
@@ -448,10 +455,17 @@ impl Dependency<'_> {
     }
 }
 
-/// The `dependsOn` array in a graph pass: the graph nodes of the
-/// references that are component keys, charged to the memory budget. The
-/// caller releases them. Wrap in [`OrNull`].
-struct Targets<'b>(&'b mut Builder);
+/// The `dependsOn` array in a graph pass. With `from` known (`ref` came
+/// first), edges from it are recorded at once and nothing is kept;
+/// otherwise the graph nodes of the references are returned, charged with
+/// [`Builder::charge_graph`] (the caller releases them). Wrap in
+/// [`OrNull`].
+struct Targets<'b> {
+    builder: &'b mut Builder,
+    /// The node of `ref`, if `ref` was read; `Some(None)` if it is not a
+    /// component.
+    from: Option<Option<usize>>,
+}
 
 impl<'de> DeserializeSeed<'de> for Targets<'_> {
     type Value = Vec<usize>;
@@ -470,10 +484,15 @@ impl<'de> Visitor<'de> for Targets<'_> {
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<usize>, A::Error> {
         let mut nodes = Vec::new();
-        while let Some(node) = seq.next_element_seed(Lookup(&*self.0))? {
-            if let Some(node) = node {
-                self.0.retain(BUFFERED_COST)?;
-                nodes.push(node);
+        while let Some(node) = seq.next_element_seed(Lookup(&*self.builder))? {
+            match (node, self.from) {
+                (None, _) | (_, Some(None)) => {}
+                (Some(to), Some(Some(from))) => self.builder.edge(from, to),
+                (Some(to), None) => {
+                    if self.builder.charge_graph(BUFFERED_COST) {
+                        nodes.push(to);
+                    }
+                }
             }
         }
         Ok(nodes)

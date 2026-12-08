@@ -33,7 +33,9 @@ pub const MAX_COMPONENTS: usize = 250_000;
 /// and direct dependency keys are charged the same way. When direct
 /// dependencies are found from the graph between components, each
 /// component with a key is charged 9 bytes more, and references buffered
-/// while an entry of the graph is read 16 bytes each.
+/// while an entry of the graph is read 16 bytes each (sizes on 64-bit
+/// targets). If that does not fit, direct dependencies stay unknown with
+/// a warning; the SBOM is still read.
 ///
 /// Measured with hostile 5 to 50 MiB inputs, peak memory stayed below the
 /// input size plus 130 MB. The budget holds about 190,000 components with
@@ -198,14 +200,19 @@ impl Sbom {
     ///
     /// Direct dependencies are those the SBOM's subject (CycloneDX
     /// `metadata.component`, the only described SPDX package) declares. If
-    /// the graph has no entry for it, or it is a directory (as in Syft
-    /// SBOMs of a directory), they are inferred from the dependency graph between the components: the
+    /// there is no subject, or the subject is a directory (CycloneDX type
+    /// `file`, an SPDX `FILE` package or an element that is not a package,
+    /// as in Syft SBOMs of a directory) and declares no dependencies, they
+    /// are inferred from the dependency graph between the components: the
     /// components no component depends on are taken as roots (usually the
     /// project itself) and left unknown, what they depend on is direct and
-    /// the rest of the graph is not. Components outside the graph stay
-    /// unknown, and so does everything if the graph has no root (every
-    /// component is in a cycle) or no edges. This is a heuristic: with an
-    /// incomplete graph, transitive dependencies can be marked direct.
+    /// the rest of the graph is not. Packages of operating system package
+    /// managers (`deb`, `rpm`, `apk`, `alpm`, `opkg`) are never roots and
+    /// stay unknown. Components outside the graph stay unknown, and so
+    /// does everything if the graph has no root (every component is in a
+    /// cycle), no edges, or does not fit in the memory budget. This is a
+    /// heuristic: with an incomplete graph, transitive dependencies can be
+    /// marked direct.
     ///
     /// # Errors
     ///
@@ -220,8 +227,8 @@ impl Sbom {
     /// - [`Error::SbomInvalid`] if the document is not valid JSON, is
     ///   nested deeper than the JSON parser allows (128 levels), a field
     ///   has the wrong type, or a key is repeated in a component or
-    ///   package, in an entry of `dependencies` or `relationships`, or at
-    ///   the top level;
+    ///   package, in CycloneDX `metadata.component`, in an entry of
+    ///   `dependencies` or `relationships`, or at the top level;
     /// - [`Error::SbomUnsupported`] if the format or version is not one of
     ///   the above.
     pub fn from_json_bytes_with_limits(
@@ -455,8 +462,10 @@ pub(super) struct Builder {
     suppressed: usize,
     elements: usize,
     references: usize,
-    /// Whether the graph has an entry for the root, even an empty one.
-    root_listed: bool,
+    /// Bytes charged for the graph, returned if it is dropped.
+    graph_charged: usize,
+    /// Whether the graph did not fit in the budget and was dropped.
+    graph_dropped: bool,
     fatal: Option<Error>,
 }
 
@@ -473,7 +482,8 @@ impl Builder {
             suppressed: 0,
             elements: 0,
             references: 0,
-            root_listed: false,
+            graph_charged: 0,
+            graph_dropped: false,
             fatal: None,
         }
     }
@@ -561,35 +571,66 @@ impl Builder {
         Ok(())
     }
 
-    /// Records that the graph has an entry for the root. An entry without
-    /// dependencies then says that the root has none.
-    pub fn root_listed(&mut self) {
-        self.root_listed = true;
-    }
-
     /// Whether direct dependencies should be found from the graph between
-    /// components: the root declared none, either because it has no entry
-    /// in the graph or because it is a directory (`directory_root`), not a
-    /// package; and the document has dependency references and components
-    /// with a key.
+    /// components: there is no root or it is a directory
+    /// (`directory_root`), it declared no dependencies, and the document
+    /// has dependency references and components with a key.
     pub fn wants_graph(&self, directory_root: bool) -> bool {
-        self.direct_keys.is_empty()
-            && (directory_root || !self.root_listed)
+        directory_root
+            && self.direct_keys.is_empty()
             && self.references > 0
             && self.keys.iter().any(Option::is_some)
     }
 
-    /// Indexes the components for [`Builder::edge`], before the first
-    /// graph pass; calls after the first start the second pass.
-    pub fn start_graph_pass<E: de::Error>(&mut self) -> Result<(), E> {
+    /// Indexes the components for [`Builder::edge`] before the first graph
+    /// pass, and starts the second on the next call. Returns `false` if
+    /// the graph was dropped: the pass is not needed.
+    pub fn start_graph_pass(&mut self) -> bool {
+        if self.graph_dropped {
+            return false;
+        }
         if let Some(graph) = &mut self.graph {
             graph.start_marking();
-            return Ok(());
+            return true;
         }
         let nodes = self.keys.iter().filter(|k| k.is_some()).count();
-        self.retain(nodes.saturating_mul(graph::NODE_COST))?;
-        self.graph = Some(Graph::new(&self.keys));
-        Ok(())
+        if !self.charge_graph(nodes.saturating_mul(graph::NODE_COST)) {
+            return false;
+        }
+        self.graph = Some(Graph::new(&self.keys, &self.components));
+        true
+    }
+
+    /// Charges `bytes` for the graph to the memory budget. If they do not
+    /// fit, the graph is dropped with a warning, its charges are returned
+    /// and `false` is returned: reading goes on without it.
+    pub fn charge_graph(&mut self, bytes: usize) -> bool {
+        if self.graph_dropped {
+            return false;
+        }
+        let retained = self.retained.saturating_add(bytes);
+        if retained > self.limits.max_retained_bytes {
+            self.graph = None;
+            self.graph_dropped = true;
+            self.retained = self.retained.saturating_sub(self.graph_charged);
+            self.graph_charged = 0;
+            self.warn(
+                "the dependency graph does not fit in the memory budget; direct dependencies are unknown"
+                    .to_owned(),
+            );
+            return false;
+        }
+        self.retained = retained;
+        self.graph_charged = self.graph_charged.saturating_add(bytes);
+        true
+    }
+
+    /// Returns `bytes` charged with [`Builder::charge_graph`].
+    pub fn release_graph(&mut self, bytes: usize) {
+        if !self.graph_dropped {
+            self.retained = self.retained.saturating_sub(bytes);
+            self.graph_charged = self.graph_charged.saturating_sub(bytes);
+        }
     }
 
     /// The graph node of the component with key `key`, if the graph is

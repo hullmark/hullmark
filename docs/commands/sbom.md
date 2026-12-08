@@ -54,12 +54,15 @@ Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 - the number of direct dependencies, or `unknown` if the SBOM does not say (see below);
 - warnings found while reading the SBOM.
 
-Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If the subject is a directory (CycloneDX type `file` or no package URL; an SPDX `FILE` package or an element that is not a package), as in SBOMs that Syft creates for a directory, or if the graph has no entry for the subject at all, hullmark infers them from the dependency graph between the components. A package subject with an empty CycloneDX `dependsOn` list says it has no dependencies; then nothing is inferred and the number stays `unknown`. The inference works like this:
+Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If there is no subject, or the subject is a directory and declares no dependencies, as in SBOMs that Syft creates for a directory, hullmark infers them from the dependency graph between the components. A directory is a CycloneDX component of type `file`, or in SPDX a described package with `primaryPackagePurpose` `FILE` or a described element that is not a package. The inference works like this:
 
 - components that depend on others but that no component depends on are taken to be the projects in the directory, such as `demo-web` in an npm project; they are not counted as direct or transitive;
 - what these components depend on is direct, for example the packages listed in `package.json` or `Cargo.toml`;
 - every other component in the graph is transitive;
-- components that are not in the graph stay unknown. If no component is in a graph, or every component in the graph has a parent (for example because they all form a cycle), the number is `unknown`.
+- packages of operating system package managers (package URL types `deb`, `rpm`, `apk`, `alpm` and `opkg`) are never taken for projects and stay unknown, so for a scan of a container image or root file system the number of direct dependencies is not inferred from them;
+- components that are not in the graph stay unknown. If no component is in a graph, or every component in the graph has a parent (for example because they all form a cycle), the number is `unknown`. It is also `unknown`, with a warning, if the graph does not fit in the memory budget.
+
+For any other subject (a package, application, container, firmware or device) nothing is inferred. If it has no dependencies in the graph, the number is `unknown`; this includes a CycloneDX entry with an empty `dependsOn` list. An SPDX `DEPENDS_ON NONE` relationship of the subject, on the other hand, says that there are none, and the number is `0`.
 
 This is a heuristic, not information from the SBOM. If the graph is incomplete, a transitive dependency whose parents are missing is taken for a project and what it depends on is counted as direct. Syft writes no graph for some project types, such as `go.mod` and `requirements.txt`; there the number stays `unknown`.
 

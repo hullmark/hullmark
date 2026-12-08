@@ -17,6 +17,11 @@
 //! direct. Components in a cycle not reached from a root are marked not
 //! direct.
 //!
+//! Packages of operating system package managers (package URL types
+//! `deb`, `rpm`, `apk`, `alpm`, `opkg`) are never roots and stay unknown:
+//! in a scan of a root file system they are the system, not dependencies
+//! of a project, and what they depend on is not direct.
+//!
 //! The graph is read in two passes over the document, after the
 //! components: the first finds the edges into and out of each component,
 //! the second marks what the roots depend on. Only a few flags per
@@ -30,6 +35,11 @@ const HAS_OUT: u8 = 1;
 const HAS_IN: u8 = 2;
 /// A root depends on the component.
 const DIRECT: u8 = 4;
+/// A package of an operating system package manager.
+const SYSTEM: u8 = 8;
+
+/// Package URL types of operating system package managers.
+const SYSTEM_TYPES: [&str; 5] = ["deb", "rpm", "apk", "alpm", "opkg"];
 
 /// Bytes kept per component with a key: its place in [`Graph::order`] and
 /// its flags.
@@ -53,20 +63,29 @@ pub(super) struct Graph {
 }
 
 impl Graph {
-    /// Indexes the components by their `keys`.
-    pub fn new(keys: &[Option<String>]) -> Self {
+    /// Indexes the `components` by their `keys` (in the same order).
+    pub fn new(keys: &[Option<String>], components: &[Component]) -> Self {
         // Exact capacity: the budget charges one entry per node.
         let mut order = Vec::with_capacity(keys.iter().filter(|k| k.is_some()).count());
         order.extend((0..keys.len()).filter(|&i| keys.get(i).is_some_and(Option::is_some)));
         // Unstable sort: no buffer. The order within equal keys does not
         // matter, as they share their flags.
         order.sort_unstable_by(|&a, &b| key(keys, a).cmp(key(keys, b)));
-        let flags = vec![0; order.len()];
-        Self {
+        let mut graph = Self {
+            flags: vec![0; order.len()],
             order,
-            flags,
             marking: false,
+        };
+        for (first, index) in members(&graph.order, keys) {
+            let system = components
+                .get(index)
+                .and_then(|c| c.purl.as_ref())
+                .is_some_and(|purl| SYSTEM_TYPES.contains(&purl.ty()));
+            if let Some(flags) = graph.flags.get_mut(first).filter(|_| system) {
+                *flags |= SYSTEM;
+            }
         }
+        graph
     }
 
     /// Starts the second pass.
@@ -105,29 +124,42 @@ impl Graph {
         if !self.flags.iter().any(|&flags| is_root(flags)) {
             return;
         }
-        let mut first = 0;
-        for (position, &index) in self.order.iter().enumerate() {
-            if let Some(&previous) = position.checked_sub(1).and_then(|p| self.order.get(p))
-                && key(keys, previous) != key(keys, index)
-            {
-                first = position;
-            }
+        for (first, index) in members(&self.order, keys) {
             let flags = self.flags.get(first).copied().unwrap_or(0);
             if let Some(component) = components.get_mut(index) {
-                component.direct = if flags & DIRECT != 0 {
-                    Some(true)
-                } else if flags == 0 || is_root(flags) {
-                    None
-                } else {
-                    Some(false)
-                };
+                component.direct =
+                    if flags & SYSTEM != 0 || flags & (HAS_IN | HAS_OUT) == 0 || is_root(flags) {
+                        None
+                    } else if flags & DIRECT != 0 {
+                        Some(true)
+                    } else {
+                        Some(false)
+                    };
             }
         }
     }
 }
 
+/// Each component in `order` (indices sorted by key), as the position in
+/// `order` of the first component with its key (whose flags it shares)
+/// and its index.
+fn members<'k>(
+    order: &'k [usize],
+    keys: &'k [Option<String>],
+) -> impl Iterator<Item = (usize, usize)> + 'k {
+    let mut first = 0;
+    order.iter().enumerate().map(move |(position, &index)| {
+        if let Some(&previous) = position.checked_sub(1).and_then(|p| order.get(p))
+            && key(keys, previous) != key(keys, index)
+        {
+            first = position;
+        }
+        (first, index)
+    })
+}
+
 fn is_root(flags: u8) -> bool {
-    flags & HAS_OUT != 0 && flags & HAS_IN == 0
+    flags & HAS_OUT != 0 && flags & (HAS_IN | SYSTEM) == 0
 }
 
 fn key(keys: &[Option<String>], index: usize) -> &str {
@@ -137,6 +169,7 @@ fn key(keys: &[Option<String>], index: usize) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::purl::Purl;
 
     fn keys(names: &[&str]) -> Vec<Option<String>> {
         names
@@ -149,7 +182,15 @@ mod tests {
     /// `edges` between names.
     fn direct(names: &[&str], edges: &[(&str, &str)]) -> Vec<Option<bool>> {
         let keys = keys(names);
-        let mut graph = Graph::new(&keys);
+        let mut components: Vec<Component> = names
+            .iter()
+            .map(|n| {
+                let mut component = Component::new(*n);
+                component.purl = Purl::parse(n).ok();
+                component
+            })
+            .collect();
+        let mut graph = Graph::new(&keys, &components);
         for marking in [false, true] {
             if marking {
                 graph.start_marking();
@@ -160,7 +201,6 @@ mod tests {
                 }
             }
         }
-        let mut components: Vec<Component> = names.iter().map(|n| Component::new(*n)).collect();
         graph.mark(&keys, &mut components);
         components.iter().map(|c| c.direct).collect()
     }
@@ -205,6 +245,29 @@ mod tests {
             direct(&["app", "a", "x", "y"], &edges),
             [None, Some(true), Some(false), Some(false)]
         );
+    }
+
+    #[test]
+    fn system_packages_are_never_roots_and_stay_unknown() {
+        let names = [
+            "pkg:deb/debian/bash@5.2",
+            "pkg:deb/debian/libc6@2.36",
+            "pkg:rpm/fedora/curl@8",
+            "pkg:npm/lib@1",
+            "app",
+            "a",
+        ];
+        let edges = [
+            ("pkg:deb/debian/bash@5.2", "pkg:deb/debian/libc6@2.36"),
+            ("pkg:rpm/fedora/curl@8", "pkg:npm/lib@1"),
+            ("app", "a"),
+            ("app", "pkg:deb/debian/libc6@2.36"),
+        ];
+        let expected = [None, None, None, Some(false), None, Some(true)];
+        assert_eq!(direct(&names, &edges), expected);
+        // Only system packages: no root.
+        let edges = [("pkg:deb/debian/bash@5.2", "pkg:deb/debian/libc6@2.36")];
+        assert_eq!(direct(&names[..2], &edges), [None, None]);
     }
 
     #[test]
