@@ -2,12 +2,11 @@
 //! with a fake transport.
 #![cfg(feature = "net")]
 
-use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use hullmark_core::Error;
@@ -74,16 +73,16 @@ type Reply = Result<Response, TransportError>;
 /// fails the test.
 #[derive(Clone, Default)]
 struct Fake {
-    replies: Rc<RefCell<VecDeque<Reply>>>,
-    sent: Rc<RefCell<Vec<Request>>>,
+    replies: Arc<Mutex<VecDeque<Reply>>>,
+    sent: Arc<Mutex<Vec<Request>>>,
 }
 
 // Test helper: a failure here must fail the calling test.
-#[allow(clippy::panic)]
+#[allow(clippy::panic, clippy::unwrap_used)]
 impl Transport for Fake {
     fn send(&self, request: &Request, _: Duration) -> Reply {
-        self.sent.borrow_mut().push(request.clone());
-        match self.replies.borrow_mut().pop_front() {
+        self.sent.lock().unwrap().push(request.clone());
+        match self.replies.lock().unwrap().pop_front() {
             Some(reply) => reply,
             None => panic!("unexpected request to {}", request.url),
         }
@@ -102,9 +101,11 @@ struct Setup {
     _dir: TestDir,
     cache: PathBuf,
     fake: Fake,
-    clock: Rc<Cell<SystemTime>>,
+    clock: Arc<Mutex<SystemTime>>,
 }
 
+// Test helper: a failure here must fail the calling test.
+#[allow(clippy::unwrap_used)]
 impl Setup {
     fn new() -> Self {
         let dir = TestDir::new();
@@ -112,18 +113,18 @@ impl Setup {
             cache: dir.0.join("cache"),
             _dir: dir,
             fake: Fake::default(),
-            clock: Rc::new(Cell::new(SystemTime::UNIX_EPOCH + 1_000_000 * HOUR)),
+            clock: Arc::new(Mutex::new(SystemTime::UNIX_EPOCH + 1_000_000 * HOUR)),
         }
     }
 
     fn reply(&self, reply: Reply) {
-        self.fake.replies.borrow_mut().push_back(reply);
+        self.fake.replies.lock().unwrap().push_back(reply);
     }
 
     fn client(&self, offline: bool) -> Client {
-        let clock = Rc::clone(&self.clock);
-        let cache =
-            Cache::new(CacheLocation::Flag(self.cache.clone())).with_clock(move || clock.get());
+        let clock = Arc::clone(&self.clock);
+        let cache = Cache::new(CacheLocation::Flag(self.cache.clone()))
+            .with_clock(move || *clock.lock().unwrap());
         Client::with_transport(Box::new(self.fake.clone()), offline)
             .with_sleep(|_| {})
             .with_cache(cache)
@@ -134,11 +135,11 @@ impl Setup {
     }
 
     fn advance(&self, by: Duration) {
-        self.clock.set(self.clock.get() + by);
+        *self.clock.lock().unwrap() += by;
     }
 
     fn requests(&self) -> usize {
-        self.fake.sent.borrow().len()
+        self.fake.sent.lock().unwrap().len()
     }
 }
 
@@ -157,7 +158,7 @@ fn downloads_once_and_reuses_the_cache_for_a_day() {
     assert_eq!(fetched.origin, Origin::Network);
     assert!(fetched.cache_error.is_none());
     assert!(fetched.response.body.is_empty());
-    let sent = s.fake.sent.borrow()[0].clone();
+    let sent = s.fake.sent.lock().unwrap()[0].clone();
     assert_eq!(sent.url, KEV_URL);
     assert_eq!(sent.max_response_size, MAX_KEV_SIZE);
     assert!(sent.body.is_empty());

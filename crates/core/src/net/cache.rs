@@ -14,11 +14,13 @@
 //! file in the project being checked. On Unix it must belong to the user
 //! running hullmark and must not be writable by group or others.
 
-use std::cell::Cell;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
@@ -84,19 +86,19 @@ pub enum CacheSource {
     System,
 }
 
-type EnvFn = dyn Fn(&str) -> Option<OsString>;
+type EnvFn = dyn Fn(&str) -> Option<OsString> + Send + Sync;
 
 /// The response cache: a directory and how long entries stay fresh.
 pub struct Cache {
     location: CacheLocation,
     ttl: Duration,
-    now: Box<dyn Fn() -> SystemTime>,
+    now: Box<dyn Fn() -> SystemTime + Send + Sync>,
     env: Box<EnvFn>,
     /// The user ID of this process, once known.
     #[cfg(unix)]
-    uid: Cell<Option<u32>>,
+    uid: OnceLock<u32>,
     /// Whether old temporary files were removed in this run.
-    swept: Cell<bool>,
+    swept: AtomicBool,
 }
 
 impl Cache {
@@ -108,8 +110,8 @@ impl Cache {
             now: Box::new(SystemTime::now),
             env: Box::new(|name| std::env::var_os(name)),
             #[cfg(unix)]
-            uid: Cell::new(None),
-            swept: Cell::new(false),
+            uid: OnceLock::new(),
+            swept: AtomicBool::new(false),
         }
     }
 
@@ -122,7 +124,7 @@ impl Cache {
 
     /// Replaces the clock (by default [`SystemTime::now`]).
     #[must_use]
-    pub fn with_clock(mut self, now: impl Fn() -> SystemTime + 'static) -> Self {
+    pub fn with_clock(mut self, now: impl Fn() -> SystemTime + Send + Sync + 'static) -> Self {
         self.now = Box::new(now);
         self
     }
@@ -130,7 +132,10 @@ impl Cache {
     /// Replaces the lookup of environment variables used to find the
     /// system cache directory (by default [`std::env::var_os`]).
     #[must_use]
-    pub fn with_env(mut self, env: impl Fn(&str) -> Option<OsString> + 'static) -> Self {
+    pub fn with_env(
+        mut self,
+        env: impl Fn(&str) -> Option<OsString> + Send + Sync + 'static,
+    ) -> Self {
         self.env = Box::new(env);
         self
     }
@@ -217,7 +222,7 @@ impl Cache {
         let Some(dir) = self.dir(true)? else {
             return Ok(());
         };
-        if !self.swept.replace(true) {
+        if !self.swept.swap(true, Ordering::Relaxed) {
             self.sweep(&dir);
         }
         let now = (self.now)().duration_since(UNIX_EPOCH);
@@ -265,10 +270,11 @@ impl Cache {
             return Err(invalid("it is writable by group or others"));
         }
         let uid = match self.uid.get() {
-            Some(uid) => uid,
+            Some(uid) => *uid,
             None => {
                 let uid = probe_uid(dir)?;
-                self.uid.set(Some(uid));
+                // Another thread may have found it first; it is the same.
+                let _ = self.uid.set(uid);
                 uid
             }
         };
@@ -289,7 +295,7 @@ impl Cache {
     #[cfg(unix)]
     fn is_private_file(&self, meta: &fs::Metadata) -> bool {
         use std::os::unix::fs::MetadataExt;
-        self.uid.get() == Some(meta.uid()) && meta.mode() & 0o022 == 0
+        self.uid.get() == Some(&meta.uid()) && meta.mode() & 0o022 == 0
     }
 
     #[cfg(not(unix))]
