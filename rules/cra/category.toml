@@ -1,0 +1,87 @@
+# Product category: important (Annex III) or critical (Annex IV), and the
+# conformity assessment routes that follow (Article 32), for information.
+# Text checked against Regulation (EU) 2024/2847 on EUR-Lex on 2026-12-07.
+
+[[rule]]
+id = "category.important-class-i"
+title = "Important product, class I (Annex III)"
+summary = "A product whose core functionality falls within a class I category of Annex III is an important product and follows the conformity assessment procedures of Article 32(2)."
+kind = "question"
+question = "Is the core functionality of the product one of these: identity management or privileged access management (including authentication and access control readers, also biometric); standalone or embedded browser; password manager; software that searches for, removes or quarantines malware; product with VPN function; network management system; security information and event management (SIEM); boot manager; public key infrastructure or digital certificate issuance software; physical or virtual network interface; operating system; router, internet-connected modem or switch; microprocessor, microcontroller, ASIC or FPGA with security functions; smart home general purpose virtual assistant; smart home product with security functions (such as smart door locks, security cameras, baby monitoring systems and alarm systems); internet-connected toy covered by Directive 2009/48/EC with social interaction features (such as speaking or filming) or location tracking features; personal wearable for health monitoring that is not a medical device, or wearable intended for children?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "no", label = "No" },
+    { id = "unsure", label = "Not sure yet" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["Product description stating its core functionality."]
+severity = "high"
+cra_ref = [{ article = 7, paragraph = 1 }, { annex = "III" }, { article = 32, paragraph = 2 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Classification follows the core functionality (Article 7(1)). Integrating such a product as a component does not by itself subject the host product to these procedures, so an app that only embeds a web view is not, for that reason alone, a browser. Commission Implementing Regulation (EU) 2025/2392 (https://eur-lex.europa.eu/eli/reg_impl/2025/2392/oj/eng) gives the binding technical descriptions of each category; read them before answering. Its description of smart home security products also covers software that centrally controls such products. Conformity routes (Article 32(1) and 32(2)): a class I product may use internal control (module A) only where harmonised standards, common specifications or a European cybersecurity certification scheme at level 'substantial' or higher have been applied in full; otherwise module B with module C, or module H. Article 32(5): free and open-source software in Annex III may use any route of Article 32(1) if its technical documentation is public. Harmonised standards for the CRA and their citation in the Official Journal were not checked."
+
+[[rule]]
+id = "category.important-class-ii"
+title = "Important product, class II (Annex III)"
+summary = "A product whose core functionality falls within a class II category of Annex III is an important product and needs third-party conformity assessment or certification under Article 32(3). Free and open-source software in this class may use other routes under Article 32(5)."
+kind = "question"
+question = "Is the core functionality of the product a hypervisor or container runtime system that supports virtualised execution of operating systems and similar environments, a firewall or intrusion detection or prevention system, or a tamper-resistant microprocessor or microcontroller?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "no", label = "No" },
+    { id = "unsure", label = "Not sure yet" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["Product description stating its core functionality."]
+severity = "high"
+cra_ref = [{ article = 7, paragraph = 1 }, { annex = "III" }, { article = 32, paragraph = 3 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Article 32(3) routes: module B with module C, module H, or a European cybersecurity certification scheme at level 'substantial' or higher where available and applicable. Article 32(5): free and open-source software in Annex III, class II included, may use any route of Article 32(1) if its technical documentation is public; the Commission guidance C/2026/6013 (not binding, point 148) reads it the same way. The technical descriptions are in Implementing Regulation (EU) 2025/2392."
+
+[[rule]]
+id = "category.critical"
+title = "Critical product (Annex IV)"
+summary = "Critical products are hardware devices with security boxes, smart meter gateways and other devices for advanced security purposes (including secure cryptoprocessing), and smartcards or similar devices including secure elements."
+kind = "question"
+question = "Is the core functionality of the product a hardware device with a security box, a smart meter gateway or other device for advanced security purposes (including secure cryptoprocessing), or a smartcard or similar device (including secure elements)?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "no", label = "No" },
+    { id = "unsure", label = "Not sure yet" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["Product description stating its core functionality."]
+severity = "high"
+cra_ref = [{ article = 8, paragraph = 1 }, { annex = "IV" }, { article = 32, paragraph = 4 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Article 8(1): the Commission may require a European cybersecurity certificate at level 'substantial' or higher by delegated act, with a transition of at least six months. Where no such act applies, Article 32(4) refers to the class II routes of Article 32(3). Whether such a delegated act has been adopted was not checked."

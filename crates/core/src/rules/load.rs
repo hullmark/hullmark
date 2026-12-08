@@ -35,7 +35,15 @@ macro_rules! embedded {
         &[$(($name, include_str!(concat!("../../../../rules/cra/", $name)))),*]
     };
 }
-pub(super) const EMBEDDED: &[(&str, &str)] = embedded![];
+pub(super) const EMBEDDED: &[(&str, &str)] = embedded![
+    "annex1.toml",
+    "category.toml",
+    "documentation.toml",
+    "reporting.toml",
+    "scope.toml",
+    "support.toml",
+    "vulnerability-handling.toml",
+];
 
 /// The layout of a rule file: one or more `[[rule]]` tables.
 #[derive(Deserialize)]

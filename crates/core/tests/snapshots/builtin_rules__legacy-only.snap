@@ -1,0 +1,62 @@
+---
+source: crates/core/tests/builtin_rules.rs
+expression: render(&answers)
+---
+answers:
+  scope.commercial-activity = paid
+  scope.data-connection = yes
+  scope.digital-element = yes
+  scope.eu-market = yes
+  scope.manufacturer-role = manufacturer
+  scope.other-exclusions = none
+  scope.placed-before-2027 = legacy-only
+  scope.sector-exclusion = none
+  scope.web-only = no
+applies (15):
+  report.csirt-and-platform
+  report.exploited-vulnerability
+  report.inform-users
+  report.severe-incident
+  scope.commercial-activity
+  scope.data-connection
+  scope.digital-element
+  scope.enterprise-size
+  scope.eu-market
+  scope.manufacturer-role
+  scope.other-exclusions
+  scope.placed-before-2027
+  scope.rdps
+  scope.sector-exclusion
+  scope.web-only
+does not apply (30):
+  annex1.attack-surface
+  annex1.data-and-availability
+  annex1.logging-and-erasure
+  annex1.no-known-exploitable-vulns
+  annex1.protection
+  annex1.secure-by-default
+  annex1.security-updates
+  category.critical
+  category.important-class-i
+  category.important-class-ii
+  docs.ce-marking
+  docs.declaration-of-conformity
+  docs.manufacturer-identification
+  docs.retention
+  docs.technical-documentation
+  docs.user-information
+  risk.assessment-documented
+  scope.oss-steward
+  support.period-declared
+  support.period-length
+  support.update-availability
+  vuln.contact
+  vuln.cvd-policy
+  vuln.free-updates
+  vuln.public-advisories
+  vuln.remediation
+  vuln.sbom
+  vuln.secure-distribution
+  vuln.testing
+  vuln.third-party-components
+unknown (0):

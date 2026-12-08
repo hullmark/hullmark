@@ -1,0 +1,255 @@
+# Risk assessment and the cybersecurity requirements for product properties
+# (Article 13(2)-(4), Annex I Part I).
+# Text checked against Regulation (EU) 2024/2847 on EUR-Lex on 2026-12-07.
+
+[[rule]]
+id = "risk.assessment-documented"
+title = "Documented cybersecurity risk assessment"
+summary = "Manufacturers assess the cybersecurity risks of the product, document the assessment, keep it updated during the support period and include it in the technical documentation. It decides whether and how each requirement of Annex I Part I applies."
+kind = "question"
+question = "Is there a written cybersecurity risk assessment for this product that covers its intended and reasonably foreseeable use, operating environment, assets to protect and expected lifetime, and states whether and how each Annex I Part I requirement applies?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["The risk assessment document and the date of its last update."]
+severity = "high"
+cra_ref = [
+    { article = 13, paragraph = 2 },
+    { article = 13, paragraph = 3 },
+    { article = 13, paragraph = 4 },
+    { annex = "VII", paragraph = 3 },
+    { article = 13, paragraph = 1 },
+    { annex = "I", part = "I", paragraph = 1 },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Article 13(1): products are designed, developed and produced in line with the essential requirements of Annex I Part I. Annex I Part I(1) asks for an appropriate level of cybersecurity based on the risks, and Annex I Part I(2) applies its requirements on the basis of this assessment and where applicable. Article 13(4): where a requirement does not apply, the technical documentation gives a clear justification. The Commission guidance C/2026/6013 (not binding, points 164 to 166) explains that point (1) covers risks not addressed by the other requirements. For products designed before 11 December 2027 but placed on the market later, the guidance (section 2.7) says no redesign is needed where this assessment shows that the existing measures are adequate."
+
+[[rule]]
+id = "annex1.no-known-exploitable-vulns"
+title = "No known exploitable vulnerabilities at release"
+summary = "Products are made available on the market without known exploitable vulnerabilities."
+kind = "question"
+question = "Before each release, are the product's components checked against public vulnerability databases, and is every known vulnerability found assessed for exploitability and fixed or otherwise addressed?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["The vulnerability scan report for each release.", "Triage notes: not affected, not exploitable, mitigated or fixed."]
+severity = "high"
+cra_ref = [{ annex = "I", part = "I", paragraph = 2, point = "a" }, { article = 3, paragraph = 41 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Article 3(41): an exploitable vulnerability is one that can be effectively used by an adversary under practical operational conditions. A scan of the SBOM against OSV, with entries in the CISA Known Exploited Vulnerabilities catalogue marked, can support this answer; a scan lists findings but cannot decide whether a finding is exploitable in the product. The Commission guidance C/2026/6013 (not binding) explains when a vulnerability counts as known."
+
+[[rule]]
+id = "annex1.secure-by-default"
+title = "Secure by default configuration"
+summary = "Products are made available with a secure by default configuration, including the possibility to reset the product to its original state, unless otherwise agreed with a business user for a tailor-made product."
+kind = "question"
+question = "Is the product shipped with a secure default configuration, and can users reset it to its original state?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+    { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["Description of the default configuration.", "Reset procedure."]
+severity = "high"
+cra_ref = [{ annex = "I", part = "I", paragraph = 2, point = "b" }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "The regulation does not list what a secure default is. Common practice includes no shared default passwords, unneeded services turned off and secure protocols turned on; these examples are not text of the regulation."
+
+[[rule]]
+id = "annex1.security-updates"
+title = "Vulnerabilities can be addressed through security updates"
+summary = "Products ensure that vulnerabilities can be addressed through security updates, including, where applicable, automatic security updates that are on by default, with a clear and easy opt-out, user notification of available updates and the option to postpone them temporarily."
+kind = "question"
+question = "Can the product receive security updates, and where applicable, are automatic security updates on by default, with an easy way to turn them off, a notice to users when updates are available and an option to postpone them temporarily?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["Description of the update mechanism and its settings."]
+severity = "high"
+cra_ref = [
+    { annex = "I", part = "I", paragraph = 2, point = "c" },
+    { annex = "II", paragraph = 8, point = "c" },
+    { annex = "II", paragraph = 8, point = "e" },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Annex II 8(c) and 8(e): the user instructions explain how security updates are installed and how to turn off automatic updates. Where a product is distributed through an app store, the store's update mechanism may be part of the answer; that is an observation, not text of the regulation."
+
+[[rule]]
+id = "annex1.protection"
+title = "Access control, confidentiality and integrity"
+summary = "Products protect against unauthorised access with appropriate control mechanisms and report possible unauthorised access, protect the confidentiality of stored, transmitted or processed data (for example by encryption at rest and in transit), and protect the integrity of data, commands, programs and configuration, reporting on corruption."
+kind = "question"
+question = "Does the product use appropriate authentication, identity or access management and report on possible unauthorised access, protect the confidentiality of relevant data at rest and in transit with state of the art mechanisms, and protect data, commands, programs and configuration against unauthorised changes, reporting on corruption?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["Security architecture.", "Choice of cryptographic mechanisms.", "Code signing and integrity checks."]
+severity = "high"
+cra_ref = [
+    { annex = "I", part = "I", paragraph = 2, point = "d" },
+    { annex = "I", part = "I", paragraph = 2, point = "e" },
+    { annex = "I", part = "I", paragraph = 2, point = "f" },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Three requirements of Annex I Part I are combined in one question; an answer of 'Partly' should name which of them is missing."
+
+[[rule]]
+id = "annex1.data-and-availability"
+title = "Data minimisation and availability"
+summary = "Products process only data that is adequate, relevant and limited to what is necessary for their intended purpose, protect the availability of essential functions (also after an incident and against denial-of-service attacks), and minimise their negative impact on the availability of services of other devices or networks."
+kind = "question"
+question = "Does the product process only the data it needs for its intended purpose, keep its essential functions available (including after an incident and under denial-of-service attacks), and avoid harming the availability of services provided by other devices or networks?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["Inventory of the data the product processes and why.", "Resilience design."]
+severity = "medium"
+cra_ref = [
+    { annex = "I", part = "I", paragraph = 2, point = "g" },
+    { annex = "I", part = "I", paragraph = 2, point = "h" },
+    { annex = "I", part = "I", paragraph = 2, point = "i" },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Three requirements combined in one question. They are as binding as the other Annex I requirements; the medium severity only reflects that they are harder to check automatically."
+
+[[rule]]
+id = "annex1.attack-surface"
+title = "Limited attack surface and incident impact"
+summary = "Products are designed, developed and produced to limit attack surfaces, including external interfaces, and to reduce the impact of an incident using appropriate exploitation mitigation mechanisms and techniques."
+kind = "question"
+question = "Is the product designed to limit its attack surface, including external interfaces, and does it use exploitation mitigation mechanisms to reduce the impact of an incident?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["List of interfaces, open ports and permissions.", "Build hardening settings."]
+severity = "medium"
+cra_ref = [
+    { annex = "I", part = "I", paragraph = 2, point = "j" },
+    { annex = "I", part = "I", paragraph = 2, point = "k" },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Sandboxing, least privilege and memory-safety hardening are common examples of mitigations; they are not text of the regulation."
+
+[[rule]]
+id = "annex1.logging-and-erasure"
+title = "Security logging, data deletion and transfer"
+summary = "Products record and monitor relevant internal activity, such as access to or modification of data, services or functions, with an opt-out for the user; let users securely and easily remove all data and settings permanently; and, where data can be transferred to other products or systems, ensure this is done securely."
+kind = "question"
+question = "Does the product record and monitor security-relevant internal activity (with an opt-out for users), let users permanently and securely delete all their data and settings, and, where it can transfer data to other products or systems, do so securely?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+    { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+    { question = "scope.placed-before-2027", in = ["new-versions", "unsure"] },
+] }
+evidence = ["Logging design.", "Delete and reset feature.", "User instructions for secure decommissioning."]
+severity = "medium"
+cra_ref = [
+    { annex = "I", part = "I", paragraph = 2, point = "l" },
+    { annex = "I", part = "I", paragraph = 2, point = "m" },
+    { annex = "II", paragraph = 8, point = "d" },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Annex II 8(d): the user instructions explain how to decommission the product securely, including how user data can be securely removed."

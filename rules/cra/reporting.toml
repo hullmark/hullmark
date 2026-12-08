@@ -1,0 +1,128 @@
+# Reporting obligations of manufacturers (Article 14). They apply from
+# 11 September 2026 (Article 71(2)), also to products placed on the market
+# before 11 December 2027 (Article 69(3)).
+# Text checked against Regulation (EU) 2024/2847 on EUR-Lex on 2026-12-07.
+
+[[rule]]
+id = "report.exploited-vulnerability"
+title = "Report actively exploited vulnerabilities (24 hours, 72 hours, 14 days)"
+summary = "From 11 September 2026, a manufacturer that becomes aware of an actively exploited vulnerability in its product notifies it at the same time to the CSIRT designated as coordinator and to ENISA, through the single reporting platform: an early warning within 24 hours, a vulnerability notification within 72 hours, and a final report no later than 14 days after a corrective or mitigating measure is available."
+kind = "question"
+question = "Is there a written procedure (who decides, who is reachable, templates) to send, for any actively exploited vulnerability in the product, an early warning within 24 hours, a notification within 72 hours and a final report within 14 days after a corrective or mitigating measure is available?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+] }
+evidence = ["The vulnerability response procedure.", "Access to the single reporting platform."]
+severity = "high"
+cra_ref = [
+    { article = 14, paragraph = 1 },
+    { article = 14, paragraph = 2, point = "a" },
+    { article = 14, paragraph = 2, point = "b" },
+    { article = 14, paragraph = 2, point = "c" },
+    { article = 14, paragraph = 6 },
+    { article = 3, paragraph = 42 },
+    { article = 69, paragraph = 3 },
+    { article = 71, paragraph = 2 },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Deadlines run from the moment the manufacturer becomes aware. The early warning names, where applicable, the Member States where the product is made available. The 72-hour notification and the final report are needed unless the information was already given. Article 3(42): actively exploited means there is reliable evidence that a malicious actor has exploited the vulnerability in a system without the owner's permission. The CSIRT may ask for an intermediate status report (Article 14(6)). Missing the 24-hour deadline is not fined for micro and small enterprises (Article 64(10)(a)); the duty to report remains. The Commission guidance C/2026/6013 (not binding, points 211 to 217) explains when a manufacturer becomes aware, and that a manufacturer that was already aware of the active exploitation before 11 September 2026 does not have to report it retroactively; if it becomes aware of exploitation on or after that date, the duty applies even if the vulnerability was known earlier (point 217; also ENISA FAQ 13, https://www.enisa.europa.eu/node/19439)."
+
+[[rule]]
+id = "report.severe-incident"
+title = "Report severe incidents (24 hours, 72 hours, one month)"
+summary = "From 11 September 2026, a manufacturer that becomes aware of a severe incident having an impact on the security of its product notifies it at the same time to the coordinating CSIRT and to ENISA, through the single reporting platform: an early warning within 24 hours, an incident notification within 72 hours, and a final report within one month after the incident notification."
+kind = "question"
+question = "Is there a procedure to recognise a severe incident having an impact on the security of the product and to report it within 24 hours, 72 hours and one month?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+] }
+evidence = ["The incident response plan."]
+severity = "high"
+cra_ref = [
+    { article = 14, paragraph = 3 },
+    { article = 14, paragraph = 4, point = "a" },
+    { article = 14, paragraph = 4, point = "b" },
+    { article = 14, paragraph = 4, point = "c" },
+    { article = 14, paragraph = 5 },
+    { article = 3, paragraph = 44 },
+]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "Article 14(5): an incident is severe if it negatively affects, or can affect, the product's ability to protect the availability, authenticity, integrity or confidentiality of sensitive or important data or functions, or if it has led, or can lead, to malicious code being introduced or executed in the product or in the user's network and information systems. A compromised build or update pipeline is a possible example; that example is not text of the regulation. The early warning states whether the incident is suspected to be caused by unlawful or malicious acts."
+
+[[rule]]
+id = "report.csirt-and-platform"
+title = "Coordinating CSIRT and access to the reporting platform"
+summary = "Notifications are sent through the single reporting platform to the CSIRT of the Member State of the manufacturer's main establishment in the EU. Without one, the order is: the Member State where the authorised representative acting for the highest number of the manufacturer's products is established, then where the importer placing the most of them on the market is established, then where the distributor making the most of them available is established, then where most users are located."
+kind = "question"
+question = "Has it been determined which Member State's CSIRT receives your notifications under Article 14(7), and is access to the ENISA single reporting platform set up in advance?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+] }
+evidence = ["A note naming the coordinating CSIRT.", "An account on the single reporting platform."]
+severity = "medium"
+cra_ref = [{ article = 14, paragraph = 7 }, { article = 16 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "The main establishment is where decisions on cybersecurity are mainly taken, or otherwise where the largest number of EU employees work. The order for manufacturers without a main establishment in the EU is set by Article 14(7)(a) to (d), based on the information available to the manufacturer; under point (d), later notifications may go to the same CSIRT as the first one. The ENISA FAQ on the single reporting platform (https://www.enisa.europa.eu/node/19439, FAQ 18, read on 2026-12-08) describes the same order and warns that a notification sent to the wrong CSIRT may be invalidated. ENISA announced the launch of the single reporting platform on 11 September 2026 (https://www.enisa.europa.eu/news/the-cra-single-reporting-platform-is-launched); registration steps were not checked. Article 14(10) lets the Commission set the format and procedure of notifications by implementing act; whether such an act has been adopted was not checked."
+
+[[rule]]
+id = "report.inform-users"
+title = "Inform users about exploited vulnerabilities and severe incidents"
+summary = "After becoming aware of an actively exploited vulnerability or a severe incident, the manufacturer informs the affected users, and where appropriate all users, about it and about any risk mitigation and corrective measures they can take, where appropriate in a structured, machine-readable format that is easy to process automatically."
+kind = "question"
+question = "Is there a channel and a template to inform affected users about an actively exploited vulnerability or a severe incident and what they can do about it?"
+answers = [
+    { id = "yes", label = "Yes" },
+    { id = "partial", label = "Partly" },
+    { id = "no", label = "No" },
+]
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["paid", "monetised", "unsure"] },
+    { question = "scope.web-only", in = ["no", "unsure"] },
+    { question = "scope.sector-exclusion", in = ["none", "unsure"] },
+    { question = "scope.other-exclusions", in = ["none", "unsure"] },
+    { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
+] }
+evidence = ["The user notification channel (in-app message, e-mail, advisory feed) and a message template."]
+severity = "medium"
+cra_ref = [{ article = 14, paragraph = 8 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+notes = "If the manufacturer does not inform users in a timely manner, the notified CSIRTs may do so where proportionate and necessary."

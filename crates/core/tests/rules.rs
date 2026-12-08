@@ -316,6 +316,8 @@ fn symbolic_links_to_rule_files_are_rejected() {
 fn builtin_rules_load() {
     let set = RuleSet::builtin().unwrap();
     assert!(set.overridden().is_empty());
+    let builtin = set.rules().len();
     let set = set.with_overrides(&fixtures("valid")).unwrap();
-    assert_eq!(set.rules().len(), 3);
+    assert_eq!(set.rules().len(), builtin + 3);
+    assert!(set.overridden().is_empty());
 }
