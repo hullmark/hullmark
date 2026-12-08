@@ -29,6 +29,63 @@ pub struct Sbom {
     pub format: Option<SbomFormat>,
     /// Components listed in the SBOM.
     pub components: Vec<Component>,
+    /// The product the SBOM is about, if the SBOM names it outside the
+    /// component list (CycloneDX `metadata.component`). SPDX readers leave
+    /// the described package out of `components` instead.
+    pub product: Option<Product>,
+}
+
+/// The product an SBOM describes. Values come from the SBOM and are
+/// untrusted; over-long values are dropped.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Product {
+    /// The name as written in the SBOM.
+    pub name: Option<String>,
+    /// The version as written in the SBOM.
+    pub version: Option<String>,
+    /// The package URL, if the SBOM has a valid one.
+    pub purl: Option<Purl>,
+    /// Whether the SBOM gives a package URL that is not valid. Then
+    /// [`Product::matches`] does not fall back to the name.
+    pub invalid_purl: bool,
+}
+
+impl Product {
+    /// Whether `component` is this product listed again as a component.
+    ///
+    /// Matching must not hide a real dependency, because a matching
+    /// component is not looked up. So a component matches only if:
+    /// - the SBOM marks it as the product ([`Component::is_product`]); or
+    /// - the product has a valid package URL and a version (from the
+    ///   package URL, else [`Product::version`]), and the component's
+    ///   package URL has the same type, namespace, name and version; or
+    /// - the product has no package URL at all, the component has none
+    ///   either, and name and version are the same. Such a component is
+    ///   not looked up anyway; it is reported as the product rather than
+    ///   as a component without a package URL. A name never matches a
+    ///   component with a package URL: names do not say which ecosystem
+    ///   they belong to.
+    pub fn matches(&self, component: &Component) -> bool {
+        if component.is_product {
+            return true;
+        }
+        if let Some(product) = &self.purl {
+            let Some(version) = product.version().or(self.version.as_deref()) else {
+                return false;
+            };
+            return component.purl.as_ref().is_some_and(|c| {
+                c.ty() == product.ty()
+                    && c.namespace() == product.namespace()
+                    && c.name() == product.name()
+                    && c.version() == Some(version)
+            });
+        }
+        !self.invalid_purl
+            && component.purl.is_none()
+            && self.version.is_some()
+            && self.name.as_deref() == Some(component.name.as_str())
+            && self.version == component.version
+    }
 }
 
 /// The format of an SBOM document and its specification version.
@@ -95,6 +152,9 @@ pub struct Component {
     /// directory), inferred from the graph between components: see
     /// [`Sbom::from_json_bytes_with_limits`].
     pub direct: Option<bool>,
+    /// Whether the SBOM marks this component as the product itself: a
+    /// CycloneDX component with the `bom-ref` of `metadata.component`.
+    pub is_product: bool,
 }
 
 impl Component {
@@ -108,6 +168,7 @@ impl Component {
             licenses: Vec::new(),
             hashes: Vec::new(),
             direct: None,
+            is_product: false,
         }
     }
 
@@ -318,8 +379,65 @@ impl Ecosystem {
 
 #[cfg(test)]
 mod tests {
-    use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom};
+    use super::{Component, Ecosystem, Hash, HashAlgorithm, Product, Sbom};
     use crate::purl::Purl;
+
+    #[test]
+    fn product_matches_only_with_an_exact_identity() {
+        let c = |purl: &str| Component::from_purl(Purl::parse(purl).unwrap());
+        let purl = |p: &str| Some(Purl::parse(p).unwrap());
+        // Package URL with a version: same type, namespace, name, version.
+        let versioned = Product {
+            purl: purl("pkg:npm/%40acme/app@2.0.0"),
+            ..Product::default()
+        };
+        assert!(versioned.matches(&c("pkg:npm/%40acme/app@2.0.0?arch=x")));
+        assert!(!versioned.matches(&c("pkg:npm/%40acme/app@1.0.0")));
+        assert!(!versioned.matches(&c("pkg:npm/app@2.0.0")));
+        assert!(!versioned.matches(&c("pkg:cargo/%40acme/app@2.0.0")));
+        assert!(!versioned.matches(&Component::new("@acme/app")));
+        // Without a version in the package URL, `version` is used.
+        let with_version = Product {
+            version: Some("2.0.0".to_owned()),
+            purl: purl("pkg:npm/lodash"),
+            ..Product::default()
+        };
+        assert!(with_version.matches(&c("pkg:npm/lodash@2.0.0")));
+        assert!(!with_version.matches(&c("pkg:npm/lodash@4.17.20")));
+        // No version anywhere: nothing matches.
+        let unversioned = Product {
+            purl: purl("pkg:npm/lodash"),
+            ..Product::default()
+        };
+        assert!(!unversioned.matches(&c("pkg:npm/lodash@4.17.20")));
+        // A name never matches a component with a package URL.
+        let by_name = Product {
+            name: Some("log4j-core".to_owned()),
+            version: Some("2.14.1".to_owned()),
+            ..Product::default()
+        };
+        assert!(!by_name.matches(&c("pkg:maven/log4j-core@2.14.1")));
+        let mut no_purl = Component::new("log4j-core");
+        assert!(!by_name.matches(&no_purl));
+        no_purl.version = Some("2.14.1".to_owned());
+        assert!(by_name.matches(&no_purl));
+        let name_only = Product {
+            name: Some("lodash".to_owned()),
+            ..Product::default()
+        };
+        assert!(!name_only.matches(&Component::new("lodash")));
+        // An invalid package URL does not fall back to the name.
+        let garbage = Product {
+            invalid_purl: true,
+            ..by_name.clone()
+        };
+        assert!(!garbage.matches(&no_purl));
+        // The SBOM's own mark always matches.
+        let mut marked = c("pkg:npm/anything@1.0.0");
+        marked.is_product = true;
+        assert!(Product::default().matches(&marked));
+        assert!(!Product::default().matches(&Component::new("app")));
+    }
 
     #[test]
     fn component_from_purl() {
@@ -404,6 +522,7 @@ mod tests {
         let mut sbom = Sbom {
             format: None,
             components: vec![b, Component::new("a")],
+            product: None,
         };
         sbom.sort();
         let names: Vec<&str> = sbom.components.iter().map(|c| c.name.as_str()).collect();

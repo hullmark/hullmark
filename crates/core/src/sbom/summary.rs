@@ -154,6 +154,7 @@ mod tests {
     fn counts_and_examples() {
         let mut sbom = Sbom {
             format: Some(SbomFormat::Spdx("2.3")),
+            product: None,
             components: vec![
                 component("", Some("pkg:npm/a@1"), Some(true)),
                 component("", Some("pkg:npm/b"), Some(false)),
@@ -178,6 +179,7 @@ mod tests {
     fn direct_unknown_and_examples_bounded() {
         let sbom = Sbom {
             format: None,
+            product: None,
             components: (0..25)
                 .map(|i| Component::new(format!("c{i:02}")))
                 .collect(),
@@ -192,6 +194,7 @@ mod tests {
     fn json_escapes_invisible_characters() {
         let sbom = Sbom {
             format: None,
+            product: None,
             components: vec![Component::new(
                 "a\u{1b}[2J\u{9b}\u{202e}\u{e0001}\n::error::x ##[add-mask]s",
             )],

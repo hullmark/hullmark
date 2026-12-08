@@ -249,6 +249,7 @@ impl Sbom {
         }
         let probe: Probe = from_json(bytes)?;
         let mut builder = Builder::new(*limits);
+        let mut product = None;
         let format = match (probe.bom_format, probe.spdx_version) {
             (Some(format), None) if format == "CycloneDX" => {
                 let version = probe.spec_version.ok_or_else(|| Error::SbomInvalid {
@@ -261,7 +262,7 @@ impl Sbom {
                     "1.7" => "1.7",
                     _ => return Err(unsupported("CycloneDX", &version)),
                 };
-                cyclonedx::read(bytes, &mut builder)?;
+                product = cyclonedx::read(bytes, &mut builder)?;
                 SbomFormat::CycloneDx(version)
             }
             (Some(format), None) => return Err(unsupported("bomFormat", &format)),
@@ -295,6 +296,7 @@ impl Sbom {
         };
         let (mut sbom, warnings) = builder.finish();
         sbom.format = Some(format);
+        sbom.product = product;
         Ok((sbom, warnings))
     }
 }
@@ -452,6 +454,9 @@ pub(super) struct Builder {
     components: Vec<Component>,
     /// The key of each component, in the same order.
     keys: Vec<Option<String>>,
+    /// The key of the product (CycloneDX `metadata.component.bom-ref`):
+    /// components with this key are marked [`Component::is_product`].
+    pub(super) product_key: Option<String>,
     /// Keys of direct dependencies; empty if the SBOM does not say.
     direct_keys: BTreeSet<String>,
     /// The graph between components, if it is read (see [`graph`]).
@@ -475,6 +480,7 @@ impl Builder {
             limits,
             components: Vec::new(),
             keys: Vec::new(),
+            product_key: None,
             direct_keys: BTreeSet::new(),
             graph: None,
             retained: 0,
@@ -756,6 +762,11 @@ impl Builder {
                 message: format!("{} more warnings not shown", self.suppressed),
             });
         }
+        if let Some(product) = &self.product_key {
+            for (component, key) in self.components.iter_mut().zip(&self.keys) {
+                component.is_product = key.as_ref() == Some(product);
+            }
+        }
         if !self.direct_keys.is_empty() {
             for (component, key) in self.components.iter_mut().zip(&self.keys) {
                 // A component without a key cannot be in the graph.
@@ -767,6 +778,7 @@ impl Builder {
         let mut sbom = Sbom {
             format: None,
             components: self.components,
+            product: None,
         };
         sbom.sort();
         (sbom, self.warnings)
