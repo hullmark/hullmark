@@ -149,6 +149,7 @@ impl CliError {
             | Self::Core(E::HttpStatus { .. })
             | Self::Core(E::ResponseTooLarge { .. })
             | Self::Core(E::KevInvalid { .. })
+            | Self::Core(E::KevShrank { .. })
             | Self::Core(E::OsvResponse { .. })
             | Self::Core(E::OsvLimit { .. }) => Exit::Io,
         }
@@ -243,6 +244,9 @@ impl CliError {
             }
             Self::Core(E::KevInvalid { .. }) => {
                 "the catalog looks damaged or incomplete and was not cached; try again later (in offline mode, run once without --offline to download it again), and report it if it persists (https://github.com/hullmark/hullmark/issues)"
+            }
+            Self::Core(E::KevShrank { .. }) => {
+                "the download was not used and the cached copy was kept; try again later. If the catalog really shrank by more than 10%, --no-cache skips the comparison for one run; to make later runs accept it, clear the cache directory (see docs/privacy.md, Cache)"
             }
             Self::Core(E::OsvLimit { .. }) => {
                 "the SBOM is too large for one lookup; split it into smaller SBOMs, or report it if it is not large (https://github.com/hullmark/hullmark/issues)"
@@ -389,6 +393,10 @@ mod tests {
             E::KevInvalid {
                 message: "count is 2, but the catalog has 1 entries".to_owned(),
             },
+            E::KevShrank {
+                entries: 1349,
+                cached: 1500,
+            },
             E::OsvResponse {
                 message: "invalid querybatch: EOF".to_owned(),
             },
@@ -411,6 +419,14 @@ mod tests {
             kev.report()
                 .starts_with("error: invalid CISA KEV catalog: invalid cveID")
         );
+        // Only a shrunk catalog suggests --no-cache, and says what it does.
+        assert!(!kev.hint().contains("--no-cache"));
+        let shrank = CliError::from(E::KevShrank {
+            entries: 1349,
+            cached: 1500,
+        });
+        assert!(shrank.hint().contains("--no-cache skips the comparison"));
+        assert!(shrank.hint().contains("clear the cache directory"));
     }
 
     #[test]

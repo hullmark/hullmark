@@ -336,6 +336,20 @@ fn a_damaged_cached_catalog_is_downloaded_again() {
 }
 
 #[test]
+fn a_damaged_fresh_cached_catalog_is_not_used_when_the_download_fails() {
+    let s = Setup::new();
+    s.reply(status(200, r#"{"catalogVersion":"1"}"#));
+    let request = Request::get(KEV_URL).with_max_response_size(MAX_KEV_SIZE);
+    s.client(false).get(&request).unwrap();
+    // The entry is fresh but rejected, so the catalog is downloaded again;
+    // that fails, and the network error is reported.
+    s.reply(Err(TransportError::Timeout));
+    let err = s.fetch(false).unwrap_err();
+    assert!(matches!(err, Error::Network { .. }), "{err:?}");
+    assert_eq!(s.requests(), 2);
+}
+
+#[test]
 fn a_short_catalog_is_rejected_and_not_cached() {
     let s = Setup::new();
     s.reply(status(200, &build("2026.12.01", 900)));
@@ -359,6 +373,18 @@ fn a_much_shorter_download_does_not_replace_the_cached_catalog() {
     assert_eq!(
         err.to_string(),
         "invalid CISA KEV catalog: only 1349 usable entries, fewer than 90% of the 1500 in the cached copy"
+    );
+    assert!(matches!(err, Error::KevShrank { .. }), "{err:?}");
+    let (catalog, _) = s.fetch(true).unwrap();
+    assert_eq!(catalog, expected());
+    // Without a cache (`--no-cache`) there is nothing to compare with: the
+    // shorter catalog is used, and the cached copy stays as it was.
+    s.reply(status(200, &build("2026.12.02", 1346)));
+    let client = Client::with_transport(Box::new(s.fake.clone()), false).with_sleep(|_| {});
+    let (catalog, fetched) = kev::fetch(&client).unwrap();
+    assert_eq!(
+        (catalog.entries().len(), fetched.origin),
+        (1349, Origin::Network)
     );
     let (catalog, _) = s.fetch(true).unwrap();
     assert_eq!(catalog, expected());

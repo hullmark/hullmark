@@ -37,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README, contributing guide, security policy and this changelog.
 - Continuous integration (formatting, clippy, tests, MSRV 1.98 check, wasm32 build, cargo-deny and cargo-audit) and a dependency policy in `deny.toml`: permissive licenses only, crates.io as the only source, advisories and yanked crates fail the check. Dependabot proposes weekly Cargo and GitHub Actions updates.
 
+### Fixed
+
+- KEV catalog: a download with fewer than 90 % of the entries of the cached copy is a separate error (`Error::KevShrank`) whose hint explains that `--no-cache` skips the comparison for one run and that the cache must be cleared for later runs to accept a catalog that really shrank.
+- KEV catalog: `knownRansomwareCampaignUse: null` is reported as an unrecognised value with a warning, like other values that are not strings, instead of being read as `Unknown`.
+- KEV catalog: long `vendorProject` and `product` values are cut to 255 raw characters and `…`; they are no longer stored escaped. Escape them when displaying them.
+- KEV catalog: `dateReleased` must be a date or an RFC 3339 date and time; text after the date is no longer accepted, and only the date is kept.
+- `cargo doc -p hullmark-core --no-default-features` no longer fails on links to items that need the `net` feature.
+
 ### Security
 
 - Updated serde_json to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). hullmark does not enable the `raw_value` feature that both advisories concern; the update keeps the dependency check clean.
