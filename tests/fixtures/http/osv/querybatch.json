@@ -1,0 +1,33 @@
+{
+  "results": [
+    {},
+    {
+      "vulns": [
+        {
+          "id": "GHSA-29mw-wpgm-hmr9",
+          "modified": "2024-02-17T05:41:23.521Z"
+        },
+        {
+          "id": "GHSA-35jh-r3h4-6jhm",
+          "modified": "2024-03-01T12:00:41.140Z"
+        }
+      ]
+    },
+    {
+      "vulns": [
+        {
+          "id": "GHSA-35jh-r3h4-6jhm",
+          "modified": "2024-03-01T12:00:41.140Z"
+        },
+        {
+          "id": "GHSA-29mw-wpgm-hmr9",
+          "modified": "2024-02-17T05:41:23.521Z"
+        }
+      ],
+      "field_added_later": {
+        "nested": [1, 2, 3]
+      }
+    }
+  ],
+  "unknown_top_level": true
+}

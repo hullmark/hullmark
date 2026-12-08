@@ -69,3 +69,27 @@ hullmark ignores, such as `notes` and `cwes`):
   real ones; dates and texts are illustrative.
 
 Hostile and damaged catalogs are generated in the tests.
+
+## `http/osv/`
+
+Responses of the [OSV API](https://google.github.io/osv.dev/api/), written by
+hand in the format of the [OSV schema](https://ossf.github.io/osv-schema/),
+not recorded from the live service. The IDs, aliases, summaries, CVSS
+vectors and fixed versions follow the public advisories for lodash; dates
+and some details are approximate.
+
+| File | Response to |
+|---|---|
+| `querybatch.json` | `POST /v1/querybatch` for `pkg:cargo/serde@1.0.0`, `pkg:npm/lodash@4.17.19` and `pkg:npm/lodash@4.17.20`, in that order |
+| `GHSA-35jh-r3h4-6jhm.json` | `GET /v1/vulns/GHSA-35jh-r3h4-6jhm` |
+| `GHSA-29mw-wpgm-hmr9.json` | `GET /v1/vulns/GHSA-29mw-wpgm-hmr9` |
+
+Synthetic parts that test the parser and are not in the real records:
+
+- `querybatch.json`: the fields `field_added_later` and `unknown_top_level`
+  (unknown fields are ignored), and IDs in a different order in the third
+  result (IDs are sorted).
+- `GHSA-35jh-r3h4-6jhm.json`: the `related` ID `CGA-xxxx-0000-0000` (an
+  unknown field), and the `javascript:alert(1)` reference (dropped).
+- `GHSA-29mw-wpgm-hmr9.json`: the repeated alias `CVE-2020-28500` (aliases
+  are deduplicated).

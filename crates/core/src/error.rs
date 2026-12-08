@@ -141,6 +141,15 @@ pub enum Error {
         message: String,
     },
 
+    /// A response from OSV does not have the expected structure, has
+    /// invalid values, or exceeds a safety limit (see the `MAX_*` constants
+    /// in [`crate::osv`]).
+    #[error("unexpected response from OSV: {message}")]
+    OsvResponse {
+        /// What is wrong. Text from the response is escaped and shortened.
+        message: String,
+    },
+
     /// No cache directory was given and the system's cache directory is
     /// unknown, because the environment variable it is derived from is not
     /// set to an absolute path.
