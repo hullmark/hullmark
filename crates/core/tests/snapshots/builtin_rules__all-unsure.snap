@@ -15,7 +15,7 @@ answers:
   scope.rdps = unsure
   scope.sector-exclusion = unsure
   scope.web-only = unsure
-applies (44):
+applies (45):
   annex1.attack-surface
   annex1.data-and-availability
   annex1.logging-and-erasure
@@ -43,6 +43,7 @@ applies (44):
   scope.enterprise-size
   scope.eu-market
   scope.manufacturer-role
+  scope.oss-steward
   scope.other-exclusions
   scope.placed-before-2027
   scope.rdps
@@ -60,6 +61,5 @@ applies (44):
   vuln.secure-distribution
   vuln.testing
   vuln.third-party-components
-does not apply (1):
-  scope.oss-steward
+does not apply (0):
 unknown (0):

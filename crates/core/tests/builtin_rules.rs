@@ -22,7 +22,7 @@ const SOURCE_HOSTS: &[&str] = &[
 ];
 
 /// Hosts that rule texts (mostly `notes`) may link to, besides
-/// [`SOURCE_HOSTS`]: ENISA's announcement of the single reporting platform.
+/// [`SOURCE_HOSTS`]: ENISA pages on the single reporting platform.
 const TEXT_HOSTS: &[&str] = &["www.enisa.europa.eu"];
 
 #[allow(clippy::unwrap_used)] // Test helper: the built-in rules must load.
@@ -261,4 +261,144 @@ fn only_legacy_versions_keep_reporting() {
     assert_all(&answers, &reporting, Applicability::Applies);
     assert_all(&answers, &other, Applicability::NotApplicable);
     insta::assert_snapshot!("legacy-only", render(&answers));
+}
+
+/// The `applies_if` shared by all obligations: the product is in scope,
+/// we are its manufacturer, and new units or versions are placed from
+/// 11 December 2027. Reporting rules (`report.*`) drop the last
+/// condition: Article 14 also covers products placed before that date.
+#[test]
+#[allow(clippy::panic)] // Test: a missing built-in rule fails it.
+fn obligations_share_the_scope_condition() {
+    let set = builtin();
+    let rules: Vec<&Rule> = set
+        .rules()
+        .iter()
+        .filter(|r| !r.id.starts_with("scope.") && !r.id.starts_with("category."))
+        .collect();
+    let (reporting, other): (Vec<&Rule>, Vec<&Rule>) =
+        rules.into_iter().partition(|r| r.id.starts_with("report."));
+    assert!(!reporting.is_empty());
+    let Some(first) = other.first() else {
+        panic!("no obligations outside report.*");
+    };
+    let Some(common) = first.applies_if.clone() else {
+        panic!("{} has no applies_if", first.id);
+    };
+    assert!(common.any.is_empty(), "{}: `any` conditions", first.id);
+    assert!(
+        common
+            .all
+            .iter()
+            .any(|c| c.question == "scope.placed-before-2027"),
+        "{}: no condition on scope.placed-before-2027",
+        first.id
+    );
+    for rule in &other {
+        assert_eq!(rule.applies_if.as_ref(), Some(&common), "{}", rule.id);
+    }
+    let mut without_legacy = common.clone();
+    without_legacy
+        .all
+        .retain(|c| c.question != "scope.placed-before-2027");
+    for rule in &reporting {
+        assert_eq!(
+            rule.applies_if.as_ref(),
+            Some(&without_legacy),
+            "{}",
+            rule.id
+        );
+    }
+}
+
+/// Importers and distributors that neither use their own name or
+/// trademark nor substantially modify the product have their own duties
+/// (Articles 19 and 20), which the checklist does not cover.
+#[test]
+fn importers_and_distributors_get_no_manufacturer_duties() {
+    let set = builtin();
+    for role in ["importer", "distributor"] {
+        let answers = paid_eu_product_with("scope.manufacturer-role", role);
+        assert_all(&answers, &obligations(&set), Applicability::NotApplicable);
+    }
+}
+
+#[test]
+fn substantial_modifier_has_manufacturer_duties() {
+    let answers = paid_eu_product_with("scope.manufacturer-role", "substantial-modifier");
+    let set = builtin();
+    assert_all(&answers, &obligations(&set), Applicability::Applies);
+}
+
+#[test]
+fn monetised_free_product_is_covered() {
+    let answers = paid_eu_product_with("scope.commercial-activity", "monetised");
+    let set = builtin();
+    assert_all(&answers, &obligations(&set), Applicability::Applies);
+    assert_all(
+        &answers,
+        &["scope.oss-steward"],
+        Applicability::NotApplicable,
+    );
+}
+
+#[test]
+fn not_commercial_is_out_of_scope() {
+    let answers = paid_eu_product_with("scope.commercial-activity", "not-commercial");
+    let set = builtin();
+    assert_all(&answers, &obligations(&set), Applicability::NotApplicable);
+    assert_all(
+        &answers,
+        &["scope.oss-steward"],
+        Applicability::NotApplicable,
+    );
+}
+
+#[test]
+fn unsure_commercial_activity_asks_about_stewards() {
+    let answers = paid_eu_product_with("scope.commercial-activity", "unsure");
+    let set = builtin();
+    assert_all(&answers, &obligations(&set), Applicability::Applies);
+    assert_all(&answers, &["scope.oss-steward"], Applicability::Applies);
+}
+
+#[test]
+fn no_data_connection_is_out_of_scope() {
+    let answers = paid_eu_product_with("scope.data-connection", "no");
+    let set = builtin();
+    assert_all(&answers, &obligations(&set), Applicability::NotApplicable);
+}
+
+#[test]
+fn national_security_is_out_of_scope() {
+    let answers = paid_eu_product_with("scope.other-exclusions", "national-security");
+    let set = builtin();
+    assert_all(&answers, &obligations(&set), Applicability::NotApplicable);
+}
+
+/// A device of a model designed before 11 December 2027 whose units are
+/// still supplied after that date: placing on the market concerns each
+/// unit, so the answer is "new-versions" and every obligation applies.
+/// Only when every unit was already supplied before then ("legacy-only")
+/// do the reporting rules alone remain (`only_legacy_versions_keep_reporting`).
+#[test]
+#[allow(clippy::panic)] // Test: a missing built-in rule fails it.
+fn device_units_supplied_after_2027_are_covered() {
+    let set = builtin();
+    let Some(question) = set
+        .rules()
+        .iter()
+        .find(|r| r.id == "scope.placed-before-2027")
+    else {
+        panic!("scope.placed-before-2027 is missing");
+    };
+    // The question counts hardware units, not models or designs.
+    let text = question.question.as_deref().unwrap_or_default();
+    assert!(text.contains("for hardware"), "{text}");
+    assert!(text.contains("units"), "{text}");
+    let legacy = question.answers.iter().find(|a| a.id == "legacy-only");
+    assert!(legacy.is_some_and(|a| a.label.contains("units")));
+
+    let answers = paid_eu_product_with("scope.placed-before-2027", "new-versions");
+    assert_all(&answers, &obligations(&set), Applicability::Applies);
 }
