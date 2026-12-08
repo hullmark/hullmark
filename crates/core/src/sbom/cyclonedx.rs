@@ -11,9 +11,12 @@
 //! Direct dependencies: if `metadata.component` has a `bom-ref` and the
 //! `dependencies` graph lists at least one dependency for it, components
 //! it depends on are direct and all other components with a `bom-ref` are
-//! not. Otherwise (no root, no graph, or the root has no listed
-//! dependencies, as in Syft SBOMs of a directory, where the root is the
-//! directory) direct dependencies are found from the graph between the
+//! not. An entry for a root package with an empty `dependsOn` says the
+//! package has no dependencies: the graph between components is not used
+//! and `direct` stays unknown.
+//! Otherwise (no root, or no entry for the root, or a root that is a
+//! directory, of type `file` or without a package URL, as in Syft SBOMs
+//! of a directory) direct dependencies are found from the graph between the
 //! components with the rule in [`super::graph`]: what a component that
 //! nothing depends on depends on is direct.
 //!
@@ -49,6 +52,9 @@ struct Metadata {
 struct Root {
     #[serde(rename = "bom-ref")]
     bom_ref: Option<String>,
+    #[serde(rename = "type")]
+    ty: Option<String>,
+    purl: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -72,7 +78,12 @@ struct CdxHash {
 /// Adds the components of the CycloneDX document in `bytes` to `builder`.
 pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
     let head: Head = from_json(bytes)?;
-    let root = head.metadata.and_then(|m| m.component?.bom_ref);
+    let root = head.metadata.and_then(|m| m.component);
+    // Syft describes a directory as a `file` without a package URL.
+    let directory_root = root
+        .as_ref()
+        .is_none_or(|r| r.ty.as_deref() == Some("file") || r.purl.is_none());
+    let root = root.and_then(|r| r.bom_ref);
     stream(bytes, builder, |deserializer, builder| {
         deserializer.deserialize_map(Document {
             builder,
@@ -80,7 +91,7 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
             graph: false,
         })
     })?;
-    if builder.wants_graph() {
+    if builder.wants_graph(directory_root) {
         for _ in 0..2 {
             stream(bytes, builder, |deserializer, builder| {
                 builder.start_graph_pass()?;
@@ -394,6 +405,7 @@ impl<'de> Visitor<'de> for Dependency<'_> {
         let buffered: usize = depends_on.iter().map(|r| entry_cost(r)).sum();
         self.builder.release(buffered);
         if self.root.is_some() && reference.as_deref() == self.root {
+            self.builder.root_listed();
             for key in depends_on {
                 self.builder.add_direct(key)?;
             }

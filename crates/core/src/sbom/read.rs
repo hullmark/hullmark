@@ -198,8 +198,8 @@ impl Sbom {
     ///
     /// Direct dependencies are those the SBOM's subject (CycloneDX
     /// `metadata.component`, the only described SPDX package) declares. If
-    /// it declares none, as in Syft SBOMs of a directory, they are
-    /// inferred from the dependency graph between the components: the
+    /// the graph has no entry for it, or it is a directory (as in Syft
+    /// SBOMs of a directory), they are inferred from the dependency graph between the components: the
     /// components no component depends on are taken as roots (usually the
     /// project itself) and left unknown, what they depend on is direct and
     /// the rest of the graph is not. Components outside the graph stay
@@ -455,6 +455,8 @@ pub(super) struct Builder {
     suppressed: usize,
     elements: usize,
     references: usize,
+    /// Whether the graph has an entry for the root, even an empty one.
+    root_listed: bool,
     fatal: Option<Error>,
 }
 
@@ -471,6 +473,7 @@ impl Builder {
             suppressed: 0,
             elements: 0,
             references: 0,
+            root_listed: false,
             fatal: None,
         }
     }
@@ -558,11 +561,22 @@ impl Builder {
         Ok(())
     }
 
+    /// Records that the graph has an entry for the root. An entry without
+    /// dependencies then says that the root has none.
+    pub fn root_listed(&mut self) {
+        self.root_listed = true;
+    }
+
     /// Whether direct dependencies should be found from the graph between
-    /// components: the root declared none, and the document has
-    /// dependency references and components with a key.
-    pub fn wants_graph(&self) -> bool {
-        self.direct_keys.is_empty() && self.references > 0 && self.keys.iter().any(Option::is_some)
+    /// components: the root declared none, either because it has no entry
+    /// in the graph or because it is a directory (`directory_root`), not a
+    /// package; and the document has dependency references and components
+    /// with a key.
+    pub fn wants_graph(&self, directory_root: bool) -> bool {
+        self.direct_keys.is_empty()
+            && (directory_root || !self.root_listed)
+            && self.references > 0
+            && self.keys.iter().any(Option::is_some)
     }
 
     /// Indexes the components for [`Builder::edge`], before the first

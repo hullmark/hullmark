@@ -232,6 +232,52 @@ fn graph_between_components_gives_direct_dependencies() {
 }
 
 #[test]
+fn an_empty_root_entry_of_a_package_turns_the_graph_off() {
+    let direct = |root: &str, dependencies: &str| -> Vec<Option<bool>> {
+        let doc = format!(
+            r#"{{"bomFormat": "CycloneDX", "specVersion": "1.6",
+                "metadata": {{"component": {root}}},
+                "components": [{{"bom-ref": "a", "name": "a"}}, {{"bom-ref": "b", "name": "b"}}],
+                "dependencies": {dependencies}}}"#
+        );
+        let Ok((sbom, _)) = parse(doc.as_bytes()) else {
+            unreachable!("the document parses");
+        };
+        sbom.components.iter().map(|c| c.direct).collect()
+    };
+    let package = r#"{"bom-ref": "root", "type": "application", "name": "app",
+        "purl": "pkg:npm/app@1.0.0"}"#;
+    let graph = r#"{"ref": "a", "dependsOn": ["b"]}"#;
+    // The package says it has no dependencies, in either key order.
+    for entry in [
+        r#"{"ref": "root", "dependsOn": []}"#,
+        r#"{"dependsOn": [], "ref": "root"}"#,
+        r#"{"ref": "root"}"#,
+    ] {
+        assert_eq!(
+            direct(package, &format!("[{graph}, {entry}]")),
+            [None, None],
+            "{entry}"
+        );
+    }
+    // No entry for the package: the graph between components counts.
+    assert_eq!(direct(package, &format!("[{graph}]")), [None, Some(true)]);
+    // A directory root (type `file`, or no package URL) with an empty
+    // entry: the graph counts.
+    let empty = r#"{"ref": "root", "dependsOn": []}"#;
+    for directory in [
+        r#"{"bom-ref": "root", "type": "file", "name": ".", "purl": "pkg:generic/x@1"}"#,
+        r#"{"bom-ref": "root", "type": "application", "name": "."}"#,
+    ] {
+        assert_eq!(
+            direct(directory, &format!("[{graph}, {empty}]")),
+            [None, Some(true)],
+            "{directory}"
+        );
+    }
+}
+
+#[test]
 fn graph_between_components_is_read_in_any_order() {
     let doc = r#"{"dependencies": [{"dependsOn": ["b"], "ref": "a"}],
         "components": [{"bom-ref": "a", "name": "a"}, {"bom-ref": "b", "name": "b"}],
@@ -872,6 +918,32 @@ fn spdx_direct_flags_follow_the_described_package() {
     // syft SBOMs of a directory have no dependency edges from the root:
     // direct dependencies come from the graph between packages.
     assert_direct(fixture!("npm.spdx.json"), &NPM_DIRECT);
+}
+
+#[test]
+fn spdx_product_without_dependencies_turns_the_graph_off() {
+    let packages = r#"[{"SPDXID": "app", "name": "app"},
+        {"SPDXID": "a", "name": "a"}, {"SPDXID": "b", "name": "b"}]"#;
+    let relationships = |root_none: &str| {
+        format!(
+            r#"[{{"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES",
+                 "relatedSpdxElement": "app"}},
+                {{"spdxElementId": "a", "relationshipType": "DEPENDS_ON",
+                  "relatedSpdxElement": "b"}}{root_none}]"#
+        )
+    };
+    let direct = |relationships: &str| -> Vec<Option<bool>> {
+        let Ok((sbom, _)) = parse(spdx(packages, relationships).as_bytes()) else {
+            unreachable!("the document parses");
+        };
+        sbom.components.iter().map(|c| c.direct).collect()
+    };
+    // `app DEPENDS_ON NONE`: the product says it has no dependencies.
+    let none = r#", {"spdxElementId": "app", "relationshipType": "DEPENDS_ON",
+        "relatedSpdxElement": "NONE"}"#;
+    assert_eq!(direct(&relationships(none)), [Some(false), Some(false)]);
+    // Nothing declared for the product: the graph counts.
+    assert_eq!(direct(&relationships("")), [None, Some(true)]);
 }
 
 #[test]

@@ -99,7 +99,9 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
         };
         deserializer.deserialize_map(Element(&mut document))
     })?;
-    if builder.wants_graph() {
+    // SPDX has no entry for a root without dependencies (`DEPENDS_ON
+    // NONE` is recorded as a direct key), so the root is never listed.
+    if builder.wants_graph(false) {
         for _ in 0..2 {
             stream(bytes, builder, |deserializer, builder| {
                 builder.start_graph_pass()?;

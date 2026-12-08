@@ -54,7 +54,7 @@ Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 - the number of direct dependencies, or `unknown` if the SBOM does not say (see below);
 - warnings found while reading the SBOM.
 
-Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If the subject declares none, as in SBOMs that Syft creates for a directory (the subject is the directory itself), hullmark infers them from the dependency graph between the components:
+Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If the subject is a directory (CycloneDX type `file` or no package URL; an SPDX `FILE` package or an element that is not a package), as in SBOMs that Syft creates for a directory, or if the graph has no entry for the subject at all, hullmark infers them from the dependency graph between the components. A package subject with an empty CycloneDX `dependsOn` list says it has no dependencies; then nothing is inferred and the number stays `unknown`. The inference works like this:
 
 - components that depend on others but that no component depends on are taken to be the projects in the directory, such as `demo-web` in an npm project; they are not counted as direct or transitive;
 - what these components depend on is direct, for example the packages listed in `package.json` or `Cargo.toml`;
