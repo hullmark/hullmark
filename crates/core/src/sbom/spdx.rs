@@ -21,18 +21,31 @@
 //!
 //! Direct dependencies: if exactly one package is described and
 //! relationships declare at least one dependency of it, those packages are
-//! direct and all others are not; otherwise `direct` is unknown. A
+//! direct and all others are not; otherwise see below. A
 //! declared dependency is `product DEPENDS_ON x` or `x *_DEPENDENCY_OF
 //! product` in any scope (plain, `BUILD_`, `DEV_`, `OPTIONAL_`,
 //! `PROVIDED_`, `RUNTIME_`, `TEST_`): direct means declared by the product,
 //! whatever the scope. `CONTAINS` is not a dependency: SBOMs of a
 //! directory use it for every package found, direct or not.
 //!
+//! If nothing is described, or the only described element is a directory
+//! and declares no dependencies (in Syft SBOMs of a directory it is a
+//! `FILE` package that only `CONTAINS` the packages; an element that is
+//! not a package counts the same), direct dependencies are found from the
+//! dependency relationships between the packages with the rule in
+//! [`super::graph`]: what a package that no package depends on depends on
+//! is direct. Other relationship types, including `CONTAINS`, are not
+//! part of that graph. A described package without dependencies, or
+//! several described packages, leave `direct` unknown; `product
+//! DEPENDS_ON NONE` declares that there are none, so every package is not
+//! direct.
+//!
 //! Packages are streamed as in the CycloneDX reader. The document is read
 //! three times: the format probe; the described packages, from
 //! `documentDescribes` and `relationships` (which may come after
-//! `packages`); then the packages and the direct dependencies. Repeated
-//! keys in a package, a relationship or at the top level are errors.
+//! `packages`); then the packages and the direct dependencies; twice more
+//! for the graph between packages if needed. Repeated keys in a package,
+//! a relationship or at the top level are errors.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -66,12 +79,15 @@ const DEPENDENCY_OF: [&str; 7] = [
 /// Adds the packages of the SPDX document in `bytes` to `builder`.
 pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
     let mut described = BTreeSet::new();
+    let mut root_package = false;
     stream(bytes, builder, |deserializer, builder| {
         let mut document = Document {
             builder,
             described: &mut described,
             root: None,
             first_pass: true,
+            graph: false,
+            root_package: &mut root_package,
         };
         deserializer.deserialize_map(Element(&mut document))
     })?;
@@ -85,9 +101,33 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
             described: &mut described,
             root: root.as_deref(),
             first_pass: false,
+            graph: false,
+            root_package: &mut root_package,
         };
         deserializer.deserialize_map(Element(&mut document))
-    })
+    })?;
+    // No subject, or one that is a `FILE` package or not a package.
+    let directory_root = described.is_empty() || (root.is_some() && !root_package);
+    if builder.wants_graph(directory_root) {
+        // The first pass finds the edges, the second marks direct ones.
+        for _ in 0..2 {
+            if !builder.start_graph_pass() {
+                break;
+            }
+            stream(bytes, builder, |deserializer, builder| {
+                let mut document = Document {
+                    builder,
+                    described: &mut described,
+                    root: None,
+                    first_pass: false,
+                    graph: true,
+                    root_package: &mut root_package,
+                };
+                deserializer.deserialize_map(Element(&mut document))
+            })?;
+        }
+    }
+    Ok(())
 }
 
 /// The top-level object, read in two passes.
@@ -97,6 +137,12 @@ struct Document<'a> {
     /// The only described package, in the second pass.
     root: Option<&'a str>,
     first_pass: bool,
+    /// Whether only the graph between packages is read, after the
+    /// packages.
+    graph: bool,
+    /// Set if the only described element is a package, not of purpose
+    /// `FILE`.
+    root_package: &'a mut bool,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq)]
@@ -145,7 +191,7 @@ impl MapElement for Document<'_> {
                 TopField::DocumentDescribes if self.first_pass => {
                     map.next_value_seed(OrNull(Described(&mut *self)))?;
                 }
-                TopField::Packages if !self.first_pass => {
+                TopField::Packages if !self.first_pass && !self.graph => {
                     let mut packages = Packages {
                         builder: &mut *self.builder,
                         root: self.root,
@@ -153,6 +199,7 @@ impl MapElement for Document<'_> {
                         sharing_product_id: 0,
                     };
                     map.next_value_seed(OrNull(Each(&mut packages)))?;
+                    *self.root_package |= packages.product_seen;
                     let sharing = packages.sharing_product_id;
                     if sharing > 0 {
                         self.builder.warn(format!(
@@ -213,7 +260,8 @@ enum RelationshipField {
 const RELATIONSHIP_FIELDS: [&str; 3] = ["spdxElementId", "relatedSpdxElement", "relationshipType"];
 
 /// The elements of `relationships`: the described packages in the first
-/// pass, the dependencies of the root in the second.
+/// pass, the dependencies of the root in the second, the dependencies
+/// between packages in graph passes.
 struct Relationships<'b, 'a>(&'b mut Document<'a>);
 
 impl MapElement for Relationships<'_, '_> {
@@ -251,6 +299,20 @@ impl MapElement for Relationships<'_, '_> {
                 "DESCRIBED_BY" if to == DOCUMENT_ID => document.describe(from),
                 _ => Ok(()),
             };
+        }
+        if document.graph {
+            let builder = &mut *document.builder;
+            let (from, to) = if ty == "DEPENDS_ON" {
+                (from, to)
+            } else if DEPENDENCY_OF.contains(&ty) {
+                (to, from)
+            } else {
+                return Ok(());
+            };
+            if let (Some(from), Some(to)) = (builder.node(&from), builder.node(&to)) {
+                builder.edge(from, to);
+            }
+            return Ok(());
         }
         if ty == "DEPENDS_ON" && Some(from.as_str()) == document.root {
             document.builder.add_direct(to)
