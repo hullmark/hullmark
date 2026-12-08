@@ -88,7 +88,7 @@ fn usage_errors_exit_with_2() {
 #[test]
 fn stubs_exit_with_2_and_a_hint() {
     let dir = TestDir::new();
-    for name in ["check", "vulns", "init"] {
+    for name in ["check", "vulns"] {
         let output = dir.run(&[name, "--offline", "--no-color", "--format", "json"]);
         assert_eq!(output.status.code(), Some(2));
         let err = stderr(&output);

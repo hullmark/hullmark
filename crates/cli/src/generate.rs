@@ -91,7 +91,7 @@ fn parent(path: &Path) -> &Path {
 /// Checks that `path` can be written: its directory exists, and it does not
 /// exist yet (or, with `force`, is a file or a symbolic link, which is
 /// replaced itself and not followed).
-fn check_output(path: &Path, force: bool) -> Result<(), CliError> {
+pub(crate) fn check_output(path: &Path, force: bool) -> Result<(), CliError> {
     let dir = parent(path);
     if !fs::metadata(dir).is_ok_and(|m| m.is_dir()) {
         return Err(CliError::OutputDirMissing(dir.to_path_buf()));
@@ -120,7 +120,7 @@ fn check_output(path: &Path, force: bool) -> Result<(), CliError> {
 /// removed. File systems without hard links fall back to checking that the
 /// target does not exist and renaming, which leaves a short race window.
 /// The temporary file is removed on every error.
-fn write_atomic(path: &Path, bytes: &[u8], force: bool) -> Result<(), CliError> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8], force: bool) -> Result<(), CliError> {
     let write_err = |source| CliError::Write {
         path: Some(path.to_path_buf()),
         source,

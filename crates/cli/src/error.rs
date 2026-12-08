@@ -55,6 +55,10 @@ pub enum CliError {
     OutputNotAFile(PathBuf),
     /// The directory for the output file does not exist.
     OutputDirMissing(PathBuf),
+    /// A directory to write into is a symbolic link.
+    LinkedDirectory(PathBuf),
+    /// A file stands where a directory must be created.
+    FileInTheWay(PathBuf),
     /// Writing the output failed.
     Write {
         /// Path of the file, or `None` for standard output.
@@ -93,6 +97,12 @@ impl fmt::Display for CliError {
             Self::OutputDirMissing(path) => {
                 write!(f, "directory {} does not exist", path.display())
             }
+            Self::FileInTheWay(path) => {
+                write!(f, "{} is a file, not a directory", path.display())
+            }
+            Self::LinkedDirectory(path) => {
+                write!(f, "{} is a symbolic link", path.display())
+            }
             Self::Write { path, source } => match path {
                 Some(path) => write!(f, "cannot write {}: {source}", path.display()),
                 None => write!(f, "cannot write to standard output: {source}"),
@@ -113,6 +123,8 @@ impl CliError {
             | Self::OutputExists(_)
             | Self::OutputNotAFile(_)
             | Self::OutputDirMissing(_)
+            | Self::LinkedDirectory(_)
+            | Self::FileInTheWay(_)
             | Self::Core(E::InvalidValue { .. })
             | Self::Core(E::SbomFile { .. })
             | Self::Core(E::ConfigNotFound { .. })
@@ -158,12 +170,16 @@ impl CliError {
             Self::ToolFailed { .. } => {
                 "run `syft scan dir:<PATH> -o cyclonedx-json` yourself to see the full output"
             }
-            Self::NotADirectory(_) => "pass an existing directory to scan",
+            Self::NotADirectory(_) => "pass the path of an existing directory",
             Self::OutputExists(_) => "pass --force to overwrite it, or choose another file",
             Self::OutputNotAFile(_) => {
                 "choose a file name; directories and devices are not replaced"
             }
             Self::OutputDirMissing(_) => "create the directory first, or choose another path",
+            Self::FileInTheWay(_) => "rename or remove it, so that the directory can be created",
+            Self::LinkedDirectory(_) => {
+                "hullmark does not write through links; replace the link with a directory, or run the command elsewhere and copy the files"
+            }
             Self::Core(E::InvalidValue { .. }) => "check the value against the command's --help",
             Self::Write { .. } => "check the path, the permissions and the free disk space",
             Self::Core(E::SbomFile { .. }) => "pass the path of a CycloneDX or SPDX JSON file",
