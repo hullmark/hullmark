@@ -10,7 +10,7 @@ All network access of hullmark itself goes through one module (`hullmark_core::n
 
 | Host | Service | What is sent |
 |---|---|---|
-| `api.osv.dev` | [OSV](https://osv.dev) vulnerability database | Package identifiers: package URL (purl), or ecosystem, name and version, of the components in your SBOM. |
+| `api.osv.dev` | [OSV](https://osv.dev) vulnerability database | Package URLs (purls) of the components in your SBOM, and the IDs of the vulnerabilities OSV reports for them. See [What is sent to OSV](#what-is-sent-to-osv). |
 | `www.cisa.gov` | [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog | Nothing about you or your project: a plain `GET` for the public catalog file, `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, with no query string, cookies or body. The same file is downloaded whatever you check, at most once a day with the cache. |
 | `api.github.com` | GitHub REST API | Allowed for a planned feature; no command sends requests to it yet. This page will say what is sent before any command does. |
 
@@ -18,9 +18,22 @@ Any other host, plain `http://`, another port, or a URL with user information is
 
 Redirects are never followed: a redirect response is reported as an error, so a request cannot be sent on to another host.
 
+## What is sent to OSV
+
+The vulnerability lookup in the core library (`hullmark_core::osv`), which `hullmark vulns` and `hullmark check` will use, makes two kinds of requests:
+
+1. `POST https://api.osv.dev/v1/querybatch` with a JSON body that holds only package URLs, for example `{"queries":[{"package":{"purl":"pkg:npm/lodash@4.17.20"}}]}`: one per different package version, sorted, at most 1000 per request. Each purl is the canonical form of the one in your SBOM, with type, namespace, name and version only; qualifiers (such as `repository_url` or `distro`) and the subpath are not sent. When OSV has more results for a package, the same query is sent again with the `page_token` that OSV returned.
+2. `GET https://api.osv.dev/v1/vulns/<id>` for each vulnerability ID that OSV returned, with up to 8 requests at a time. These requests contain nothing from your SBOM except what the IDs themselves reveal.
+
+This means OSV learns the name and version of every package in your SBOM that has a usable package URL, including internal or private packages (for example a company library published to a private registry, whose name may reveal a project or a customer) and the product itself if the SBOM lists it as a component. If package names are confidential, remove those components from the SBOM before the lookup.
+
+The product the SBOM describes is not sent when hullmark can recognise it with certainty. For CycloneDX that is a component with the same `bom-ref` as `metadata.component`, or a component whose package URL has the type, namespace, name and version of the package URL of `metadata.component` (the version from that package URL, else from `metadata.component.version`). If the product has no version, nothing is left out this way, and names alone never leave out a component that has a package URL, so a dependency with the product's name is still checked. For SPDX, the reader already leaves out the only package the document describes. If more than one component is recognised as the product, a warning says so. Components without a package URL, without a version, or of a type OSV does not cover are not sent. Linux distribution packages (`deb`, `rpm`, `apk`) are not sent yet either: OSV needs the distribution release, which hullmark does not derive yet. The lookup lists all of these components as not checked, with the reason, and reports how many components it did check.
+
+A lookup starts no new request after 15 minutes; a request that is running may take up to 3 more minutes (see [Connections](#connections)).
+
 ## What is never sent
 
-- The SBOM file itself or any other file, and anything from them except the package identifiers listed above (no licenses, hashes, file names, descriptions or the product name).
+- The SBOM file itself or any other file, and anything from them except the package identifiers listed above (no licenses, hashes, file names or descriptions). Package identifiers include the names of internal packages and of the product, as explained above.
 - File system paths, the names of files or directories, or the content of `hullmark.toml`.
 - Your user name, host name or environment variables.
 - Cookies or credentials: hullmark sends no `Authorization` or `Cookie` header.
@@ -56,6 +69,8 @@ Hullmark reads the proxy from the first of these environment variables that is s
 ## Cache
 
 The network layer keeps responses from the services above in a local cache, so that repeated runs do not ask again and offline mode can work with data from an earlier run. No command sends requests yet, so nothing is cached yet; the cache is in place for the vulnerability lookups that come next.
+
+For OSV, the cache key of a `querybatch` request is the hash of its body, that is of the sorted list of package URLs. A second check of the same SBOM, also in offline mode, uses the cached answer; if any package is added, removed or changes its version, the batch is asked again (or, in offline mode, the command stops with an error). Vulnerability records are cached one per ID and are shared between SBOMs.
 
 - **Where:** the directory passed with `--cache-dir`, otherwise the system cache directory: `$XDG_CACHE_HOME/hullmark` or `~/.cache/hullmark` on Linux and other Unix systems, `~/Library/Caches/hullmark` on macOS, `%LOCALAPPDATA%\hullmark\cache` on Windows. The cache directory cannot be set in `hullmark.toml`: that file usually comes from the repository being checked, which could otherwise ship cached data that replaces the answers of the services. Hullmark writes nowhere else for the cache.
 - **Trust:** the cache is trusted at the level of your user account, like your other files: anyone who can write to it can change what hullmark reports. On Unix the cache directory must belong to the user running hullmark and must not be writable by group or others, otherwise it is refused; cache files owned by another user or writable by group or others are ignored. Only the cache directory itself is checked: with `--cache-dir`, the directories above it must belong to you (or to the system) too, otherwise someone else could replace the whole directory. To find out its own user ID without system calls outside the Rust standard library, hullmark creates a small empty file with a random name and removes it at once: in the cache directory, or, if that is not possible (for example the directory is read-only), in the system's temporary directory. A read-only cache directory of yours can still be read. A cache directory that is a symbolic link or not a directory is refused. In containers or with `sudo`, the system cache directory may belong to another user and is then refused; pass `--cache-dir` with a directory of the user that runs hullmark.

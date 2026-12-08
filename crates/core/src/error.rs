@@ -150,6 +150,15 @@ pub enum Error {
         message: String,
     },
 
+    /// A lookup in OSV exceeds a limit that depends on the size of the SBOM
+    /// rather than on a single response: too many pages, vulnerabilities,
+    /// matches or kept data (see the `MAX_*` constants in [`crate::osv`]).
+    #[error("the OSV lookup exceeds a limit: {message}")]
+    OsvLimit {
+        /// Which limit.
+        message: String,
+    },
+
     /// No cache directory was given and the system's cache directory is
     /// unknown, because the environment variable it is derived from is not
     /// set to an absolute path.

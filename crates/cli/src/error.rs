@@ -149,7 +149,8 @@ impl CliError {
             | Self::Core(E::HttpStatus { .. })
             | Self::Core(E::ResponseTooLarge { .. })
             | Self::Core(E::KevInvalid { .. })
-            | Self::Core(E::OsvResponse { .. }) => Exit::Io,
+            | Self::Core(E::OsvResponse { .. })
+            | Self::Core(E::OsvLimit { .. }) => Exit::Io,
         }
     }
 
@@ -242,6 +243,9 @@ impl CliError {
             }
             Self::Core(E::KevInvalid { .. }) => {
                 "the catalog looks damaged or incomplete and was not cached; try again later (in offline mode, run once without --offline to download it again), and report it if it persists (https://github.com/hullmark/hullmark/issues)"
+            }
+            Self::Core(E::OsvLimit { .. }) => {
+                "the SBOM is too large for one lookup; split it into smaller SBOMs, or report it if it is not large (https://github.com/hullmark/hullmark/issues)"
             }
             Self::Core(E::OsvResponse { .. }) => {
                 "OSV sent data hullmark does not accept; try again later, and report it with the message above if it persists (https://github.com/hullmark/hullmark/issues)"
@@ -388,6 +392,9 @@ mod tests {
             E::OsvResponse {
                 message: "invalid querybatch: EOF".to_owned(),
             },
+            E::OsvLimit {
+                message: "more than 10 pages of querybatch results".to_owned(),
+            },
         ] {
             let err = CliError::from(err);
             assert_eq!(err.exit(), Exit::Io, "{err}");
@@ -404,6 +411,19 @@ mod tests {
             kev.report()
                 .starts_with("error: invalid CISA KEV catalog: invalid cveID")
         );
+    }
+
+    #[test]
+    fn osv_limits_have_their_own_hint() {
+        let limit = CliError::from(E::OsvLimit {
+            message: "more than 10 pages of querybatch results".to_owned(),
+        });
+        assert!(limit.hint().contains("split it"), "{}", limit.hint());
+        assert!(!limit.hint().contains("try again"), "{}", limit.hint());
+        let response = CliError::from(E::OsvResponse {
+            message: "invalid querybatch: EOF".to_owned(),
+        });
+        assert!(response.hint().contains("try again later"));
     }
 
     #[test]
