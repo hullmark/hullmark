@@ -371,7 +371,7 @@ impl Client {
     ///   file is not an error: it is treated as missing.
     /// - The errors of [`Client::send`].
     pub fn get(&self, request: &Request) -> Result<Fetched> {
-        self.get_with(request, |_| Ok(()))
+        self.get_with(request, |_, _| Ok(()))
             .map(|((), fetched)| fetched)
     }
 
@@ -384,19 +384,24 @@ impl Client {
     /// that `parse` rejects is fetched again, except in offline mode,
     /// where the error from `parse` is returned.
     ///
+    /// The second argument of `parse` is the cached response that a
+    /// response from the network is about to replace (expired, or rejected
+    /// by `parse`), so that `parse` can compare the two; it is `None` for
+    /// cached data, without a cache and when nothing was cached.
+    ///
     /// # Errors
     /// The errors of [`Client::get`] and those returned by `parse`.
     pub fn get_with<T>(
         &self,
         request: &Request,
-        parse: impl Fn(&Response) -> Result<T>,
+        parse: impl Fn(&Response, Option<&Response>) -> Result<T>,
     ) -> Result<(T, Fetched)> {
         let host = allowed_host(&request.url).ok_or_else(|| Error::HostNotAllowed {
             url: snippet(&request.url, MAX_QUOTED_CHARS),
         })?;
-        let network = |cache_error| {
+        let network = |cache_error, previous: Option<&Response>| {
             let response = self.send(request)?;
-            let value = parse(&response)?;
+            let value = parse(&response, previous)?;
             let fetched = Fetched {
                 response,
                 origin: Origin::Network,
@@ -408,14 +413,15 @@ impl Client {
             if self.offline {
                 return Err(Error::OfflineCacheMiss { host });
             }
-            return network(None);
+            return network(None, None);
         };
         let key = cache::key(request);
+        let mut previous = None;
         match cache.load(&key, request.max_response_size) {
             Ok(Some((response, age))) => {
                 let expired = age >= cache.ttl();
                 if self.offline || !expired {
-                    match parse(&response) {
+                    match parse(&response, None) {
                         Ok(value) => {
                             let source = cache.location().source();
                             let origin = Origin::Cache {
@@ -435,14 +441,15 @@ impl Client {
                         Err(_) => {}
                     }
                 }
+                previous = Some(response);
             }
             Ok(None) if self.offline => return Err(Error::OfflineCacheMiss { host }),
             Ok(None) => {}
             Err(e) if self.offline => return Err(e),
             // The cache directory is unusable: do not try to write to it.
-            Err(e) => return network(Some(e)),
+            Err(e) => return network(Some(e), None),
         }
-        let (value, mut fetched) = network(None)?;
+        let (value, mut fetched) = network(None, previous.as_ref())?;
         fetched.cache_error = cache.store(&key, &fetched.response).err();
         Ok((value, fetched))
     }

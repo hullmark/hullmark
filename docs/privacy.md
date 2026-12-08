@@ -66,7 +66,7 @@ The network layer keeps responses from the services above in a local cache, so t
 - **Permissions:** on Unix, directories hullmark creates for the cache get mode 0700 and cache files mode 0600, so other users cannot read them. An existing directory keeps its permissions (but must pass the checks above).
 - **Lifetime:** an entry is used without asking the service again for 24 hours. After that the request is sent again and a successful response replaces the entry. If that request fails, the command stops with the error: older data is not used without you asking for it with `--offline`.
 - **Problems with the cache** do not stop a command that got its data from the network: if the cache directory cannot be used (for example `HOME` is not set) or a response cannot be stored, the command will continue without the cache and print a warning. In offline mode they are errors (see [exit codes](exit-codes.md)).
-- **Checked before storing:** the KEV catalog is checked (see [Vulnerability data](#vulnerability-data)) before it is stored, so a damaged or unexpected download never replaces a good cached copy; a cached copy that fails the check is downloaded again, or reported as an error in offline mode.
+- **Checked before storing:** the KEV catalog will be checked (see [Vulnerability data](#vulnerability-data)) before it is stored, so a damaged or much shorter download never replaces a good cached copy; a cached copy that fails the check is downloaded again, or reported as an error in offline mode.
 - **Untrusted files:** cache files are read as untrusted input. A file that is not a regular file, is larger than the response size limit, is damaged, has another format or a time in the future is ignored and fetched again. Temporary files left behind by an interrupted run are removed after an hour.
 - **Turning it off:** `--no-cache` neither reads nor writes the cache, for example in CI jobs that should always ask the services. It cannot be combined with offline mode.
 - **Clearing:** delete the cache directory, or the files in it, at any time; hullmark recreates what it needs.
@@ -77,7 +77,11 @@ With `--offline` (or `offline = true` in `hullmark.toml`), hullmark sends no req
 
 ## Vulnerability data
 
-The CISA KEV catalog, which will mark vulnerabilities that are known to be exploited, is read as untrusted input: at most 16 MiB and 50,000 entries, `vendorProject` and `product` at most 256 bytes each. A catalog that is not valid JSON, lacks a required field, repeats a key or a CVE ID, has an invalid CVE ID or date, an unknown `knownRansomwareCampaignUse` value, or a `count` that differs from the number of entries is rejected as a whole (exit code 3), rather than used in part: a partial catalog would silently miss known exploited vulnerabilities. Fields hullmark does not use are ignored.
+The CISA KEV catalog will mark vulnerabilities that are known to be exploited. It will be read as untrusted input, at most 16 MiB and 50,000 entries:
+
+- The whole catalog is rejected (exit code 3) and not cached only if its structure is damaged (not valid JSON, an array where an object belongs, the same key twice in an entry or at the top level, no `vulnerabilities` array), if it exceeds a limit, or if it has fewer than 1,000 usable entries or fewer than 90 % of the entries of the cached copy it would replace. A cut or wrong file would otherwise silently hide known exploited vulnerabilities.
+- Problems in single fields will not drop an entry and will be shown as warnings, counted per kind, whether the catalog came from the network or the cache: an entry with a usable CVE ID is always kept (a missing or invalid `dateAdded` or `dueDate` becomes unknown, a `vendorProject` or `product` longer than 256 characters is shortened, an unrecognised `knownRansomwareCampaignUse` value is reported as such); only entries without a usable CVE ID are skipped. Entries that repeat a CVE ID are merged: known ransomware use, the earliest dates. A wrong `count`, `catalogVersion` or `dateReleased` is a warning; `dateReleased` is not used to judge how fresh the data is.
+- Fields hullmark does not use are ignored, including repeated ones.
 
 ## External tools
 

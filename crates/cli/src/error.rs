@@ -224,7 +224,7 @@ impl CliError {
                 "the response exceeds a safety limit; try again later, and report it if it persists"
             }
             Self::Core(E::KevInvalid { .. }) => {
-                "a damaged catalog is never cached; try again later (in offline mode, run once without --offline to download it again), and report it if it persists (https://github.com/hullmark/hullmark/issues)"
+                "the catalog looks damaged or incomplete and was not cached; try again later (in offline mode, run once without --offline to download it again), and report it if it persists (https://github.com/hullmark/hullmark/issues)"
             }
         }
     }

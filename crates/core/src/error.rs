@@ -131,9 +131,10 @@ pub enum Error {
         limit: u64,
     },
 
-    /// The CISA KEV catalog cannot be used: it is not valid JSON, lacks a
-    /// required field, has an invalid or repeated entry, or exceeds a
-    /// limit (see [`crate::kev`]).
+    /// The CISA KEV catalog cannot be used: its structure is damaged (not
+    /// a JSON object, a repeated key, no `vulnerabilities` array), it
+    /// exceeds a limit, or it has implausibly few entries (see
+    /// [`crate::kev`]).
     #[error("invalid CISA KEV catalog: {message}")]
     KevInvalid {
         /// What is wrong. Text from the catalog is escaped and shortened.

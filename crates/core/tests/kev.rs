@@ -6,6 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
@@ -17,7 +18,31 @@ use hullmark_core::net::{
 };
 
 const HOUR: Duration = Duration::from_secs(3600);
-const CATALOG: &str = include_str!("../../../tests/fixtures/http/kev/catalog.json");
+const FIXTURE: &str = include_str!("../../../tests/fixtures/http/kev/catalog.json");
+
+/// The fixture with `version` and `extra` more entries, so that it passes
+/// the lower limit of `kev::fetch`.
+fn build(version: &str, extra: usize) -> String {
+    let entries: Vec<String> = (0..extra)
+        .map(|i| {
+            format!(
+                r#"{{"cveID":"CVE-2020-{}","dateAdded":"2020-01-01","knownRansomwareCampaignUse":"Unknown"}}"#,
+                10_000 + i
+            )
+        })
+        .collect();
+    FIXTURE
+        .replace("\"count\": 3", &format!("\"count\": {}", extra + 3))
+        .replace("2026.12.01", version)
+        .replacen(
+            "\"vulnerabilities\": [",
+            &format!("\"vulnerabilities\": [{},", entries.join(",")),
+            1,
+        )
+}
+
+/// A plausible catalog of 1,500 entries.
+static CATALOG: LazyLock<String> = LazyLock::new(|| build("2026.12.01", 1497));
 
 /// A fresh directory under Cargo's per-target temp directory, removed on
 /// drop.
@@ -126,7 +151,7 @@ fn expected() -> KevCatalog {
 #[test]
 fn downloads_once_and_reuses_the_cache_for_a_day() {
     let s = Setup::new();
-    s.reply(status(200, CATALOG));
+    s.reply(status(200, &CATALOG));
     let (catalog, fetched) = s.fetch(false).unwrap();
     assert_eq!(catalog, expected());
     assert_eq!(fetched.origin, Origin::Network);
@@ -152,7 +177,7 @@ fn downloads_once_and_reuses_the_cache_for_a_day() {
 #[test]
 fn offline_mode_uses_the_cache_of_any_age() {
     let s = Setup::new();
-    s.reply(status(200, CATALOG));
+    s.reply(status(200, &CATALOG));
     s.fetch(false).unwrap();
     s.advance(30 * HOUR);
     let (catalog, fetched) = s.fetch(true).unwrap();
@@ -175,7 +200,7 @@ fn offline_mode_uses_the_cache_of_any_age() {
     let found = catalog
         .known_exploited(["GHSA-jfh8-c2jp-5v3q", "CVE-2021-44228"])
         .unwrap();
-    assert_eq!(found.date_added, "2021-12-10");
+    assert_eq!(found.date_added.as_deref(), Some("2021-12-10"));
 }
 
 #[test]
@@ -202,7 +227,7 @@ fn offline_mode_without_cached_catalog_is_an_error() {
 #[test]
 fn an_expired_cache_is_not_used_when_the_download_fails() {
     let s = Setup::new();
-    s.reply(status(200, CATALOG));
+    s.reply(status(200, &CATALOG));
     s.fetch(false).unwrap();
     s.advance(25 * HOUR);
     for _ in 0..4 {
@@ -221,14 +246,14 @@ fn an_expired_cache_is_not_used_when_the_download_fails() {
         "{err:?}"
     );
     // After an expired entry, a new download replaces it.
-    s.reply(status(200, &CATALOG.replace("2026.12.01", "2026.12.02")));
+    s.reply(status(200, &build("2026.12.02", 1497)));
     let (catalog, fetched) = s.fetch(false).unwrap();
     assert_eq!(
-        (catalog.catalog_version.as_str(), fetched.origin),
+        (catalog.catalog_version.as_deref().unwrap(), fetched.origin),
         ("2026.12.02", Origin::Network)
     );
     let (catalog, _) = s.fetch(true).unwrap();
-    assert_eq!(catalog.catalog_version, "2026.12.02");
+    assert_eq!(catalog.catalog_version.as_deref(), Some("2026.12.02"));
 }
 
 #[test]
@@ -266,7 +291,7 @@ fn http_errors_are_reported() {
 #[test]
 fn an_invalid_catalog_is_not_cached() {
     let s = Setup::new();
-    s.reply(status(200, CATALOG));
+    s.reply(status(200, &CATALOG));
     s.fetch(false).unwrap();
     s.advance(25 * HOUR);
     s.reply(status(200, "<html>Access denied</html>"));
@@ -292,12 +317,74 @@ fn a_damaged_cached_catalog_is_downloaded_again() {
     let err = s.fetch(true).unwrap_err();
     assert!(matches!(err, Error::KevInvalid { .. }), "{err:?}");
 
-    s.reply(status(200, CATALOG));
+    s.reply(status(200, &CATALOG));
     let (catalog, fetched) = s.fetch(false).unwrap();
     assert_eq!((catalog, fetched.origin), (expected(), Origin::Network));
     assert_eq!(s.requests(), 2);
     let (catalog, _) = s.fetch(true).unwrap();
     assert_eq!(catalog, expected());
+
+    // A cached catalog that is valid JSON but too short: the same.
+    let s = Setup::new();
+    s.reply(status(200, FIXTURE));
+    s.client(false).get(&request).unwrap();
+    let err = s.fetch(true).unwrap_err();
+    assert!(err.to_string().contains("only 3 usable entries"), "{err}");
+    s.reply(status(200, &CATALOG));
+    assert_eq!(s.fetch(false).unwrap().0, expected());
+}
+
+#[test]
+fn a_short_catalog_is_rejected_and_not_cached() {
+    let s = Setup::new();
+    s.reply(status(200, &build("2026.12.01", 900)));
+    let err = s.fetch(false).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "invalid CISA KEV catalog: only 903 usable entries, fewer than the 1000 expected"
+    );
+    assert!(matches!(s.fetch(true), Err(Error::OfflineCacheMiss { .. })));
+}
+
+#[test]
+fn a_much_shorter_download_does_not_replace_the_cached_catalog() {
+    let s = Setup::new();
+    s.reply(status(200, &CATALOG));
+    s.fetch(false).unwrap();
+    s.advance(25 * HOUR);
+    // 1,349 entries: fewer than 90 % of 1,500.
+    s.reply(status(200, &build("2026.12.02", 1346)));
+    let err = s.fetch(false).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "invalid CISA KEV catalog: only 1349 usable entries, fewer than 90% of the 1500 in the cached copy"
+    );
+    let (catalog, _) = s.fetch(true).unwrap();
+    assert_eq!(catalog, expected());
+    // 1,350 entries are accepted and replace it.
+    s.reply(status(200, &build("2026.12.03", 1347)));
+    let (catalog, fetched) = s.fetch(false).unwrap();
+    assert_eq!(catalog.entries().len(), 1350);
+    assert_eq!(fetched.origin, Origin::Network);
+    let (catalog, _) = s.fetch(true).unwrap();
+    assert_eq!(catalog.catalog_version.as_deref(), Some("2026.12.03"));
+}
+
+#[test]
+fn warnings_come_with_cached_data_too() {
+    let s = Setup::new();
+    let damaged = CATALOG.replace(r#""dueDate": "2021-12-24""#, r#""dueDate": "soon""#);
+    s.reply(status(200, &damaged));
+    let (online, _) = s.fetch(false).unwrap();
+    let (offline, _) = s.fetch(true).unwrap();
+    let expected = ["KEV catalog: 1 entries have an invalid dueDate"];
+    assert_eq!(
+        (online.warnings, offline.warnings),
+        (
+            expected.map(String::from).to_vec(),
+            expected.map(String::from).to_vec()
+        )
+    );
 }
 
 /// Downloads the real catalog: `cargo test -p hullmark-core --test kev --
@@ -308,5 +395,6 @@ fn live_catalog() {
     let (catalog, fetched) = kev::fetch(&Client::new(false)).unwrap();
     assert_eq!(fetched.origin, Origin::Network);
     assert!(catalog.entries().len() > 1000);
+    assert!(catalog.warnings.is_empty(), "{:?}", catalog.warnings);
     assert!(catalog.known_exploited(["CVE-2021-44228"]).is_some());
 }

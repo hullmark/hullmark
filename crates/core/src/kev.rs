@@ -1,26 +1,26 @@
 //! The CISA Known Exploited Vulnerabilities (KEV) catalog.
 //!
 //! [`KevCatalog::from_json_bytes`] reads the JSON catalog and
-//! [`KevCatalog::known_exploited`] matches the CVE aliases of a
-//! vulnerability against it; neither uses the network. With the `net`
-//! feature, [`fetch`] downloads the catalog through the cache of
+//! [`KevCatalog::known_exploited`] matches the IDs of a vulnerability
+//! against it; neither uses the network. With the `net` feature, [`fetch`]
+//! downloads the catalog through the cache of
 //! [`crate::net::Client::get_with`].
 //!
-//! The catalog is untrusted input. It is limited in size
-//! ([`MAX_KEV_SIZE`]), number of entries ([`MAX_KEV_ENTRIES`]) and field
-//! length ([`MAX_KEV_FIELD_LEN`]); entries are checked as they are read, so
-//! the whole array is never held in its raw form. A catalog that repeats a
-//! key in an object or a CVE ID, has an invalid CVE ID or date, an unknown
-//! `knownRansomwareCampaignUse` value, or a `count` that differs from the
-//! number of entries is rejected as a whole: a partly read catalog would
-//! silently miss known exploited vulnerabilities. Fields not listed in
-//! [`KevEntry`] are ignored.
+//! The catalog is untrusted input, read as a stream with limits on size
+//! ([`MAX_KEV_SIZE`]) and number of entries ([`MAX_KEV_ENTRIES`]). Only
+//! damage to its structure rejects it as a whole: invalid JSON, anything
+//! after the JSON value, an array where an object belongs, a key repeated
+//! in an entry or at the top level, or a missing `vulnerabilities` array.
+//! Problems in single fields do not: an entry with a usable `cveID` is
+//! always kept, because a dropped entry would hide a known exploited
+//! vulnerability. Such problems are counted in [`KevCatalog::warnings`].
+//! Fields not listed in [`KevEntry`] are ignored.
 
 use std::fmt;
 
 use serde::Deserialize;
 use serde::de::value::MapAccessDeserializer;
-use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{self, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use crate::error::{Error, Result};
 use crate::text::snippet;
@@ -36,26 +36,31 @@ pub const MAX_KEV_SIZE: u64 = 16 * 1024 * 1024;
 /// Most entries accepted in a catalog.
 pub const MAX_KEV_ENTRIES: usize = 50_000;
 
-/// Longest accepted `vendorProject` or `product`, in bytes.
-pub const MAX_KEV_FIELD_LEN: usize = 256;
+/// Fewest entries [`fetch`] accepts: a much shorter catalog is a damaged or
+/// wrong file, and using it would hide known exploited vulnerabilities.
+pub const MIN_KEV_ENTRIES: usize = 1000;
 
-/// Longest accepted CVE ID, in bytes (`CVE-`, a year and up to 19 digits).
-const MAX_CVE_ID_LEN: usize = 28;
+/// Longest kept `vendorProject` or `product`, in characters; longer values
+/// are shortened.
+pub const MAX_KEV_FIELD_LEN: usize = 256;
 
 /// Longest accepted `catalogVersion` or `dateReleased`, in bytes.
 const MAX_HEADER_LEN: usize = 64;
 
-/// Longest text from the catalog quoted in an error message.
-const MESSAGE_CHARS: usize = 300;
+/// Longest text from the catalog quoted in an error or a warning.
+const QUOTE_CHARS: usize = 40;
 
 /// Whether CISA knows of ransomware campaigns that use a vulnerability
 /// (`knownRansomwareCampaignUse`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RansomwareUse {
-    /// `Known`.
+    /// `Known` (any letter case, surrounding whitespace ignored, also with
+    /// text after it).
     Known,
     /// `Unknown`, or the field is missing.
     Unknown,
+    /// Any other value; counted in [`KevCatalog::warnings`].
+    Unrecognized,
 }
 
 /// One entry of the catalog, reduced to the fields hullmark uses.
@@ -63,52 +68,64 @@ pub enum RansomwareUse {
 pub struct KevEntry {
     /// The CVE ID in upper case, for example `CVE-2021-44228`.
     pub cve_id: String,
-    /// When the vulnerability was added to the catalog (`YYYY-MM-DD`).
-    pub date_added: String,
-    /// The vendor or project, as written in the catalog. Untrusted: escape
-    /// it before display.
+    /// When the vulnerability was added to the catalog (`YYYY-MM-DD`);
+    /// `None` if missing or not a valid date.
+    pub date_added: Option<String>,
+    /// The vendor or project, at most [`MAX_KEV_FIELD_LEN`] characters.
+    /// Untrusted: escape it before display.
     pub vendor_project: Option<String>,
-    /// The product, as written in the catalog. Untrusted: escape it before
-    /// display.
+    /// The product, at most [`MAX_KEV_FIELD_LEN`] characters. Untrusted:
+    /// escape it before display.
     pub product: Option<String>,
     /// Known use in ransomware campaigns.
     pub ransomware: RansomwareUse,
-    /// The remediation deadline for US federal agencies (`YYYY-MM-DD`).
+    /// The remediation deadline for US federal agencies (`YYYY-MM-DD`);
+    /// `None` if missing or not a valid date.
     pub due_date: Option<String>,
 }
 
-/// The result of matching the aliases of one vulnerability against the
-/// catalog with [`KevCatalog::known_exploited`].
+/// The result of matching one vulnerability against the catalog with
+/// [`KevCatalog::known_exploited`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownExploited {
     /// The matching CVE IDs, sorted, in upper case.
     pub cve_ids: Vec<String>,
-    /// The earliest `dateAdded` of the matching entries (`YYYY-MM-DD`).
-    pub date_added: String,
-    /// [`RansomwareUse::Known`] if any matching entry says so.
+    /// The earliest valid `dateAdded` of the matching entries; `None` if
+    /// none has one.
+    pub date_added: Option<String>,
+    /// [`RansomwareUse::Known`] if any matching entry says so, otherwise
+    /// [`RansomwareUse::Unrecognized`] if any has an unrecognized value.
     pub ransomware: RansomwareUse,
 }
 
-/// The KEV catalog: its version, release time and entries sorted by CVE
-/// ID, each ID once.
+/// The KEV catalog: entries sorted by CVE ID, each ID once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KevCatalog {
-    /// `catalogVersion`, for example `2026.12.01`.
-    pub catalog_version: String,
-    /// `dateReleased`, an ISO 8601 time such as `2026-12-01T17:03:12.123Z`.
-    pub date_released: String,
+    /// `catalogVersion` (printable ASCII, at most 64 bytes), for example
+    /// `2026.12.01`; `None` if missing or invalid. Untrusted: escape it
+    /// before display.
+    pub catalog_version: Option<String>,
+    /// `dateReleased`, an ISO 8601 time such as `2026-12-01T17:03:12Z`;
+    /// `None` if missing or invalid. Untrusted: escape it before display.
+    /// It is what the catalog claims, not how fresh the data is: the age
+    /// of cached data comes from the cache.
+    pub date_released: Option<String>,
+    /// Problems that did not reject the catalog, one line per kind with
+    /// counts, already escaped and shortened. The command that uses the
+    /// catalog (the future `vulns`) prints them, whether the catalog came
+    /// from the network or from the cache.
+    pub warnings: Vec<String>,
     entries: Vec<KevEntry>,
 }
 
 impl KevCatalog {
     /// Reads the JSON catalog in `bytes`. See the module documentation for
-    /// what is checked.
+    /// what rejects the catalog and what becomes a warning. The lower limit
+    /// [`MIN_KEV_ENTRIES`] is checked by [`fetch`], not here.
     ///
     /// # Errors
-    /// [`Error::KevInvalid`] if the catalog is larger than
-    /// [`MAX_KEV_SIZE`], is not valid JSON, lacks `catalogVersion`,
-    /// `dateReleased`, `count`, `vulnerabilities` or the `cveID` or
-    /// `dateAdded` of an entry, or breaks a rule or a limit above.
+    /// [`Error::KevInvalid`] if the structure of the catalog is damaged or
+    /// it exceeds [`MAX_KEV_SIZE`] or [`MAX_KEV_ENTRIES`].
     pub fn from_json_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.len() as u64 > MAX_KEV_SIZE {
             return Err(invalid(format!("larger than {MAX_KEV_SIZE} bytes")));
@@ -116,33 +133,49 @@ impl KevCatalog {
         // The parser's default recursion limit stays on.
         let MapOnly(raw) = serde_json::from_slice::<MapOnly<RawCatalog>>(bytes)
             .map_err(|e| invalid(e.to_string()))?;
-        let RawCatalog {
-            catalog_version,
-            date_released,
-            count,
-            vulnerabilities: Entries(mut entries),
-        } = raw;
-        if catalog_version.is_empty() || !is_short_ascii(&catalog_version) {
-            return Err(invalid(format!(
-                "invalid catalogVersion `{catalog_version}`"
-            )));
-        }
-        if !is_short_ascii(&date_released) || !date_released.get(..10).is_some_and(is_date) {
-            return Err(invalid(format!("invalid dateReleased `{date_released}`")));
-        }
-        if count != entries.len() as u64 {
-            return Err(invalid(format!(
-                "count is {count}, but the catalog has {} entries",
-                entries.len()
-            )));
+        let Entries { mut entries, stats } = raw.vulnerabilities;
+        let mut warnings = stats.warnings();
+        let header = |name: &str, value: Option<Value>, valid: fn(&str) -> bool| match value {
+            Some(Value::Str(s)) if s.len() <= MAX_HEADER_LEN && valid(&s) => (Some(s), None),
+            _ => (
+                None,
+                Some(format!("KEV catalog: {name} is missing or invalid")),
+            ),
+        };
+        let (catalog_version, w1) = header("catalogVersion", raw.catalog_version, |s| {
+            !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic())
+        });
+        let (date_released, w2) = header("dateReleased", raw.date_released, |s| {
+            s.bytes().all(|b| b.is_ascii_graphic()) && s.get(..10).is_some_and(is_date)
+        });
+        warnings.extend(w1.into_iter().chain(w2));
+        match raw.count {
+            Some(Value::Uint(n)) if n == stats.raw => {}
+            Some(Value::Uint(n)) => warnings.push(format!(
+                "KEV catalog: count is {n}, but the catalog has {} entries",
+                stats.raw
+            )),
+            _ => warnings.push("KEV catalog: count is missing or invalid".to_owned()),
         }
         entries.sort_unstable_by(|a, b| a.cve_id.cmp(&b.cve_id));
-        if let Some(pair) = entries.windows(2).find(|p| p[0].cve_id == p[1].cve_id) {
-            return Err(invalid(format!("{} is listed twice", pair[0].cve_id)));
+        let before = entries.len();
+        entries.dedup_by(|later, kept| {
+            let same = later.cve_id == kept.cve_id;
+            if same {
+                merge(kept, later);
+            }
+            same
+        });
+        if entries.len() < before {
+            warnings.push(format!(
+                "KEV catalog: {} entries repeat a CVE ID; they were merged",
+                before - entries.len()
+            ));
         }
         Ok(Self {
             catalog_version,
             date_released,
+            warnings,
             entries,
         })
     }
@@ -162,93 +195,152 @@ impl KevCatalog {
         self.entries.get(index)
     }
 
-    /// Matches the IDs and aliases of one vulnerability (for example
-    /// `GHSA-jfh8-c2jp-5v3q` and `CVE-2021-44228` from OSV) against the
-    /// catalog. IDs that are not CVE IDs are skipped; CVE IDs match in any
-    /// letter case. `None` if no alias is listed.
-    pub fn known_exploited<I, S>(&self, aliases: I) -> Option<KnownExploited>
+    /// Matches the IDs of one vulnerability against the catalog. For an
+    /// OSV record pass its `id`, `aliases` and `upstream` IDs, but not
+    /// `related`, which lists different vulnerabilities. IDs that are not
+    /// CVE IDs (GHSA, RUSTSEC ...) are skipped; CVE IDs match in any letter
+    /// case. `None` if no ID is listed.
+    pub fn known_exploited<I, S>(&self, ids: I) -> Option<KnownExploited>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let mut found: Vec<&KevEntry> = (aliases.into_iter())
-            .filter_map(|alias| self.get(alias.as_ref()))
+        let mut found: Vec<&KevEntry> = (ids.into_iter())
+            .filter_map(|id| self.get(id.as_ref()))
             .collect();
+        if found.is_empty() {
+            return None;
+        }
         found.sort_unstable_by(|a, b| a.cve_id.cmp(&b.cve_id));
         found.dedup_by(|a, b| a.cve_id == b.cve_id);
-        let date_added = found.iter().map(|e| &e.date_added).min()?.clone();
+        let any = |r| found.iter().any(|e| e.ransomware == r);
+        let ransomware = if any(RansomwareUse::Known) {
+            RansomwareUse::Known
+        } else if any(RansomwareUse::Unrecognized) {
+            RansomwareUse::Unrecognized
+        } else {
+            RansomwareUse::Unknown
+        };
         Some(KnownExploited {
             cve_ids: found.iter().map(|e| e.cve_id.clone()).collect(),
-            date_added,
-            ransomware: found
-                .iter()
-                .map(|e| e.ransomware)
-                .min()
-                .unwrap_or(RansomwareUse::Unknown),
+            date_added: found.iter().filter_map(|e| e.date_added.clone()).min(),
+            ransomware,
         })
     }
 }
 
 /// `id` in upper case if it is a CVE ID: `CVE-`, a four-digit year, `-`
-/// and 4 to 19 digits, in any letter case and without surrounding
-/// whitespace. `None` otherwise.
+/// and 4 to 19 digits, without a leading zero if there are more than 4, in
+/// any letter case and without surrounding whitespace. `None` otherwise.
 pub fn normalize_cve_id(id: &str) -> Option<String> {
-    if id.len() > MAX_CVE_ID_LEN || !id.get(..4)?.eq_ignore_ascii_case("CVE-") {
+    if id.len() > 28 || !id.get(..4)?.eq_ignore_ascii_case("CVE-") {
         return None;
     }
     let (year, number) = id.get(4..)?.split_once('-')?;
     let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    let valid =
-        year.len() == 4 && digits(year) && (4..=19).contains(&number.len()) && digits(number);
+    let valid = year.len() == 4
+        && digits(year)
+        && (4..=19).contains(&number.len())
+        && digits(number)
+        && (number.len() == 4 || !number.starts_with('0'));
     valid.then(|| format!("CVE-{year}-{number}"))
 }
 
 /// Downloads the catalog from [`KEV_URL`], or takes it from the client's
-/// cache (24 hours; any age in offline mode). A catalog that cannot be
-/// read is not stored in the cache. The returned [`crate::net::Fetched`]
-/// tells where the data came from, for [`crate::net::cache_warnings`]; its
-/// body is emptied to free memory.
+/// cache (24 hours; any age in offline mode). The returned
+/// [`crate::net::Fetched`] tells where the data came from, for
+/// [`crate::net::cache_warnings`]; its body is emptied to free memory.
+///
+/// A catalog with fewer than [`MIN_KEV_ENTRIES`] entries is rejected, and
+/// so is a download with fewer than 90 % of the entries of the cached copy
+/// it would replace. A rejected catalog is not stored in the cache.
 ///
 /// # Errors
 /// The errors of [`crate::net::Client::get_with`], with
 /// [`Error::ResponseTooLarge`] above [`MAX_KEV_SIZE`], and
-/// [`Error::KevInvalid`] from [`KevCatalog::from_json_bytes`].
+/// [`Error::KevInvalid`] for a damaged or implausibly short catalog.
 #[cfg(feature = "net")]
 pub fn fetch(client: &crate::net::Client) -> Result<(KevCatalog, crate::net::Fetched)> {
     let request = crate::net::Request::get(KEV_URL).with_max_response_size(MAX_KEV_SIZE);
-    let (catalog, mut fetched) = client.get_with(&request, |response| {
-        KevCatalog::from_json_bytes(&response.body)
+    let (catalog, mut fetched) = client.get_with(&request, |response, previous| {
+        let catalog = KevCatalog::from_json_bytes(&response.body)?;
+        let previous = previous.and_then(|p| KevCatalog::from_json_bytes(&p.body).ok());
+        check_plausible(&catalog, previous.map(|p| p.entries.len()))?;
+        Ok(catalog)
     })?;
     fetched.response.body = Vec::new();
     Ok((catalog, fetched))
 }
 
-fn invalid(message: String) -> Error {
-    Error::KevInvalid {
-        message: snippet(&message, MESSAGE_CHARS),
+/// Rejects a catalog with fewer than [`MIN_KEV_ENTRIES`] entries, or fewer
+/// than 90 % of the `previous` number.
+#[cfg(any(feature = "net", test))]
+fn check_plausible(catalog: &KevCatalog, previous: Option<usize>) -> Result<()> {
+    let n = catalog.entries.len();
+    if n < MIN_KEV_ENTRIES {
+        return Err(invalid(format!(
+            "only {n} usable entries, fewer than the {MIN_KEV_ENTRIES} expected"
+        )));
+    }
+    match previous {
+        Some(p) if n.saturating_mul(10) < p.saturating_mul(9) => Err(invalid(format!(
+            "only {n} usable entries, fewer than 90% of the {p} in the cached copy"
+        ))),
+        _ => Ok(()),
     }
 }
 
-fn is_short_ascii(text: &str) -> bool {
-    text.len() <= MAX_HEADER_LEN && text.bytes().all(|b| b.is_ascii_graphic())
+fn invalid(message: String) -> Error {
+    Error::KevInvalid {
+        message: snippet(&message, 300),
+    }
 }
 
-/// Whether `text` is `YYYY-MM-DD` with a month of 01 to 12 and a day of 01
-/// to 31.
+/// Whether `text` is a calendar date `YYYY-MM-DD` (Gregorian, year 0001 or
+/// later).
 fn is_date(text: &str) -> bool {
-    let b = text.as_bytes();
-    let num = |r: std::ops::Range<usize>| {
-        (b.get(r.clone())
-            .is_some_and(|d| d.iter().all(u8::is_ascii_digit)))
-        .then(|| text.get(r)?.parse::<u32>().ok())
-        .flatten()
+    let part = |r: std::ops::Range<usize>| {
+        let s = text.get(r)?;
+        s.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| s.parse::<u32>().ok())?
     };
-    b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && num(0..4).is_some()
-        && num(5..7).is_some_and(|m| (1..=12).contains(&m))
-        && num(8..10).is_some_and(|d| (1..=31).contains(&d))
+    let (Some(year), Some(month), Some(day)) = (part(0..4), part(5..7), part(8..10)) else {
+        return false;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    };
+    let b = text.as_bytes();
+    b.len() == 10 && b[4] == b'-' && b[7] == b'-' && year > 0 && (1..=days).contains(&day)
+}
+
+/// Merges `other` into `kept`, an entry with the same CVE ID, so that the
+/// result does not depend on their order: known ransomware use wins, the
+/// earliest dates and the smallest texts are kept.
+fn merge(kept: &mut KevEntry, other: &mut KevEntry) {
+    fn min_some(a: &mut Option<String>, b: &mut Option<String>) {
+        if b.is_some() && (a.is_none() || b < a) {
+            std::mem::swap(a, b);
+        }
+    }
+    min_some(&mut kept.date_added, &mut other.date_added);
+    min_some(&mut kept.due_date, &mut other.due_date);
+    min_some(&mut kept.vendor_project, &mut other.vendor_project);
+    min_some(&mut kept.product, &mut other.product);
+    let rank = |r| match r {
+        RansomwareUse::Known => 2,
+        RansomwareUse::Unrecognized => 1,
+        RansomwareUse::Unknown => 0,
+    };
+    if rank(other.ransomware) > rank(kept.ransomware) {
+        kept.ransomware = other.ransomware;
+    }
 }
 
 /// The top level of the catalog. Unknown fields are skipped; a repeated
@@ -256,9 +348,9 @@ fn is_date(text: &str) -> bool {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawCatalog {
-    catalog_version: String,
-    date_released: String,
-    count: u64,
+    catalog_version: Option<Value>,
+    date_released: Option<Value>,
+    count: Option<Value>,
     vulnerabilities: Entries,
 }
 
@@ -267,59 +359,126 @@ struct RawCatalog {
 #[serde(rename_all = "camelCase")]
 struct RawEntry {
     #[serde(rename = "cveID")]
-    cve_id: String,
-    date_added: String,
-    vendor_project: Option<String>,
-    product: Option<String>,
-    known_ransomware_campaign_use: Option<String>,
-    due_date: Option<String>,
+    cve_id: Option<Value>,
+    date_added: Option<Value>,
+    vendor_project: Option<Value>,
+    product: Option<Value>,
+    known_ransomware_campaign_use: Option<Value>,
+    due_date: Option<Value>,
 }
 
-impl RawEntry {
-    fn check(self) -> std::result::Result<KevEntry, String> {
-        let quoted = |s: &str| snippet(s, 40);
-        let cve_id = normalize_cve_id(&self.cve_id)
-            .ok_or_else(|| format!("invalid cveID `{}`", quoted(&self.cve_id)))?;
-        let date = |name: &str, value: String| {
-            if is_date(&value) {
-                Ok(value)
-            } else {
-                Err(format!("invalid {name} `{}` for {cve_id}", quoted(&value)))
+/// A field value of any JSON type; only strings and unsigned integers are
+/// kept.
+enum Value {
+    Str(String),
+    Uint(u64),
+    Other,
+}
+
+impl Value {
+    fn into_string(self) -> Option<String> {
+        match self {
+            Self::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
+/// Counts of field problems, turned into [`KevCatalog::warnings`].
+#[derive(Default)]
+struct Stats {
+    raw: u64,
+    bad_id: (u64, Option<String>),
+    bad_added: u64,
+    bad_due: u64,
+    long_text: u64,
+    ransomware: (u64, Option<String>),
+}
+
+impl Stats {
+    fn warnings(&self) -> Vec<String> {
+        let first = |s: &Option<String>| {
+            s.as_ref().map_or_else(String::new, |s| {
+                format!(" (first: `{}`)", snippet(s, QUOTE_CHARS))
+            })
+        };
+        [
+            (self.bad_id.0, "entries without a usable cveID were skipped".to_owned() + &first(&self.bad_id.1)),
+            (self.bad_added, "entries have no valid dateAdded".to_owned()),
+            (self.bad_due, "entries have an invalid dueDate".to_owned()),
+            (self.long_text, format!("entries have a vendorProject or product longer than {MAX_KEV_FIELD_LEN} characters; it was shortened")),
+            (self.ransomware.0, "entries have an unrecognized knownRansomwareCampaignUse".to_owned() + &first(&self.ransomware.1)),
+        ]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, text)| format!("KEV catalog: {n} {text}"))
+        .collect()
+    }
+
+    /// Checks one entry; `None` if its `cveID` is unusable.
+    fn check(&mut self, raw: RawEntry) -> Option<KevEntry> {
+        let id = raw.cve_id.and_then(Value::into_string);
+        let Some(cve_id) = id.as_deref().and_then(|s| normalize_cve_id(s.trim())) else {
+            self.bad_id.0 += 1;
+            if self.bad_id.1.is_none() {
+                self.bad_id.1 = Some(id.unwrap_or_else(|| "(missing)".to_owned()));
+            }
+            return None;
+        };
+        let date_added = raw
+            .date_added
+            .and_then(Value::into_string)
+            .filter(|d| is_date(d));
+        self.bad_added += u64::from(date_added.is_none());
+        let due_date = raw.due_date.map(|d| d.into_string().filter(|d| is_date(d)));
+        self.bad_due += u64::from(matches!(due_date, Some(None)));
+        let mut long = false;
+        let mut text = |value: Option<Value>| {
+            let value = value?.into_string()?;
+            if value.chars().count() > MAX_KEV_FIELD_LEN {
+                long = true;
+                return Some(snippet(&value, MAX_KEV_FIELD_LEN));
+            }
+            Some(value)
+        };
+        let vendor_project = text(raw.vendor_project);
+        let product = text(raw.product);
+        self.long_text += u64::from(long);
+        let ransomware = match raw.known_ransomware_campaign_use {
+            None => RansomwareUse::Unknown,
+            Some(value) => {
+                let value = value.into_string();
+                let lower = value.as_deref().map(|v| v.trim().to_ascii_lowercase());
+                match lower.as_deref() {
+                    Some(v) if v.starts_with("known") => RansomwareUse::Known,
+                    Some("unknown") => RansomwareUse::Unknown,
+                    _ => {
+                        self.ransomware.0 += 1;
+                        if self.ransomware.1.is_none() {
+                            self.ransomware.1 =
+                                Some(value.unwrap_or_else(|| "(not a string)".to_owned()));
+                        }
+                        RansomwareUse::Unrecognized
+                    }
+                }
             }
         };
-        let date_added = date("dateAdded", self.date_added)?;
-        let due_date = self.due_date.map(|d| date("dueDate", d)).transpose()?;
-        let text = |name: &str, value: Option<String>| match value {
-            Some(v) if v.len() > MAX_KEV_FIELD_LEN => Err(format!(
-                "{name} of {cve_id} is longer than {MAX_KEV_FIELD_LEN} bytes"
-            )),
-            v => Ok(v),
-        };
-        let vendor_project = text("vendorProject", self.vendor_project)?;
-        let product = text("product", self.product)?;
-        let ransomware = match self.known_ransomware_campaign_use.as_deref() {
-            Some("Known") => RansomwareUse::Known,
-            Some("Unknown") | None => RansomwareUse::Unknown,
-            Some(other) => {
-                return Err(format!(
-                    "invalid knownRansomwareCampaignUse `{}` for {cve_id}",
-                    quoted(other)
-                ));
-            }
-        };
-        Ok(KevEntry {
+        Some(KevEntry {
             cve_id,
             date_added,
             vendor_project,
             product,
             ransomware,
-            due_date,
+            due_date: due_date.flatten(),
         })
     }
 }
 
 /// The `vulnerabilities` array, checked and counted entry by entry.
-struct Entries(Vec<KevEntry>);
+struct Entries {
+    entries: Vec<KevEntry>,
+    stats: Stats,
+}
 
 impl<'de> Deserialize<'de> for Entries {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -338,15 +497,71 @@ impl<'de> Visitor<'de> for EntriesVisitor {
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Entries, A::Error> {
         let mut entries = Vec::new();
+        let mut stats = Stats::default();
         while let Some(MapOnly(raw)) = seq.next_element::<MapOnly<RawEntry>>()? {
-            if entries.len() == MAX_KEV_ENTRIES {
+            if stats.raw == MAX_KEV_ENTRIES as u64 {
                 return Err(de::Error::custom(format!(
                     "more than {MAX_KEV_ENTRIES} entries"
                 )));
             }
-            entries.push(raw.check().map_err(de::Error::custom)?);
+            stats.raw += 1;
+            entries.extend(stats.check(raw));
         }
-        Ok(Entries(entries))
+        Ok(Entries { entries, stats })
+    }
+}
+
+impl<'de> Deserialize<'de> for Value {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(ValueVisitor)
+    }
+}
+
+struct ValueVisitor;
+
+impl<'de> Visitor<'de> for ValueVisitor {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("any value")
+    }
+
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<Value, E> {
+        Ok(Value::Str(v.to_owned()))
+    }
+
+    fn visit_string<E: de::Error>(self, v: String) -> Result<Value, E> {
+        Ok(Value::Str(v))
+    }
+
+    fn visit_u64<E: de::Error>(self, v: u64) -> Result<Value, E> {
+        Ok(Value::Uint(v))
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Value, E> {
+        Ok(Value::Other)
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Value, E> {
+        Ok(Value::Other)
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Value, E> {
+        Ok(Value::Other)
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<Value, E> {
+        Ok(Value::Other)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(Value::Other)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(Value::Other)
     }
 }
 
