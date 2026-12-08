@@ -152,8 +152,11 @@ pub struct Component {
     /// directory), inferred from the graph between components: see
     /// [`Sbom::from_json_bytes_with_limits`].
     pub direct: Option<bool>,
-    /// Whether the SBOM marks this component as the product itself: a
-    /// CycloneDX component with the `bom-ref` of `metadata.component`.
+    /// Whether the SBOM marks this component as the product itself: the
+    /// first CycloneDX component, in document order, with the `bom-ref` of
+    /// `metadata.component`. Further components with that `bom-ref` are
+    /// not marked, and a reading warning counts them (as SPDX packages that
+    /// reuse the product's SPDXID).
     pub is_product: bool,
 }
 

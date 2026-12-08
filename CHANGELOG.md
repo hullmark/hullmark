@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README, contributing guide, security policy and this changelog.
 - Continuous integration (formatting, clippy, tests, MSRV 1.98 check, wasm32 build, cargo-deny and cargo-audit) and a dependency policy in `deny.toml`: permissive licenses only, crates.io as the only source, advisories and yanked crates fail the check. Dependabot proposes weekly Cargo and GitHub Actions updates.
 
+### Fixed
+
+- OSV lookups: a component that has the `bom-ref` of the product but a package URL with another type, namespace or name than the product's is still not checked, but a warning in the report now names it.
+- CycloneDX: only the first component with the `bom-ref` of `metadata.component` (in document order) is the product; further components with that `bom-ref` are checked, with a reading warning that counts them. This is the policy SPDX already followed for packages that reuse the product's SPDXID.
+
 ### Security
 
 - Updated serde_json to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). hullmark does not enable the `raw_value` feature that both advisories concern; the update keeps the dependency check clean.
