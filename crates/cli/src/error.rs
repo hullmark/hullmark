@@ -148,7 +148,8 @@ impl CliError {
             | Self::Core(E::Network { .. })
             | Self::Core(E::HttpStatus { .. })
             | Self::Core(E::ResponseTooLarge { .. })
-            | Self::Core(E::KevInvalid { .. }) => Exit::Io,
+            | Self::Core(E::KevInvalid { .. })
+            | Self::Core(E::OsvResponse { .. }) => Exit::Io,
         }
     }
 
@@ -241,6 +242,9 @@ impl CliError {
             }
             Self::Core(E::KevInvalid { .. }) => {
                 "the catalog looks damaged or incomplete and was not cached; try again later (in offline mode, run once without --offline to download it again), and report it if it persists (https://github.com/hullmark/hullmark/issues)"
+            }
+            Self::Core(E::OsvResponse { .. }) => {
+                "OSV sent data hullmark does not accept; try again later, and report it with the message above if it persists (https://github.com/hullmark/hullmark/issues)"
             }
         }
     }
@@ -380,6 +384,9 @@ mod tests {
             },
             E::KevInvalid {
                 message: "count is 2, but the catalog has 1 entries".to_owned(),
+            },
+            E::OsvResponse {
+                message: "invalid querybatch: EOF".to_owned(),
             },
         ] {
             let err = CliError::from(err);

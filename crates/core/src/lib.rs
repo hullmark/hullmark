@@ -9,6 +9,7 @@ mod file;
 pub mod kev;
 #[cfg(feature = "net")]
 pub mod net;
+pub mod osv;
 pub mod policy;
 pub mod purl;
 pub mod rules;

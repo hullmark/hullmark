@@ -1,0 +1,569 @@
+//! Known vulnerabilities from [OSV](https://osv.dev).
+//!
+//! `query` (feature `net`) looks up the components of an SBOM with the
+//! OSV API and returns a [`Report`]. Responses are parsed by
+//! [`parse_batch`] and [`parse_vulnerability`], which need no network.
+//!
+//! OSV responses are untrusted input. Every list is limited while it is
+//! read (see the `MAX_*` constants), so a hostile response cannot make
+//! memory use grow far beyond its size; unknown fields are ignored.
+//! Missing required fields, repeated keys, invalid vulnerability IDs and a
+//! record for another ID are errors rather than silently dropped data.
+//! Values that only add detail (an invalid alias, a CVSS vector that does
+//! not follow the CVSS grammar) are dropped with a warning.
+//!
+//! Everything else from OSV is kept as given and must be escaped before
+//! display: summaries, versions, package names, URLs, reference types,
+//! and the scores of severity entries that are not CVSS (such as
+//! `Ubuntu`), for the terminal with [`crate::escape_for_terminal`] and for
+//! Markdown or HTML with the escaping for that format. Only IDs, aliases,
+//! upstream IDs and CVSS vectors are checked to contain no special
+//! characters. [`Report::warnings`] are escaped for the terminal only.
+
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+use std::marker::PhantomData;
+
+use serde::Deserialize;
+use serde::de::{self, Deserializer, SeqAccess, Visitor};
+
+use crate::error::{Error, Result};
+use crate::text::snippet;
+
+/// Most queries in one `querybatch` request. OSV documents a limit of
+/// 1000 queries per batch: <https://google.github.io/osv.dev/post-v1-querybatch/>.
+pub const MAX_BATCH_QUERIES: usize = 1000;
+
+/// Most vulnerability IDs accepted for one query on one page.
+pub const MAX_IDS_PER_RESULT: usize = 5000;
+
+/// Most different vulnerabilities in one `query`.
+pub const MAX_VULNERABILITIES: usize = 10_000;
+
+/// Most pairs of a vulnerability ID and a package URL that it affects in
+/// one `query`, counted before duplicates are removed.
+pub const MAX_MATCHES: usize = 2_000_000;
+
+/// Most aliases or upstream IDs of a vulnerability.
+pub const MAX_ALIASES: usize = 256;
+
+/// Most severity entries of a vulnerability.
+pub const MAX_SEVERITIES: usize = 16;
+
+/// Most affected packages of a vulnerability.
+pub const MAX_AFFECTED: usize = 1024;
+
+/// Most ranges of an affected package.
+pub const MAX_RANGES: usize = 64;
+
+/// Most events of a range.
+pub const MAX_EVENTS: usize = 1024;
+
+/// Most references of a vulnerability.
+pub const MAX_REFERENCES: usize = 1024;
+
+/// Longest vulnerability ID or alias, in bytes.
+pub const MAX_ID_LEN: usize = 128;
+
+/// Longest page token, in bytes.
+pub const MAX_TOKEN_LEN: usize = 4096;
+
+/// Longest CVSS vector, in bytes.
+pub const MAX_VECTOR_LEN: usize = 256;
+
+/// Largest data kept from all vulnerabilities of one `query`, in bytes
+/// (64 MiB), as counted by [`Vulnerability::retained_bytes`].
+pub const MAX_RETAINED_BYTES: usize = 64 * 1024 * 1024;
+
+/// Characters of a response quoted in an error message or warning.
+const QUOTED_CHARS: usize = 120;
+
+/// The result of a lookup of SBOM components in OSV.
+///
+/// There is one [`Finding`] per OSV record. Records that are aliases of
+/// each other (for example a GHSA and a PYSEC record for one CVE) are not
+/// merged yet. Withdrawn records are included (see
+/// [`Vulnerability::withdrawn`]); callers mark or drop them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Report {
+    /// The package URLs sent to OSV, sorted, each with its components.
+    pub packages: Vec<LookedUp>,
+    /// Vulnerabilities, sorted by ID.
+    pub findings: Vec<Finding>,
+    /// Components that were not looked up, in input order.
+    pub skipped: Vec<Skipped>,
+    /// How many components were looked up; `0` means nothing was checked,
+    /// which is not the same as no vulnerabilities.
+    pub checked: usize,
+    /// Warnings about dropped values, cached data and cache problems,
+    /// already escaped for the terminal.
+    pub warnings: Vec<String>,
+}
+
+impl Report {
+    /// Indices of the components `finding` affects, sorted, without
+    /// duplicates.
+    pub fn components(&self, finding: &Finding) -> Vec<usize> {
+        let mut components: Vec<usize> = (finding.packages.iter())
+            .filter_map(|p| self.packages.get(*p))
+            .flat_map(|p| p.components.iter().copied())
+            .collect();
+        components.sort_unstable();
+        components.dedup();
+        components
+    }
+}
+
+/// A package URL that was looked up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookedUp {
+    /// The purl sent to OSV: canonical, without qualifiers and subpath.
+    pub purl: String,
+    /// Indices of the components with this purl, sorted.
+    pub components: Vec<usize>,
+}
+
+/// A vulnerability and the packages it affects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The OSV record.
+    pub vulnerability: Vulnerability,
+    /// Indices into [`Report::packages`], sorted; see
+    /// [`Report::components`] for the components.
+    pub packages: Vec<usize>,
+}
+
+/// A component that was not looked up, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Skipped {
+    /// Index into the components of the SBOM passed to `query`.
+    pub component: usize,
+    /// Why it was not looked up.
+    pub reason: SkipReason,
+}
+
+/// Why a component was not looked up in OSV.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipReason {
+    /// It is the product the SBOM describes (see
+    /// [`crate::sbom::Component::is_product`] and
+    /// [`crate::sbom::Product::matches`]).
+    Product,
+    /// It has no valid package URL.
+    NoPurl,
+    /// Its package URL has no version; OSV would list the vulnerabilities
+    /// of every version.
+    NoVersion,
+    /// A Linux distribution package (`deb`, `rpm`, `apk`): OSV needs the
+    /// distribution release, which hullmark does not derive yet.
+    DistroNotSupportedYet,
+    /// OSV has no ecosystem for its package URL type.
+    UnsupportedEcosystem,
+}
+
+/// An OSV vulnerability record, reduced to what hullmark uses. See the
+/// OSV schema: <https://ossf.github.io/osv-schema/>.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Vulnerability {
+    /// The OSV ID, such as `GHSA-35jh-r3h4-6jhm`. Checked by
+    /// [`is_valid_id`].
+    pub id: String,
+    /// Other IDs of the same vulnerability, such as CVE IDs; sorted,
+    /// without duplicates, each checked by [`is_valid_id`].
+    #[serde(default, deserialize_with = "bounded::<_, _, MAX_ALIASES>")]
+    pub aliases: Vec<String>,
+    /// IDs of the records this one was derived from, such as the CVE of a
+    /// distribution advisory; sorted, without duplicates, each checked by
+    /// [`is_valid_id`].
+    #[serde(default, deserialize_with = "bounded::<_, _, MAX_ALIASES>")]
+    pub upstream: Vec<String>,
+    /// A one-line summary, if the record has one.
+    #[serde(default)]
+    pub summary: Option<String>,
+    /// Severity scores. CVSS entries follow the CVSS grammar (see
+    /// [`Vulnerability::cvss`]); others are kept as given.
+    #[serde(default, deserialize_with = "bounded::<_, _, MAX_SEVERITIES>")]
+    pub severity: Vec<Severity>,
+    /// Affected packages and their version ranges.
+    #[serde(default, deserialize_with = "bounded::<_, _, MAX_AFFECTED>")]
+    pub affected: Vec<Affected>,
+    /// Links to advisories, fixes and reports.
+    #[serde(default, deserialize_with = "bounded::<_, _, MAX_REFERENCES>")]
+    pub references: Vec<Reference>,
+    /// When the record was last changed (RFC 3339), as given.
+    #[serde(default)]
+    pub modified: Option<String>,
+    /// When the record was withdrawn (RFC 3339), if it was.
+    #[serde(default)]
+    pub withdrawn: Option<String>,
+}
+
+/// A severity score of a vulnerability.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Severity {
+    /// The scoring system: `CVSS_V2`, `CVSS_V3`, `CVSS_V4`, `Ubuntu`, ...
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The score; for CVSS a vector string.
+    pub score: String,
+}
+
+/// A CVSS vector from [`Vulnerability::cvss`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cvss<'a> {
+    /// The CVSS version: `2.0`, `3.0`, `3.1` or `4.0`.
+    pub version: &'static str,
+    /// The whole vector string, which contains only ASCII letters, digits,
+    /// `:`, `/` and `.`.
+    pub vector: &'a str,
+}
+
+/// A package affected by a vulnerability.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Affected {
+    /// The package, if the record names one.
+    #[serde(default)]
+    pub package: Option<Package>,
+    /// Affected version ranges.
+    #[serde(default, deserialize_with = "bounded::<_, _, MAX_RANGES>")]
+    pub ranges: Vec<Range>,
+}
+
+/// A package in an OSV record.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Package {
+    /// The OSV ecosystem, such as `npm` or `crates.io`.
+    pub ecosystem: String,
+    /// The package name in that ecosystem.
+    pub name: String,
+    /// The package URL, if given.
+    #[serde(default)]
+    pub purl: Option<String>,
+}
+
+/// A range of affected versions.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Range {
+    /// `SEMVER`, `ECOSYSTEM` or `GIT`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Where affected versions start and end, in order.
+    #[serde(default, deserialize_with = "bounded::<_, _, MAX_EVENTS>")]
+    pub events: Vec<Event>,
+}
+
+/// An event of a [`Range`]. Each event has exactly one of these keys.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Event {
+    /// The first affected version (`0` for all earlier versions).
+    Introduced(String),
+    /// The first version that is no longer affected.
+    Fixed(String),
+    /// The last affected version.
+    LastAffected(String),
+    /// An upper limit of the range.
+    Limit(String),
+}
+
+/// A link in an OSV record.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Reference {
+    /// `ADVISORY`, `FIX`, `REPORT`, `WEB`, ...
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The URL; only `https://` and `http://` URLs are kept.
+    pub url: String,
+}
+
+/// A parsed record and the warnings about values that were dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parsed {
+    /// The record.
+    pub vulnerability: Vulnerability,
+    /// What was dropped, escaped for the terminal.
+    pub warnings: Vec<String>,
+}
+
+impl Vulnerability {
+    /// The CVSS vector of the highest CVSS version in
+    /// [`Vulnerability::severity`], if there is one. The version comes from
+    /// the type (`CVSS_V2`, `CVSS_V3`, `CVSS_V4`) and, for CVSS 3, from the
+    /// `CVSS:3.0/` or `CVSS:3.1/` prefix, which must match; see
+    /// [`cvss_version`].
+    pub fn cvss(&self) -> Option<Cvss<'_>> {
+        (self.severity.iter())
+            .filter_map(|s| {
+                cvss_version(&s.kind, &s.score).map(|version| Cvss {
+                    version,
+                    vector: &s.score,
+                })
+            })
+            .max_by_key(|c| c.version)
+    }
+
+    /// The CVSS vector from [`Vulnerability::cvss`], or `unknown`.
+    pub fn severity_text(&self) -> &str {
+        self.cvss().map_or("unknown", |c| c.vector)
+    }
+
+    /// Versions named as `fixed` in any range, sorted, without duplicates.
+    pub fn fixed_versions(&self) -> Vec<&str> {
+        let mut fixed: Vec<&str> = (self.affected.iter())
+            .flat_map(|a| &a.ranges)
+            .flat_map(|r| &r.events)
+            .filter_map(|e| match e {
+                Event::Fixed(v) => Some(v.as_str()),
+                _ => None,
+            })
+            .collect();
+        fixed.sort_unstable();
+        fixed.dedup();
+        fixed
+    }
+
+    /// An estimate of the memory this record holds, in bytes: the length of
+    /// every string plus 32 bytes for every string and list entry.
+    pub fn retained_bytes(&self) -> usize {
+        let s = |text: &str| text.len() + 32;
+        let o = |text: &Option<String>| text.as_deref().map_or(0, s);
+        let ids = |list: &[String]| list.iter().map(|a| s(a)).sum::<usize>();
+        let package = |p: &Package| s(&p.ecosystem) + s(&p.name) + o(&p.purl);
+        let event = |e: &Event| match e {
+            Event::Introduced(v) | Event::Fixed(v) | Event::LastAffected(v) | Event::Limit(v) => {
+                s(v)
+            }
+        };
+        let range = |r: &Range| s(&r.kind) + r.events.iter().map(event).sum::<usize>();
+        let affected = |a: &Affected| {
+            32 + a.package.as_ref().map_or(0, package) + a.ranges.iter().map(range).sum::<usize>()
+        };
+        s(&self.id)
+            + o(&self.summary)
+            + o(&self.modified)
+            + o(&self.withdrawn)
+            + ids(&self.aliases)
+            + ids(&self.upstream)
+            + (self.severity.iter())
+                .map(|v| s(&v.kind) + s(&v.score))
+                .sum::<usize>()
+            + self.affected.iter().map(affected).sum::<usize>()
+            + (self.references.iter())
+                .map(|r| s(&r.kind) + s(&r.url))
+                .sum::<usize>()
+    }
+}
+
+/// The CVSS version of a severity entry, or `None` if `kind` is not a CVSS
+/// type or `score` does not follow the grammar of that type:
+/// - `CVSS_V2`: metrics without a prefix, `AV:N/AC:L/Au:N/...`;
+/// - `CVSS_V3`: `CVSS:3.0/` or `CVSS:3.1/`, then metrics;
+/// - `CVSS_V4`: `CVSS:4.0/`, then metrics;
+///
+/// where metrics are one or more `name:value` pairs joined by `/`, a name
+/// is 1 to 3 ASCII letters and a value 1 to 5 ASCII letters or digits
+/// (CVSS 2 has `Au` and `E:POC`, CVSS 4 has `U:Amber`), and the whole
+/// vector is at most [`MAX_VECTOR_LEN`] bytes. Metric names and values are
+/// not checked against the specification.
+pub fn cvss_version(kind: &str, score: &str) -> Option<&'static str> {
+    if score.len() > MAX_VECTOR_LEN {
+        return None;
+    }
+    let (version, metrics) = match kind {
+        "CVSS_V2" => ("2.0", score),
+        "CVSS_V3" => match score.strip_prefix("CVSS:3.1/") {
+            Some(metrics) => ("3.1", metrics),
+            None => ("3.0", score.strip_prefix("CVSS:3.0/")?),
+        },
+        "CVSS_V4" => ("4.0", score.strip_prefix("CVSS:4.0/")?),
+        _ => return None,
+    };
+    let metric = |pair: &str| {
+        pair.split_once(':').is_some_and(|(name, value)| {
+            (1..=3).contains(&name.len())
+                && name.bytes().all(|b| b.is_ascii_alphabetic())
+                && (1..=5).contains(&value.len())
+                && value.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+    };
+    metrics.split('/').all(metric).then_some(version)
+}
+
+/// Whether `id` can be an OSV ID or alias: 1 to [`MAX_ID_LEN`] ASCII
+/// letters, digits and `-._:`, starting with a letter or digit. Such an ID
+/// is safe in a URL path.
+pub fn is_valid_id(id: &str) -> bool {
+    id.len() <= MAX_ID_LEN
+        && id.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+        && (id.bytes()).all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b':'))
+}
+
+/// One query's part of a `querybatch` response.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BatchResult {
+    /// IDs of the vulnerabilities on this page, sorted, without
+    /// duplicates; each checked by [`is_valid_id`].
+    pub ids: Vec<String>,
+    /// The token for the next page, if there is one.
+    pub next_page_token: Option<String>,
+}
+
+/// Parses a `querybatch` response for `queries` queries.
+///
+/// # Errors
+/// [`Error::OsvResponse`] if the body is not JSON of the expected shape,
+/// the number of results is not `queries`, an ID is invalid, a page token
+/// is longer than [`MAX_TOKEN_LEN`], or a list exceeds its limit.
+pub fn parse_batch(body: &[u8], queries: usize) -> Result<Vec<BatchResult>> {
+    #[derive(Deserialize)]
+    struct Body {
+        #[serde(deserialize_with = "bounded::<_, _, MAX_BATCH_QUERIES>")]
+        results: Vec<Raw>,
+    }
+    #[derive(Deserialize)]
+    struct Raw {
+        #[serde(default, deserialize_with = "bounded::<_, _, MAX_IDS_PER_RESULT>")]
+        vulns: Vec<Id>,
+        #[serde(default)]
+        next_page_token: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Id {
+        id: String,
+    }
+    let body: Body = serde_json::from_slice(body).map_err(|e| invalid("querybatch", &e))?;
+    if body.results.len() != queries {
+        return Err(osv_error(format!(
+            "querybatch returned {} results for {queries} queries",
+            body.results.len()
+        )));
+    }
+    let mut results = Vec::with_capacity(queries);
+    for raw in body.results {
+        let mut ids: Vec<String> = raw.vulns.into_iter().map(|v| v.id).collect();
+        if let Some(bad) = ids.iter().find(|id| !is_valid_id(id)) {
+            return Err(osv_error(format!(
+                "invalid vulnerability ID {}",
+                quote(bad)
+            )));
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        let token = raw.next_page_token.filter(|t| !t.is_empty());
+        if token.as_ref().is_some_and(|t| t.len() > MAX_TOKEN_LEN) {
+            return Err(osv_error(format!(
+                "page token longer than {MAX_TOKEN_LEN} bytes"
+            )));
+        }
+        results.push(BatchResult {
+            ids,
+            next_page_token: token,
+        });
+    }
+    Ok(results)
+}
+
+/// Parses the response to `GET /v1/vulns/{id}`: one OSV record, which
+/// must have the ID `id`.
+///
+/// Aliases and upstream IDs are sorted and deduplicated; invalid ones
+/// (see [`is_valid_id`]) are dropped with a warning, and so are CVSS
+/// entries that do not follow the CVSS grammar (see [`cvss_version`]).
+/// References other than `https://` and `http://` URLs are dropped
+/// without a warning.
+///
+/// # Errors
+/// [`Error::OsvResponse`] if the body is not an OSV record, has another
+/// ID, an event with other than one key, or a list over its limit.
+pub fn parse_vulnerability(body: &[u8], id: &str) -> Result<Parsed> {
+    let mut vuln: Vulnerability =
+        serde_json::from_slice(body).map_err(|e| invalid("vulnerability record", &e))?;
+    if vuln.id != id {
+        return Err(osv_error(format!(
+            "asked for {} and got {}",
+            quote(id),
+            quote(&vuln.id)
+        )));
+    }
+    let mut warnings = Vec::new();
+    for (what, list) in [
+        ("alias", &mut vuln.aliases),
+        ("upstream ID", &mut vuln.upstream),
+    ] {
+        list.retain(|alias| {
+            let valid = is_valid_id(alias);
+            if !valid {
+                warnings.push(format!("{id}: dropped invalid {what} {}", quote(alias)));
+            }
+            valid
+        });
+        list.sort_unstable();
+        list.dedup();
+    }
+    vuln.severity.retain(|s| {
+        let valid = !s.kind.starts_with("CVSS_") || cvss_version(&s.kind, &s.score).is_some();
+        if !valid {
+            warnings.push(format!(
+                "{id}: dropped invalid {} vector {}",
+                quote(&s.kind),
+                quote(&s.score)
+            ));
+        }
+        valid
+    });
+    vuln.references.retain(|r| {
+        let lower = r.url.get(..8).unwrap_or_default().to_ascii_lowercase();
+        lower.starts_with("https://") || lower.starts_with("http://")
+    });
+    Ok(Parsed {
+        vulnerability: vuln,
+        warnings,
+    })
+}
+
+fn osv_error(message: String) -> Error {
+    Error::OsvResponse { message }
+}
+
+fn invalid(what: &str, err: &serde_json::Error) -> Error {
+    osv_error(format!(
+        "invalid {what}: {}",
+        snippet(&err.to_string(), 2 * QUOTED_CHARS)
+    ))
+}
+
+/// `text`, shortened and escaped, in backticks.
+fn quote(text: &str) -> String {
+    format!("`{}`", snippet(text, QUOTED_CHARS))
+}
+
+/// Deserializes a list of at most `N` items; the limit is checked while
+/// reading, before more memory is used.
+fn bounded<'de, D, T, const N: usize>(deserializer: D) -> std::result::Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Bounded<T, const N: usize>(PhantomData<T>);
+    impl<'de, T: Deserialize<'de>, const N: usize> Visitor<'de> for Bounded<T, N> {
+        type Value = Vec<T>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "a list of at most {N} items")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<Vec<T>, A::Error> {
+            let mut items = Vec::new();
+            while let Some(item) = seq.next_element()? {
+                if items.len() == N {
+                    return Err(de::Error::custom(format_args!("more than {N} items")));
+                }
+                items.push(item);
+            }
+            Ok(items)
+        }
+    }
+    deserializer.deserialize_seq(Bounded::<T, N>(PhantomData))
+}
