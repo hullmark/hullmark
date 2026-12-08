@@ -33,7 +33,7 @@ notes = "Classification follows the core functionality (Article 7(1)). Integrati
 [[rule]]
 id = "category.important-class-ii"
 title = "Important product, class II (Annex III)"
-summary = "A product whose core functionality falls within a class II category of Annex III is an important product and needs third-party conformity assessment or certification under Article 32(3)."
+summary = "A product whose core functionality falls within a class II category of Annex III is an important product and needs third-party conformity assessment or certification under Article 32(3). Free and open-source software in this class may use other routes under Article 32(5)."
 kind = "question"
 question = "Is the core functionality of the product a hypervisor or container runtime system that supports virtualised execution of operating systems and similar environments, a firewall or intrusion detection or prevention system, or a tamper-resistant microprocessor or microcontroller?"
 answers = [
