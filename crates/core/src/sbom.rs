@@ -7,6 +7,7 @@
 //! [`Sbom::from_json_bytes`] reads CycloneDX JSON documents.
 
 mod cyclonedx;
+mod graph;
 mod read;
 mod spdx;
 mod stream;
@@ -89,7 +90,10 @@ pub struct Component {
     /// Hashes of the package.
     pub hashes: Vec<Hash>,
     /// `Some(true)` for a direct dependency, `Some(false)` for a transitive
-    /// one, `None` if the SBOM does not say.
+    /// one, `None` if the SBOM does not say. Taken from the dependencies of
+    /// the SBOM's subject or, if it declares none (as in Syft SBOMs of a
+    /// directory), inferred from the graph between components: see
+    /// [`Sbom::from_json_bytes_with_limits`].
     pub direct: Option<bool>,
 }
 

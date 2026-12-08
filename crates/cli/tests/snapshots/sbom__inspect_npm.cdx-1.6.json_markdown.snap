@@ -8,7 +8,7 @@ expression: "inspect(&fixture(name), format)"
 |---|---|
 | Format | CycloneDX 1.6 |
 | Components | 4 |
-| Direct dependencies | unknown |
+| Direct dependencies | 2 |
 | Without a package URL | 0 |
 | Without a version | 0 |
 | Without a license | 0 |
