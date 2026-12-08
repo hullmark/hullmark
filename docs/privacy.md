@@ -11,7 +11,7 @@ All network access of hullmark itself goes through one module (`hullmark_core::n
 | Host | Service | What is sent |
 |---|---|---|
 | `api.osv.dev` | [OSV](https://osv.dev) vulnerability database | Package identifiers: package URL (purl), or ecosystem, name and version, of the components in your SBOM. |
-| `www.cisa.gov` | [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) catalog | Nothing about you or your project: a plain `GET` for the public catalog file. |
+| `www.cisa.gov` | [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog | Nothing about you or your project: a plain `GET` for the public catalog file, `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, with no query string, cookies or body. The same file is downloaded whatever you check, at most once a day with the cache. |
 | `api.github.com` | GitHub REST API | Allowed for a planned feature; no command sends requests to it yet. This page will say what is sent before any command does. |
 
 Any other host, plain `http://`, another port, or a URL with user information is refused with an error before a connection is opened. Adding a host needs an explicit decision in a pull request and an update to this page.
@@ -62,9 +62,11 @@ The network layer keeps responses from the services above in a local cache, so t
 - **What:** one file per request with the response body, its status, the `Content-Type`, `ETag` and `Last-Modified` headers (no other headers) and the time it was fetched. Only successful (2xx) responses are stored. The request itself, which for OSV holds package identifiers from your SBOM, is not stored, but the cached data still says something about your project:
   - The file name is a SHA-256 hash of the request (method, URL, headers and body). It contains no package name, but it is deterministic: someone who can list the directory can check a guess about which packages and versions you looked up by hashing the same request.
   - The body of an OSV response lists the known vulnerabilities that affect your components, and so tells a reader of the cache which ones concern your project.
+  - The KEV catalog is the same public file for everyone; its cache file shows only that hullmark downloaded it and when.
 - **Permissions:** on Unix, directories hullmark creates for the cache get mode 0700 and cache files mode 0600, so other users cannot read them. An existing directory keeps its permissions (but must pass the checks above).
 - **Lifetime:** an entry is used without asking the service again for 24 hours. After that the request is sent again and a successful response replaces the entry. If that request fails, the command stops with the error: older data is not used without you asking for it with `--offline`.
 - **Problems with the cache** do not stop a command that got its data from the network: if the cache directory cannot be used (for example `HOME` is not set) or a response cannot be stored, the command will continue without the cache and print a warning. In offline mode they are errors (see [exit codes](exit-codes.md)).
+- **Checked before storing:** the KEV catalog will be checked (see [Vulnerability data](#vulnerability-data)) before it is stored, so a damaged or much shorter download never replaces a good cached copy; a cached copy that fails the check is downloaded again, or reported as an error in offline mode.
 - **Untrusted files:** cache files are read as untrusted input. A file that is not a regular file, is larger than the response size limit, is damaged, has another format or a time in the future is ignored and fetched again. Temporary files left behind by an interrupted run are removed after an hour.
 - **Turning it off:** `--no-cache` neither reads nor writes the cache, for example in CI jobs that should always ask the services. It cannot be combined with offline mode.
 - **Clearing:** delete the cache directory, or the files in it, at any time; hullmark recreates what it needs.
@@ -72,6 +74,14 @@ The network layer keeps responses from the services above in a local cache, so t
 ## Offline mode
 
 With `--offline` (or `offline = true` in `hullmark.toml`), hullmark sends no request at all and uses only the cache. A command that uses cached data in offline mode will print a warning with the age of the data and where offline mode and the cache directory came from, for example `warning: using cached data from api.osv.dev that is 30 hours old (offline mode from hullmark.toml; cache directory from --cache-dir)`; data of any age is used. If the cache has no entry for a request, the command stops with an error (exit code 3) instead of silently reporting fewer results. Offline mode does not create the cache directory.
+
+## Vulnerability data
+
+The CISA KEV catalog will mark vulnerabilities that are known to be exploited. It will be read as untrusted input, at most 16 MiB and 50,000 entries:
+
+- The whole catalog is rejected (exit code 3) and not cached only if its structure is damaged (not valid JSON, an array where an object belongs, the same key twice in an entry or at the top level, no `vulnerabilities` array), if it exceeds a limit, or if it has fewer than 1,000 usable entries or fewer than 90 % of the entries of the cached copy it would replace. A cut or wrong file would otherwise silently hide known exploited vulnerabilities.
+- Problems in single fields will not drop an entry and will be shown as warnings, counted per kind, whether the catalog came from the network or the cache: an entry with a usable CVE ID is always kept (a missing or invalid `dateAdded` or `dueDate` becomes unknown, a `vendorProject` or `product` longer than 256 characters is shortened, an unrecognised `knownRansomwareCampaignUse` value is reported as such); only entries without a usable CVE ID are skipped. Entries that repeat a CVE ID are merged: known ransomware use, the earliest dates. A wrong `count`, `catalogVersion` or `dateReleased` is a warning; `dateReleased` is not used to judge how fresh the data is.
+- Fields hullmark does not use are ignored, including repeated ones.
 
 ## External tools
 

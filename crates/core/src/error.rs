@@ -131,6 +131,16 @@ pub enum Error {
         limit: u64,
     },
 
+    /// The CISA KEV catalog cannot be used: its structure is damaged (not
+    /// a JSON object, a repeated key, no `vulnerabilities` array), it
+    /// exceeds a limit, or it has implausibly few entries (see
+    /// [`crate::kev`]).
+    #[error("invalid CISA KEV catalog: {message}")]
+    KevInvalid {
+        /// What is wrong. Text from the catalog is escaped and shortened.
+        message: String,
+    },
+
     /// No cache directory was given and the system's cache directory is
     /// unknown, because the environment variable it is derived from is not
     /// set to an absolute path.

@@ -57,3 +57,15 @@ Written by hand for cases syft does not produce:
 
 Very large or deeply nested documents are generated in the tests instead of
 being stored here.
+
+## `http/kev/`
+
+Recorded-style responses of the CISA Known Exploited Vulnerabilities feed,
+written by hand in the format of the real catalog (including fields
+hullmark ignores, such as `notes` and `cwes`):
+
+- `catalog.json`: three entries, not sorted by CVE ID, one with
+  `knownRansomwareCampaignUse` set to `Known`. The entries are modelled on
+  real ones; dates and texts are illustrative.
+
+Hostile and damaged catalogs are generated in the tests.
