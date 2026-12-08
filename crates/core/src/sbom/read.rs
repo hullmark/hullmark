@@ -7,6 +7,7 @@ use std::path::Path;
 use serde::Deserialize;
 use serde::de::{self, DeserializeOwned};
 
+use super::graph::{self, Graph};
 use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom, SbomFormat, cyclonedx, spdx};
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited};
@@ -29,7 +30,10 @@ pub const MAX_COMPONENTS: usize = 250_000;
 /// (name, version, package URL parts, licenses, hashes, the `bom-ref`) its
 /// length and [`STRING_COST`]; list entries are charged their size, and
 /// package URL qualifiers whole B-tree nodes. Kept dependency references
-/// and direct dependency keys are charged the same way.
+/// and direct dependency keys are charged the same way. When direct
+/// dependencies are found from the graph between components, each
+/// component with a key is charged 9 bytes more, and references buffered
+/// while an entry of the graph is read 16 bytes each.
 ///
 /// Measured with hostile 5 to 50 MiB inputs, peak memory stayed below the
 /// input size plus 130 MB. The budget holds about 190,000 components with
@@ -191,6 +195,17 @@ impl Sbom {
     /// are skipped and invalid package URLs, versions, licenses and hashes
     /// are dropped; each such problem gives a [`Warning`]. The result is
     /// sorted with [`Sbom::sort`].
+    ///
+    /// Direct dependencies are those the SBOM's subject (CycloneDX
+    /// `metadata.component`, the only described SPDX package) declares. If
+    /// it declares none, as in Syft SBOMs of a directory, they are
+    /// inferred from the dependency graph between the components: the
+    /// components no component depends on are taken as roots (usually the
+    /// project itself) and left unknown, what they depend on is direct and
+    /// the rest of the graph is not. Components outside the graph stay
+    /// unknown, and so does everything if the graph has no root (every
+    /// component is in a cycle) or no edges. This is a heuristic: with an
+    /// incomplete graph, transitive dependencies can be marked direct.
     ///
     /// # Errors
     ///
@@ -432,6 +447,8 @@ pub(super) struct Builder {
     keys: Vec<Option<String>>,
     /// Keys of direct dependencies; empty if the SBOM does not say.
     direct_keys: BTreeSet<String>,
+    /// The graph between components, if it is read (see [`graph`]).
+    graph: Option<Graph>,
     /// Bytes charged with [`Builder::retain`].
     retained: usize,
     warnings: Vec<Warning>,
@@ -448,6 +465,7 @@ impl Builder {
             components: Vec::new(),
             keys: Vec::new(),
             direct_keys: BTreeSet::new(),
+            graph: None,
             retained: 0,
             warnings: Vec::new(),
             suppressed: 0,
@@ -538,6 +556,39 @@ impl Builder {
         self.retain(str_cost(&key) + 2 * size_of::<String>())?;
         self.direct_keys.insert(key);
         Ok(())
+    }
+
+    /// Whether direct dependencies should be found from the graph between
+    /// components: the root declared none, and the document has
+    /// dependency references and components with a key.
+    pub fn wants_graph(&self) -> bool {
+        self.direct_keys.is_empty() && self.references > 0 && self.keys.iter().any(Option::is_some)
+    }
+
+    /// Indexes the components for [`Builder::edge`], before the first
+    /// graph pass; calls after the first start the second pass.
+    pub fn start_graph_pass<E: de::Error>(&mut self) -> Result<(), E> {
+        if let Some(graph) = &mut self.graph {
+            graph.start_marking();
+            return Ok(());
+        }
+        let nodes = self.keys.iter().filter(|k| k.is_some()).count();
+        self.retain(nodes.saturating_mul(graph::NODE_COST))?;
+        self.graph = Some(Graph::new(&self.keys));
+        Ok(())
+    }
+
+    /// The graph node of the component with key `key`, if the graph is
+    /// being read and there is such a component.
+    pub fn node(&self, key: &str) -> Option<usize> {
+        self.graph.as_ref()?.node(&self.keys, key)
+    }
+
+    /// Records that node `from` depends on node `to`.
+    pub fn edge(&mut self, from: usize, to: usize) {
+        if let Some(graph) = &mut self.graph {
+            graph.edge(from, to);
+        }
     }
 
     /// Records a warning; `message` must already be escaped.
@@ -655,6 +706,8 @@ impl Builder {
                 // A component without a key cannot be in the graph.
                 component.direct = key.as_ref().map(|k| self.direct_keys.contains(k));
             }
+        } else if let Some(graph) = &self.graph {
+            graph.mark(&self.keys, &mut self.components);
         }
         let mut sbom = Sbom {
             format: None,

@@ -122,9 +122,207 @@ fn direct_flags_follow_the_root() {
             ("tslib", Some(false)),
         ]
     );
-    // syft SBOMs of a directory have no dependency edges from the root.
-    let (sbom, _) = parse(fixture!("npm.cdx-1.6.json")).unwrap();
+    // syft SBOMs of a directory have no dependency edges from the root:
+    // direct dependencies come from the graph between components.
+    assert_direct(fixture!("npm.cdx-1.6.json"), &NPM_DIRECT);
+}
+
+/// `direct` of the npm sample project: what `package.json` declares.
+const NPM_DIRECT: [(&str, Option<bool>); 4] = [
+    ("@babel/runtime", Some(true)),
+    ("demo-web", None),
+    ("lodash", Some(true)),
+    ("regenerator-runtime", Some(false)),
+];
+
+/// `direct` of the Rust sample project: what `Cargo.toml` declares.
+const CARGO_DIRECT: [(&str, Option<bool>); 4] = [
+    ("anstyle-parse", Some(true)),
+    ("demo-app", None),
+    ("memchr", Some(true)),
+    ("utf8parse", Some(false)),
+];
+
+fn assert_direct(bytes: &[u8], expected: &[(&str, Option<bool>)]) {
+    let Ok((sbom, _)) = parse(bytes) else {
+        unreachable!("the document parses");
+    };
+    let direct: Vec<(&str, Option<bool>)> = sbom
+        .components
+        .iter()
+        .map(|c| (c.name.as_str(), c.direct))
+        .collect();
+    assert_eq!(direct, expected);
+}
+
+#[test]
+fn syft_directory_sboms_mark_declared_dependencies() {
+    for bytes in [
+        fixture!("cargo.cdx-1.4.json"),
+        fixture!("cargo.cdx-1.6.json"),
+        fixture!("cargo.spdx.json"),
+    ] {
+        assert_direct(bytes, &CARGO_DIRECT);
+    }
+    for bytes in [fixture!("npm.cdx-1.6.json"), fixture!("npm.spdx.json")] {
+        assert_direct(bytes, &NPM_DIRECT);
+    }
+    // Syft writes no graph for go.mod and requirements.txt.
+    for bytes in [
+        fixture!("go.cdx-1.6.json"),
+        fixture!("go.spdx.json"),
+        fixture!("pypi.cdx-1.6.json"),
+        fixture!("pypi.spdx.json"),
+    ] {
+        let (sbom, _) = parse(bytes).unwrap();
+        assert!(sbom.components.iter().all(|c| c.direct.is_none()));
+    }
+}
+
+/// `direct` of the components `a` to `e` of a CycloneDX document whose
+/// root, a directory, has no dependencies.
+fn cdx_graph_direct(dependencies: &str) -> Vec<Option<bool>> {
+    let doc = format!(
+        r#"{{"bomFormat": "CycloneDX", "specVersion": "1.6",
+            "metadata": {{"component": {{"bom-ref": "dir", "type": "file", "name": "."}}}},
+            "components": [{{"bom-ref": "a", "name": "a"}}, {{"bom-ref": "b", "name": "b"}},
+                           {{"bom-ref": "c", "name": "c"}}, {{"bom-ref": "d", "name": "d"}},
+                           {{"bom-ref": "e", "name": "e"}}, {{"name": "no-ref"}},
+                           {{"bom-ref": "f", "type": "file", "name": "/lock"}}],
+            "dependencies": {dependencies}}}"#
+    );
+    let Ok((sbom, _)) = parse(doc.as_bytes()) else {
+        unreachable!("the document parses");
+    };
+    sbom.components.iter().map(|c| c.direct).collect()
+}
+
+#[test]
+fn graph_between_components_gives_direct_dependencies() {
+    const T: Option<bool> = Some(true);
+    const F: Option<bool> = Some(false);
+    // a is the project; b and c are declared, d comes through b; e and the
+    // component without a `bom-ref` are outside the graph.
+    let deps = r#"[{"ref": "a", "dependsOn": ["b", "c"]}, {"dependsOn": ["d"], "ref": "b"}]"#;
+    assert_eq!(cdx_graph_direct(deps), [None, T, T, F, None, None]);
+    // Edges from or to the directory, files and unknown references are
+    // not part of the graph; an empty root entry changes nothing.
+    let deps = r#"[{"ref": "dir", "dependsOn": []}, {"ref": "a", "dependsOn": ["b", "x"]},
+        {"ref": "f", "dependsOn": ["a"]}, {"ref": "x", "dependsOn": ["a"]}]"#;
+    assert_eq!(cdx_graph_direct(deps), [None, T, None, None, None, None]);
+    // Several roots: a and e; d is declared by e and reached through b.
+    let deps = r#"[{"ref": "a", "dependsOn": ["b"]}, {"ref": "b", "dependsOn": ["d"]},
+        {"ref": "e", "dependsOn": ["d", "c"]}]"#;
+    assert_eq!(cdx_graph_direct(deps), [None, T, T, T, None, None]);
+    // A cycle below the root.
+    let deps = r#"[{"ref": "a", "dependsOn": ["b"]}, {"ref": "b", "dependsOn": ["c"]},
+        {"ref": "c", "dependsOn": ["b"]}]"#;
+    assert_eq!(cdx_graph_direct(deps), [None, T, F, None, None, None]);
+    // Every component in a cycle: no root, so nothing is known.
+    let deps = r#"[{"ref": "a", "dependsOn": ["b"]}, {"ref": "b", "dependsOn": ["c"]},
+        {"ref": "c", "dependsOn": ["a"]}]"#;
+    assert_eq!(cdx_graph_direct(deps), [None; 6]);
+    // No graph at all.
+    assert_eq!(cdx_graph_direct("[]"), [None; 6]);
+    assert_eq!(cdx_graph_direct("null"), [None; 6]);
+    // Repeated entries and references count once.
+    let deps = r#"[{"ref": "a", "dependsOn": ["b", "b"]}, {"ref": "a", "dependsOn": ["b"]},
+        {"ref": "b", "dependsOn": ["c"]}]"#;
+    assert_eq!(cdx_graph_direct(deps), [None, T, F, None, None, None]);
+}
+
+#[test]
+fn graph_between_components_is_read_in_any_order() {
+    let doc = r#"{"dependencies": [{"dependsOn": ["b"], "ref": "a"}],
+        "components": [{"bom-ref": "a", "name": "a"}, {"bom-ref": "b", "name": "b"}],
+        "specVersion": "1.6", "bomFormat": "CycloneDX"}"#;
+    let (sbom, _) = parse(doc.as_bytes()).unwrap();
+    let direct: Vec<Option<bool>> = sbom.components.iter().map(|c| c.direct).collect();
+    assert_eq!(direct, [None, Some(true)]);
+}
+
+#[test]
+fn graph_between_components_stays_within_the_limits() {
+    // References are counted once, not again in the graph passes: a
+    // graph at the reference limit is read.
+    let limits = Limits {
+        max_components: 2,
+        ..Limits::default()
+    };
+    let doc = |refs: usize| {
+        let refs = vec!["\"b\""; refs].join(",");
+        format!(
+            r#"{{"bomFormat": "CycloneDX", "specVersion": "1.6",
+                "components": [{{"bom-ref": "a", "name": "a"}}, {{"bom-ref": "b", "name": "b"}}],
+                "dependencies": [{{"ref": "a", "dependsOn": [{refs}]}}]}}"#
+        )
+    };
+    let (sbom, _) = Sbom::from_json_bytes_with_limits(doc(19).as_bytes(), &limits).unwrap();
+    let direct: Vec<Option<bool>> = sbom.components.iter().map(|c| c.direct).collect();
+    assert_eq!(direct, [None, Some(true)]);
+    let err = Sbom::from_json_bytes_with_limits(doc(20).as_bytes(), &limits).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::SbomTooLarge {
+                what: "dependency references",
+                limit: 20
+            }
+        ),
+        "{err:?}"
+    );
+    // The buffered references of an entry are charged to the budget (the
+    // first pass keeps none of them: there is no root).
+    let limits = |max_retained_bytes| Limits {
+        max_retained_bytes,
+        ..Limits::default()
+    };
+    let many = doc(100_000);
+    assert!(Sbom::from_json_bytes_with_limits(many.as_bytes(), &limits(4 << 20)).is_ok());
+    let err = Sbom::from_json_bytes_with_limits(many.as_bytes(), &limits(1 << 20)).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::SbomTooLarge {
+                what: "bytes of data kept in memory",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn large_hostile_graph_is_read_quickly() {
+    // Many components that depend on each other densely, with long keys
+    // that share a prefix, at the default limits.
+    let prefix = "k".repeat(200);
+    let n = 5_000;
+    let components: Vec<String> = (0..n)
+        .map(|i| format!(r#"{{"bom-ref": "{prefix}{i}", "name": "c{i}"}}"#))
+        .collect();
+    let dependencies: Vec<String> = (0..n)
+        .map(|i| {
+            let targets: Vec<String> = (1..10)
+                .map(|j| format!(r#""{prefix}{}""#, (i + j) % n))
+                .collect();
+            format!(
+                r#"{{"ref": "{prefix}{i}", "dependsOn": [{}]}}"#,
+                targets.join(",")
+            )
+        })
+        .collect();
+    let doc = format!(
+        r#"{{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [{}],
+            "dependencies": [{}]}}"#,
+        components.join(","),
+        dependencies.join(",")
+    );
+    let start = std::time::Instant::now();
+    let (sbom, _) = parse(doc.as_bytes()).unwrap();
+    // Every component has an incoming edge: no root, nothing is known.
     assert!(sbom.components.iter().all(|c| c.direct.is_none()));
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
 }
 
 #[test]
@@ -399,9 +597,10 @@ fn only_root_entries_mark_direct_dependencies() {
         let (sbom, _) = parse(graph(dependencies).as_bytes()).unwrap();
         sbom.components.iter().map(|c| c.direct).collect()
     };
+    // The root declares nothing: the graph between components counts.
     assert_eq!(
         direct(r#"[{"dependsOn": ["a"], "ref": "b"}]"#),
-        [None, None]
+        [Some(true), None]
     );
     assert_eq!(
         direct(r#"[{"dependsOn": ["b"], "ref": "a"}, {"ref": "root", "dependsOn": ["a"]}]"#),
@@ -670,9 +869,55 @@ fn spdx_direct_flags_follow_the_described_package() {
             ("urllib3", Some(false)),
         ]
     );
-    // syft SBOMs of a directory have no dependency edges from the root.
-    let (sbom, _) = parse(fixture!("npm.spdx.json")).unwrap();
-    assert!(sbom.components.iter().all(|c| c.direct.is_none()));
+    // syft SBOMs of a directory have no dependency edges from the root:
+    // direct dependencies come from the graph between packages.
+    assert_direct(fixture!("npm.spdx.json"), &NPM_DIRECT);
+}
+
+#[test]
+fn spdx_graph_between_packages_gives_direct_dependencies() {
+    let packages = r#"[{"SPDXID": "dir", "name": ".", "primaryPackagePurpose": "FILE"},
+        {"SPDXID": "a", "name": "a"}, {"SPDXID": "b", "name": "b"},
+        {"SPDXID": "c", "name": "c"}, {"SPDXID": "d", "name": "d"}, {"name": "no-id"}]"#;
+    let relationship = |from: &str, ty: &str, to: &str| {
+        format!(
+            r#"{{"spdxElementId": "{from}", "relationshipType": "{ty}", "relatedSpdxElement": "{to}"}}"#
+        )
+    };
+    let direct = |relationships: &[String]| -> Vec<Option<bool>> {
+        let mut all = vec![relationship("SPDXRef-DOCUMENT", "DESCRIBES", "dir")];
+        all.extend_from_slice(relationships);
+        let doc = spdx(packages, &format!("[{}]", all.join(",")));
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        sbom.components.iter().map(|c| c.direct).collect()
+    };
+    // Both directions and any scope; CONTAINS and OTHER are not edges.
+    let relationships = [
+        relationship("b", "DEPENDENCY_OF", "a"),
+        relationship("a", "DEPENDS_ON", "c"),
+        relationship("d", "DEV_DEPENDENCY_OF", "b"),
+        relationship("dir", "CONTAINS", "a"),
+        relationship("dir", "CONTAINS", "b"),
+        relationship("c", "OTHER", "a"),
+        relationship("c", "CONTAINS", "a"),
+    ];
+    // a is the root (sorted: a, b, c, d, no-id).
+    assert_eq!(
+        direct(&relationships),
+        [None, Some(true), Some(true), Some(false), None]
+    );
+    // Only CONTAINS: no graph.
+    let relationships = [
+        relationship("dir", "CONTAINS", "a"),
+        relationship("a", "CONTAINS", "b"),
+    ];
+    assert_eq!(direct(&relationships), [None; 5]);
+    // Every package in a cycle.
+    let relationships = [
+        relationship("a", "DEPENDS_ON", "b"),
+        relationship("b", "DEPENDS_ON", "a"),
+    ];
+    assert_eq!(direct(&relationships), [None; 5]);
 }
 
 #[test]
@@ -709,7 +954,9 @@ fn spdx_with_two_described_packages_keeps_them_as_components() {
     let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
     let names: Vec<&str> = sbom.components.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["a", "b", "c"]);
-    assert!(sbom.components.iter().all(|c| c.direct.is_none()));
+    // No single product: the graph between packages counts.
+    let direct: Vec<Option<bool>> = sbom.components.iter().map(|c| c.direct).collect();
+    assert_eq!(direct, [None, None, Some(true)]);
     assert!(warnings.is_empty(), "{warnings:?}");
     // All packages described: all stay components.
     let doc = r#"{"spdxVersion": "SPDX-2.3", "documentDescribes": ["SPDXRef-a", "SPDXRef-b"],

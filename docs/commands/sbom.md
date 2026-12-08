@@ -51,8 +51,17 @@ Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 - the number of components, and how many there are per ecosystem (package URL type), most common first;
 - components without a package URL or without a version: the count and the first 10 names;
 - the number of components without any license;
-- the number of direct dependencies, or `unknown` if the SBOM does not say;
+- the number of direct dependencies, or `unknown` if the SBOM does not say (see below);
 - warnings found while reading the SBOM.
+
+Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If the subject declares none, as in SBOMs that Syft creates for a directory (the subject is the directory itself), hullmark infers them from the dependency graph between the components:
+
+- components that depend on others but that no component depends on are taken to be the projects in the directory, such as `demo-web` in an npm project; they are not counted as direct or transitive;
+- what these components depend on is direct, for example the packages listed in `package.json` or `Cargo.toml`;
+- every other component in the graph is transitive;
+- components that are not in the graph stay unknown. If no component is in a graph, or every component in the graph has a parent (for example because they all form a cycle), the number is `unknown`.
+
+This is a heuristic, not information from the SBOM. If the graph is incomplete, a transitive dependency whose parents are missing is taken for a project and what it depends on is counted as direct. Syft writes no graph for some project types, such as `go.mod` and `requirements.txt`; there the number stays `unknown`.
 
 `FILE` must be a regular file; directories, FIFOs and devices are rejected. Files larger than `--max-size` (default 50 MiB) are rejected; the other [safety limits](../exit-codes.md) stay in force.
 

@@ -22,6 +22,6 @@ expression: "inspect(&fixture(name), format)"
     "names": []
   },
   "without_license": 0,
-  "direct_dependencies": null,
+  "direct_dependencies": 2,
   "warnings": []
 }
