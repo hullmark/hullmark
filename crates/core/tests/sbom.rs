@@ -1562,3 +1562,58 @@ fn read_file_checks_type_and_size() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A CycloneDX 1.6 document with `metadata.component` set to `root`.
+fn with_root(root: &str, components: &str) -> String {
+    format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{{"component":{root}}},"components":[{components}]}}"#
+    )
+}
+
+#[test]
+fn the_product_comes_from_metadata_component() {
+    let json = with_root(
+        r#"{"type":"application","name":"my-app","version":"0.3.0","purl":"pkg:npm/my-app@0.3.0","bom-ref":"root"}"#,
+        r#"{"type":"library","name":"my-app","version":"0.3.0","bom-ref":"root"},
+           {"type":"library","name":"lodash","version":"4.17.21","purl":"pkg:npm/lodash@4.17.21","bom-ref":"lodash"}"#,
+    );
+    let (sbom, _) = parse(json.as_bytes()).unwrap();
+    let product = sbom.product.clone().unwrap();
+    assert_eq!(product.name.as_deref(), Some("my-app"));
+    assert_eq!(product.version.as_deref(), Some("0.3.0"));
+    assert_eq!(product.purl.unwrap().to_string(), "pkg:npm/my-app@0.3.0");
+    assert!(!product.invalid_purl);
+    // The component with the product's `bom-ref` is marked.
+    let marked: Vec<&str> = (sbom.components.iter())
+        .filter(|c| c.is_product)
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(marked, ["my-app"]);
+}
+
+#[test]
+fn an_invalid_product_purl_is_noted() {
+    let json = with_root(
+        r#"{"type":"application","name":"x","purl":"not a purl"}"#,
+        "",
+    );
+    let product = parse(json.as_bytes()).unwrap().0.product.unwrap();
+    assert!(product.invalid_purl && product.purl.is_none());
+    let none = with_root(r#"{"type":"application"}"#, "");
+    assert_eq!(parse(none.as_bytes()).unwrap().0.product, None);
+    let spdx = parse(fixture!("npm.spdx.json")).unwrap().0;
+    assert_eq!(spdx.product, None);
+}
+
+#[test]
+fn metadata_component_is_read_strictly() {
+    for root in [
+        r#"{"name":5}"#,
+        r#"{"version":["1"]}"#,
+        r#"{"purl":{}}"#,
+        r#"{"name":"a","name":"b"}"#,
+    ] {
+        let err = parse(with_root(root, "").as_bytes()).unwrap_err();
+        assert!(matches!(err, Error::SbomInvalid { .. }), "{root}: {err}");
+    }
+}

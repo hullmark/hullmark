@@ -25,18 +25,23 @@
 //! With the format probe, the document is read three times: the probe,
 //! the root `bom-ref` (which may come after the graph), and the components
 //! and graph; twice more for the graph between components if needed.
-//! The type of `metadata.component` is read with derived `Deserialize`:
-//! a repeated key or a wrong type there is an error.
+//! The fields of `metadata.component` that are used (`type`, `bom-ref`,
+//! `name`, `version`, `purl`) are read with derived `Deserialize` in the
+//! first pass: a repeated key or a wrong type there is an error.
 
 use std::fmt;
 
 use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
+use super::Product;
 use super::graph::BUFFERED_COST;
-use super::read::{Builder, MAX_LIST_ITEMS, RawComponent, entry_cost, from_json, stream};
+use super::read::{
+    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, entry_cost, from_json, stream,
+};
 use super::stream::{BoundedList, OrNull, References, SeenFields};
 use crate::error::Result;
+use crate::purl::Purl;
 
 /// The parts of the document read in the first pass.
 #[derive(Deserialize)]
@@ -55,6 +60,25 @@ struct Root {
     bom_ref: Option<String>,
     #[serde(rename = "type")]
     ty: Option<String>,
+    name: Option<String>,
+    version: Option<String>,
+    purl: Option<String>,
+}
+
+impl Root {
+    /// The product, without over-long values; an invalid package URL is
+    /// noted in [`Product::invalid_purl`].
+    fn product(&self) -> Option<Product> {
+        let field = |v: &Option<String>| v.clone().filter(|v| v.len() <= MAX_FIELD_LEN);
+        let purl = self.purl.as_deref().map(Purl::parse);
+        let product = Product {
+            name: field(&self.name),
+            version: field(&self.version),
+            invalid_purl: purl.as_ref().is_some_and(Result::is_err),
+            purl: purl.and_then(Result::ok),
+        };
+        (product != Product::default()).then_some(product)
+    }
 }
 
 #[derive(Deserialize)]
@@ -75,15 +99,18 @@ struct CdxHash {
     content: Option<String>,
 }
 
-/// Adds the components of the CycloneDX document in `bytes` to `builder`.
-pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
+/// Adds the components of the CycloneDX document in `bytes` to `builder`
+/// and returns the product from `metadata.component`, if any.
+pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<Option<Product>> {
     let head: Head = from_json(bytes)?;
     let root = head.metadata.and_then(|m| m.component);
     // Syft describes the scanned directory as a component of type `file`.
     let directory_root = root
         .as_ref()
         .is_none_or(|r| r.ty.as_deref() == Some("file"));
+    let product = root.as_ref().and_then(Root::product);
     let root = root.and_then(|r| r.bom_ref);
+    builder.product_key.clone_from(&root);
     stream(bytes, builder, |deserializer, builder| {
         deserializer.deserialize_map(Document {
             builder,
@@ -106,7 +133,7 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
             })?;
         }
     }
-    Ok(())
+    Ok(product)
 }
 
 /// Visits the top-level object.
