@@ -1,0 +1,9 @@
+# Draft created by `hullmark init`. Review every line, then publish this
+# file at https://<your domain>/.well-known/security.txt (RFC 9116).
+# Renew it before the Expires date below. This draft helps you prepare;
+# it does not by itself make a product meet any regulation.
+Contact: {{contact}}
+Expires: {{expires}}
+{{policy}}
+Preferred-Languages: {{languages}}
+{{canonical}}

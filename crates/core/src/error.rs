@@ -198,6 +198,18 @@ pub enum Error {
         message: String,
     },
 
+    /// A value passed by the user, such as a contact address for
+    /// `init`, is not in the expected form.
+    #[error("invalid {what} `{value}`: {reason}")]
+    InvalidValue {
+        /// What the value is for, such as `contact`.
+        what: &'static str,
+        /// The value, escaped and shortened.
+        value: String,
+        /// What is expected instead.
+        reason: &'static str,
+    },
+
     /// Reading a file failed.
     #[error("cannot read {}: {source}", path.display())]
     Io {

@@ -8,9 +8,11 @@ mod error;
 mod file;
 #[cfg(feature = "net")]
 pub mod net;
+pub mod policy;
 pub mod purl;
 pub mod rules;
 pub mod sbom;
+pub mod security_txt;
 mod text;
 
 pub use config::{Config, OutputFormat};

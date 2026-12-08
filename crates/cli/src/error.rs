@@ -113,6 +113,7 @@ impl CliError {
             | Self::OutputExists(_)
             | Self::OutputNotAFile(_)
             | Self::OutputDirMissing(_)
+            | Self::Core(E::InvalidValue { .. })
             | Self::Core(E::SbomFile { .. })
             | Self::Core(E::ConfigNotFound { .. })
             | Self::Core(E::ConfigTooLarge { .. })
@@ -163,6 +164,7 @@ impl CliError {
                 "choose a file name; directories and devices are not replaced"
             }
             Self::OutputDirMissing(_) => "create the directory first, or choose another path",
+            Self::Core(E::InvalidValue { .. }) => "check the value against the command's --help",
             Self::Write { .. } => "check the path, the permissions and the free disk space",
             Self::Core(E::SbomFile { .. }) => "pass the path of a CycloneDX or SPDX JSON file",
             Self::Core(E::ConfigNotFound { .. }) => "check the path passed to --config",
