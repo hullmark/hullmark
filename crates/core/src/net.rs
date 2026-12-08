@@ -170,8 +170,9 @@ pub enum TransportError {
 ///
 /// Implementations read at most `max_response_size + 1` bytes of the body
 /// and keep only the headers listed in [`Response::headers`]. They are
-/// called only by [`Client`], after the URL has been checked.
-pub trait Transport {
+/// called only by [`Client`], after the URL has been checked. They are
+/// `Send + Sync`, so that one [`Client`] can serve several threads.
+pub trait Transport: Send + Sync {
     /// Sends `request` and returns the response, whatever its status. The
     /// whole attempt must finish within `timeout`.
     ///
@@ -276,13 +277,13 @@ fn format_age(age: Duration) -> String {
 }
 
 /// The network client: allow-list, offline mode, size limit, retries and
-/// the optional cache.
+/// the optional cache. It is `Sync`: threads can share one client.
 pub struct Client {
     transport: Box<dyn Transport>,
     offline: bool,
     cache: Option<Cache>,
-    sleep: Box<dyn Fn(Duration)>,
-    clock: Box<dyn Fn() -> Instant>,
+    sleep: Box<dyn Fn(Duration) + Send + Sync>,
+    clock: Box<dyn Fn() -> Instant + Send + Sync>,
 }
 
 impl Client {
@@ -316,7 +317,7 @@ impl Client {
     /// Replaces the function that waits between attempts (by default
     /// [`std::thread::sleep`]), so tests do not wait.
     #[must_use]
-    pub fn with_sleep(mut self, sleep: impl Fn(Duration) + 'static) -> Self {
+    pub fn with_sleep(mut self, sleep: impl Fn(Duration) + Send + Sync + 'static) -> Self {
         self.sleep = Box::new(sleep);
         self
     }
@@ -324,7 +325,7 @@ impl Client {
     /// Replaces the clock used for the [`DEADLINE`] (by default
     /// [`Instant::now`]).
     #[must_use]
-    pub fn with_clock(mut self, clock: impl Fn() -> Instant + 'static) -> Self {
+    pub fn with_clock(mut self, clock: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
         self.clock = Box::new(clock);
         self
     }

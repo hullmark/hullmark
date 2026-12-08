@@ -1,11 +1,10 @@
 //! The response cache of `net::Client::get`, on disk, with a fake transport.
 #![cfg(feature = "net")]
 
-use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use hullmark_core::Error;
@@ -50,22 +49,24 @@ type Reply = Result<Response, TransportError>;
 /// Replays canned replies; a request without a reply fails the test.
 #[derive(Clone, Default)]
 struct Fake {
-    replies: Rc<RefCell<VecDeque<Reply>>>,
-    calls: Rc<Cell<usize>>,
+    replies: Arc<Mutex<VecDeque<Reply>>>,
+    calls: Arc<AtomicUsize>,
 }
 
+// Test helper: a failure here must fail the calling test.
+#[allow(clippy::unwrap_used)]
 impl Fake {
     fn reply(&self, reply: Reply) {
-        self.replies.borrow_mut().push_back(reply);
+        self.replies.lock().unwrap().push_back(reply);
     }
 }
 
 // Test helper: a failure here must fail the calling test.
-#[allow(clippy::panic)]
+#[allow(clippy::panic, clippy::unwrap_used)]
 impl Transport for Fake {
     fn send(&self, request: &Request, _: Duration) -> Reply {
-        self.calls.set(self.calls.get() + 1);
-        match self.replies.borrow_mut().pop_front() {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        match self.replies.lock().unwrap().pop_front() {
             Some(reply) => reply,
             None => panic!("unexpected request to {}", request.url),
         }
@@ -82,9 +83,12 @@ fn ok(body: &str) -> Reply {
 
 /// A client over `fake` with a cache in `dir` and a clock that reads
 /// `clock`.
-fn client(fake: &Fake, dir: &Path, offline: bool, clock: &Rc<Cell<SystemTime>>) -> Client {
-    let clock = Rc::clone(clock);
-    let cache = Cache::new(CacheLocation::Flag(dir.to_path_buf())).with_clock(move || clock.get());
+// Test helper: a failure here must fail the calling test.
+#[allow(clippy::unwrap_used)]
+fn client(fake: &Fake, dir: &Path, offline: bool, clock: &Arc<Mutex<SystemTime>>) -> Client {
+    let clock = Arc::clone(clock);
+    let cache = Cache::new(CacheLocation::Flag(dir.to_path_buf()))
+        .with_clock(move || *clock.lock().unwrap());
     Client::with_transport(Box::new(fake.clone()), offline)
         .with_sleep(|_| {})
         .with_cache(cache)
@@ -94,7 +98,7 @@ struct Setup {
     dir: TestDir,
     cache: PathBuf,
     fake: Fake,
-    clock: Rc<Cell<SystemTime>>,
+    clock: Arc<Mutex<SystemTime>>,
 }
 
 // Test helper: a failure here must fail the calling test.
@@ -107,7 +111,7 @@ impl Setup {
             dir,
             cache,
             fake: Fake::default(),
-            clock: Rc::new(Cell::new(SystemTime::UNIX_EPOCH + 1_000_000 * HOUR)),
+            clock: Arc::new(Mutex::new(SystemTime::UNIX_EPOCH + 1_000_000 * HOUR)),
         }
     }
 
@@ -116,7 +120,7 @@ impl Setup {
     }
 
     fn advance(&self, by: Duration) {
-        self.clock.set(self.clock.get() + by);
+        *self.clock.lock().unwrap() += by;
     }
 
     /// The names in the cache directory, sorted.
@@ -171,7 +175,7 @@ fn fresh_entries_are_used_without_the_network() {
             source: CacheSource::Flag,
         }
     );
-    assert_eq!(s.fake.calls.get(), 1);
+    assert_eq!(s.fake.calls.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -185,7 +189,7 @@ fn expired_entries_are_fetched_again_and_replaced() {
     assert_eq!(s.files().len(), 1);
     let again = s.get(false, &Request::get(URL)).unwrap();
     assert_eq!(body(&again), "new");
-    assert_eq!(s.fake.calls.get(), 2);
+    assert_eq!(s.fake.calls.load(Ordering::SeqCst), 2);
 }
 
 #[test]
@@ -235,7 +239,7 @@ fn offline_uses_entries_of_any_age_and_reports_it() {
         ),
         "{err}"
     );
-    assert_eq!(s.fake.calls.get(), 1);
+    assert_eq!(s.fake.calls.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -545,7 +549,7 @@ fn a_host_outside_the_allow_list_does_not_touch_the_cache() {
         assert!(matches!(err, Error::HostNotAllowed { .. }), "{err}");
     }
     assert!(!s.cache.exists());
-    assert_eq!(s.fake.calls.get(), 0);
+    assert_eq!(s.fake.calls.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -558,7 +562,7 @@ fn old_temporary_files_of_ours_are_removed() {
         let private = std::fs::Permissions::from_mode(0o700);
         std::fs::set_permissions(&s.cache, private).unwrap();
     }
-    let now = s.clock.get();
+    let now = *s.clock.lock().unwrap();
     let name = |n| format!(".{}.42-{n:016x}.tmp", "b".repeat(64));
     let touch = |name: &str, age: Duration| {
         let path = s.cache.join(name);

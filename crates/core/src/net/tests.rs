@@ -1,6 +1,5 @@
-use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use super::*;
@@ -10,20 +9,20 @@ type Reply = std::result::Result<Response, TransportError>;
 /// Replays canned replies and records the requests it was given.
 #[derive(Default)]
 struct Recorded {
-    replies: RefCell<VecDeque<Reply>>,
-    sent: RefCell<Vec<Request>>,
-    timeouts: RefCell<Vec<Duration>>,
+    replies: Mutex<VecDeque<Reply>>,
+    sent: Mutex<Vec<Request>>,
+    timeouts: Mutex<Vec<Duration>>,
 }
 
-struct Fake(Rc<Recorded>);
+struct Fake(Arc<Recorded>);
 
 impl Transport for Fake {
     // Test helper: running out of replies must fail the calling test.
     #[allow(clippy::panic)]
     fn send(&self, request: &Request, timeout: Duration) -> Reply {
-        self.0.sent.borrow_mut().push(request.clone());
-        self.0.timeouts.borrow_mut().push(timeout);
-        match self.0.replies.borrow_mut().pop_front() {
+        self.0.sent.lock().unwrap().push(request.clone());
+        self.0.timeouts.lock().unwrap().push(timeout);
+        match self.0.replies.lock().unwrap().pop_front() {
             Some(reply) => reply,
             None => panic!("unexpected request to {}", request.url),
         }
@@ -32,26 +31,26 @@ impl Transport for Fake {
 
 struct Setup {
     client: Client,
-    recorded: Rc<Recorded>,
-    sleeps: Rc<RefCell<Vec<Duration>>>,
+    recorded: Arc<Recorded>,
+    sleeps: Arc<Mutex<Vec<Duration>>>,
 }
 
 /// A client over [`Fake`] with a fake clock: sleeping moves it forward, and
 /// so does every transport call, by `per_call`.
 fn setup_timed(replies: Vec<Reply>, offline: bool, per_call: Duration) -> Setup {
-    let recorded = Rc::new(Recorded {
-        replies: RefCell::new(replies.into()),
+    let recorded = Arc::new(Recorded {
+        replies: Mutex::new(replies.into()),
         ..Recorded::default()
     });
-    let sleeps = Rc::new(RefCell::new(Vec::new()));
-    let log = Rc::clone(&sleeps);
+    let sleeps = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&sleeps);
     let base = Instant::now();
-    let (slept, calls) = (Rc::clone(&sleeps), Rc::clone(&recorded));
-    let client = Client::with_transport(Box::new(Fake(Rc::clone(&recorded))), offline)
-        .with_sleep(move |d| log.borrow_mut().push(d))
+    let (slept, calls) = (Arc::clone(&sleeps), Arc::clone(&recorded));
+    let client = Client::with_transport(Box::new(Fake(Arc::clone(&recorded))), offline)
+        .with_sleep(move |d| log.lock().unwrap().push(d))
         .with_clock(move || {
-            let slept: Duration = slept.borrow().iter().sum();
-            let n = u32::try_from(calls.sent.borrow().len()).unwrap();
+            let slept: Duration = slept.lock().unwrap().iter().sum();
+            let n = u32::try_from(calls.sent.lock().unwrap().len()).unwrap();
             base + slept + per_call * n
         });
     Setup {
@@ -135,7 +134,7 @@ fn other_hosts_are_refused_before_sending() {
         let err = s.client.send(&Request::get(url)).unwrap_err();
         assert!(matches!(err, Error::HostNotAllowed { .. }), "{err}");
     }
-    assert!(s.recorded.sent.borrow().is_empty());
+    assert!(s.recorded.sent.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -154,14 +153,14 @@ fn success_returns_the_response() {
     let request = Request::post_json(OSV, b"{\"queries\":[]}".to_vec());
     let response = s.client.send(&request).unwrap();
     assert_eq!(response.body, b"{}");
-    let sent = s.recorded.sent.borrow();
+    let sent = s.recorded.sent.lock().unwrap();
     assert_eq!(sent.as_slice(), &[request]);
     assert!(
         sent[0]
             .headers
             .contains(&("content-type", "application/json".to_owned()))
     );
-    assert!(s.sleeps.borrow().is_empty());
+    assert!(s.sleeps.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -178,7 +177,7 @@ fn offline_sends_nothing() {
         ),
         "{err}"
     );
-    assert!(s.recorded.sent.borrow().is_empty());
+    assert!(s.recorded.sent.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -199,7 +198,7 @@ fn timeout_is_a_network_error_without_retry() {
         matches!(&err, Error::Network { host: "api.osv.dev", reason } if reason == "timed out"),
         "{err}"
     );
-    assert_eq!(s.recorded.sent.borrow().len(), 1);
+    assert_eq!(s.recorded.sent.lock().unwrap().len(), 1);
 }
 
 #[test]
@@ -219,8 +218,8 @@ fn retries_429_and_5xx_then_succeeds() {
         false,
     );
     assert!(s.client.send(&Request::get(OSV)).is_ok());
-    assert_eq!(s.recorded.sent.borrow().len(), 4);
-    let sleeps = s.sleeps.borrow();
+    assert_eq!(s.recorded.sent.lock().unwrap().len(), 4);
+    let sleeps = s.sleeps.lock().unwrap();
     assert_eq!(sleeps.len(), 3);
     for (i, delay) in sleeps.iter().enumerate() {
         let base = Duration::from_secs(1 << i);
@@ -236,8 +235,8 @@ fn gives_up_after_max_attempts() {
         matches!(err, Error::HttpStatus { status: 502, .. }),
         "{err}"
     );
-    assert_eq!(s.recorded.sent.borrow().len(), MAX_ATTEMPTS as usize);
-    assert_eq!(s.sleeps.borrow().len(), MAX_ATTEMPTS as usize - 1);
+    assert_eq!(s.recorded.sent.lock().unwrap().len(), MAX_ATTEMPTS as usize);
+    assert_eq!(s.sleeps.lock().unwrap().len(), MAX_ATTEMPTS as usize - 1);
 }
 
 #[test]
@@ -252,7 +251,7 @@ fn honours_retry_after_up_to_the_limit() {
         false,
     );
     assert!(s.client.send(&Request::get(OSV)).is_ok());
-    let sleeps = s.sleeps.borrow();
+    let sleeps = s.sleeps.lock().unwrap();
     assert_eq!(sleeps[0], Duration::from_secs(7));
     assert_eq!(sleeps[1], MAX_RETRY_DELAY);
     // An HTTP date is ignored: the third wait is the backoff (4 s + jitter).
@@ -279,8 +278,8 @@ fn long_retry_after_is_not_waited_for() {
         "{err}"
     );
     assert!(err.to_string().ends_with("asked to retry after 61 seconds"));
-    assert_eq!(s.recorded.sent.borrow().len(), 1);
-    assert!(s.sleeps.borrow().is_empty());
+    assert_eq!(s.recorded.sent.lock().unwrap().len(), 1);
+    assert!(s.sleeps.lock().unwrap().is_empty());
     // On a status that is not retried, Retry-After is not reported.
     let s = setup(vec![with_header(404, "retry-after", "3600")], false);
     let err = s.client.send(&Request::get(OSV)).unwrap_err();
@@ -307,12 +306,12 @@ fn deadline_limits_attempts_and_waits() {
         matches!(err, Error::HttpStatus { status: 503, .. }),
         "{err}"
     );
-    assert_eq!(s.recorded.sent.borrow().len(), 3);
-    assert_eq!(s.sleeps.borrow().len(), 2);
+    assert_eq!(s.recorded.sent.lock().unwrap().len(), 3);
+    assert_eq!(s.sleeps.lock().unwrap().len(), 2);
     // Each attempt gets at most the time left before the deadline.
-    let timeouts = s.recorded.timeouts.borrow();
+    let timeouts = s.recorded.timeouts.lock().unwrap();
     assert_eq!(timeouts[0], REQUEST_TIMEOUT);
-    let used = Duration::from_secs(120) + s.sleeps.borrow().iter().sum::<Duration>();
+    let used = Duration::from_secs(120) + s.sleeps.lock().unwrap().iter().sum::<Duration>();
     assert_eq!(timeouts[2], DEADLINE - used);
 }
 
@@ -324,8 +323,8 @@ fn no_attempt_starts_after_the_deadline() {
         matches!(err, Error::HttpStatus { status: 503, .. }),
         "{err}"
     );
-    assert_eq!(s.recorded.sent.borrow().len(), 1);
-    assert!(s.sleeps.borrow().is_empty());
+    assert_eq!(s.recorded.sent.lock().unwrap().len(), 1);
+    assert!(s.sleeps.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -333,8 +332,8 @@ fn connect_errors_are_retried_once() {
     let connect = || Err(TransportError::Connect("connection refused".to_owned()));
     let s = setup(vec![connect(), status(200)], false);
     assert!(s.client.send(&Request::get(OSV)).is_ok());
-    assert_eq!(s.recorded.sent.borrow().len(), 2);
-    let sleeps = s.sleeps.borrow();
+    assert_eq!(s.recorded.sent.lock().unwrap().len(), 2);
+    let sleeps = s.sleeps.lock().unwrap();
     assert_eq!(sleeps.len(), 1);
     assert!(sleeps[0] >= Duration::from_secs(1) && sleeps[0] <= Duration::from_millis(1500));
 
@@ -344,7 +343,7 @@ fn connect_errors_are_retried_once() {
         matches!(&err, Error::Network { reason, .. } if reason == "connection refused"),
         "{err}"
     );
-    assert_eq!(s.recorded.sent.borrow().len(), 2);
+    assert_eq!(s.recorded.sent.lock().unwrap().len(), 2);
 }
 
 #[test]
@@ -355,8 +354,8 @@ fn errors_after_sending_are_not_retried() {
     ] {
         let s = setup(vec![reply], false);
         assert!(s.client.send(&Request::get(OSV)).is_err());
-        assert_eq!(s.recorded.sent.borrow().len(), 1);
-        assert!(s.sleeps.borrow().is_empty());
+        assert_eq!(s.recorded.sent.lock().unwrap().len(), 1);
+        assert!(s.sleeps.lock().unwrap().is_empty());
     }
 }
 
@@ -375,7 +374,7 @@ fn reserved_request_headers_are_dropped() {
     }
     request.headers.push(("if-none-match", "\"a\"".to_owned()));
     s.client.send(&request).unwrap();
-    let sent = s.recorded.sent.borrow();
+    let sent = s.recorded.sent.lock().unwrap();
     assert_eq!(
         sent[0].headers,
         vec![
@@ -397,8 +396,8 @@ fn client_errors_and_redirects_are_not_retried() {
             matches!(err, Error::HttpStatus { host: "api.osv.dev", status, retry_after: None } if status == code),
             "{code}: {err}"
         );
-        assert_eq!(s.recorded.sent.borrow().len(), 1, "{code}");
-        assert!(s.sleeps.borrow().is_empty(), "{code}");
+        assert_eq!(s.recorded.sent.lock().unwrap().len(), 1, "{code}");
+        assert!(s.sleeps.lock().unwrap().is_empty(), "{code}");
     }
 }
 
