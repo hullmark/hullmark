@@ -20,8 +20,15 @@
 //! upstream IDs and CVSS vectors are checked to contain no special
 //! characters. [`Report::warnings`] are escaped for the terminal only.
 
+#[cfg(feature = "net")]
+mod client;
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "net")]
+pub use client::{
+    DEFAULT_DEADLINE, MAX_PAGES, MAX_PARALLEL, Options, QUERYBATCH_URL, VULNS_URL, query,
+};
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -44,6 +51,11 @@ pub const MAX_VULNERABILITIES: usize = 10_000;
 
 /// Most pairs of a vulnerability ID and a package URL that it affects in
 /// one `query`, counted before duplicates are removed.
+///
+/// Measured: with hostile responses at this limit, the peak resident
+/// memory of the process (`VmHWM`, release build, Linux) grew by about 20
+/// to 100 MiB during the lookup, beyond the responses themselves (test
+/// `memory_matches` in `tests/osv.rs`, which serves them from memory).
 pub const MAX_MATCHES: usize = 2_000_000;
 
 /// Most aliases or upstream IDs of a vulnerability.
@@ -75,6 +87,12 @@ pub const MAX_VECTOR_LEN: usize = 256;
 
 /// Largest data kept from all vulnerabilities of one `query`, in bytes
 /// (64 MiB), as counted by [`Vulnerability::retained_bytes`].
+///
+/// Measured: with records of almost 4 MiB up to this limit, the peak
+/// resident memory grew by about 130 MiB during the lookup: the kept data
+/// plus up to eight records being fetched and parsed (test
+/// `memory_large_records` in `tests/osv.rs`, same method as for
+/// [`MAX_MATCHES`]).
 pub const MAX_RETAINED_BYTES: usize = 64 * 1024 * 1024;
 
 /// Characters of a response quoted in an error message or warning.

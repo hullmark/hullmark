@@ -350,10 +350,11 @@ impl Ecosystem {
     /// Returns `None` for ecosystems OSV does not cover (CocoaPods, other
     /// types) and for Linux distributions: OSV names those by vendor and
     /// release (`Debian:12`, `Ubuntu:22.04:LTS`, `Alpine:v3.20`, `Red Hat`,
-    /// ...), which the OSV client will derive from the purl namespace and
-    /// `distro` qualifier.
-    // TODO(1.5): check these names and the distribution mapping against the
-    // OSV ecosystem list when the OSV client is added.
+    /// ...), which needs the purl namespace and `distro` qualifier; the OSV
+    /// client skips them for now. The OSV client looks components up by
+    /// purl and uses this only to decide which ones to send; the live test
+    /// `live_ecosystems` in `tests/osv.rs` checks that OSV accepts each of
+    /// these purl types.
     pub fn osv_name(&self) -> Option<&'static str> {
         match self {
             Self::Cargo => Some("crates.io"),
