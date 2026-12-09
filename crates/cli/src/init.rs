@@ -1,12 +1,13 @@
 //! `hullmark init`: draft `SECURITY.md` and `.well-known/security.txt`.
 
-use std::fs::{self, File, OpenOptions};
-use std::io::{ErrorKind, Read};
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use clap::Args;
 use hullmark_core::escape_for_terminal;
+use hullmark_core::file::{self, ReadError};
 use hullmark_core::policy::{self, Contact, HttpsUrl, Languages, Options, YearMonth};
 
 use crate::diff;
@@ -198,31 +199,19 @@ fn check_well_known(path: &Path) -> Result<bool, CliError> {
 /// link is never read (it may point at a file we must not print); it and
 /// files over 1 MiB or not UTF-8 are diffed as if empty, with a note.
 fn read_for_diff(path: &Path, quiet: bool) -> Result<Option<String>, CliError> {
-    let io_err = |source| {
-        CliError::Core(hullmark_core::Error::Io {
-            path: path.to_path_buf(),
-            source,
-        })
-    };
-    let before = match fs::symlink_metadata(path) {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(io_err(e)),
-        Ok(meta) => meta,
-    };
-    let mut text = None;
-    if before.is_file() && before.len() <= MAX_DIFF_INPUT {
-        let file = open_no_follow(path).map_err(io_err)?;
-        let after = file.metadata().map_err(io_err)?;
-        if same_file(&before, &after) {
-            let mut bytes = Vec::new();
-            file.take(MAX_DIFF_INPUT + 1)
-                .read_to_end(&mut bytes)
-                .map_err(io_err)?;
-            if bytes.len() as u64 <= MAX_DIFF_INPUT {
-                text = String::from_utf8(bytes).ok();
-            }
+    let text = match file::read_limited(path, MAX_DIFF_INPUT, false) {
+        Ok(bytes) => String::from_utf8(bytes).ok(),
+        Err(ReadError::NotFound) => return Ok(None),
+        Err(ReadError::Io(source)) => {
+            return Err(CliError::Core(hullmark_core::Error::Io {
+                path: path.to_path_buf(),
+                source,
+            }));
         }
-    }
+        Err(
+            ReadError::Symlink | ReadError::NotRegular | ReadError::Changed | ReadError::TooLarge,
+        ) => None,
+    };
     if text.is_none() && !quiet {
         eprintln!(
             "note: the content of {} is not shown (a symbolic link, larger than 1 MiB or not UTF-8)",
@@ -230,50 +219,4 @@ fn read_for_diff(path: &Path, quiet: bool) -> Result<Option<String>, CliError> {
         );
     }
     Ok(Some(text.unwrap_or_default()))
-}
-
-/// Opens `path` for reading without following a final symbolic link and
-/// without blocking on a FIFO, where we know the flag values: Linux on
-/// x86_64 and aarch64, and macOS (values from the `libc` crate, which we
-/// do not depend on). Elsewhere [`same_file`] still detects a swapped file
-/// after opening, but a FIFO swapped in can block the open.
-fn open_no_follow(path: &Path) -> std::io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(NO_FOLLOW_NON_BLOCK);
-    }
-    options.open(path)
-}
-
-/// `O_NOFOLLOW | O_NONBLOCK`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const NO_FOLLOW_NON_BLOCK: i32 = 0x20000 | 0x800;
-#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-const NO_FOLLOW_NON_BLOCK: i32 = 0x8000 | 0x800;
-#[cfg(target_os = "macos")]
-const NO_FOLLOW_NON_BLOCK: i32 = 0x100 | 0x4;
-#[cfg(all(
-    unix,
-    not(target_os = "macos"),
-    not(all(
-        target_os = "linux",
-        any(target_arch = "x86_64", target_arch = "aarch64")
-    ))
-))]
-const NO_FOLLOW_NON_BLOCK: i32 = 0;
-
-/// Whether the opened file is the one checked before (it was not swapped
-/// for a link target in between).
-#[cfg(unix)]
-fn same_file(before: &fs::Metadata, after: &fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    before.dev() == after.dev() && before.ino() == after.ino()
-}
-
-#[cfg(not(unix))]
-fn same_file(_before: &fs::Metadata, after: &fs::Metadata) -> bool {
-    after.is_file()
 }

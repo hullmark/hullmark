@@ -1,12 +1,15 @@
 //! Reading untrusted files: regular files only, with a size limit.
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read};
 use std::path::Path;
 
 /// Why [`read_limited`] failed.
+///
+/// Deliberately not `#[non_exhaustive]`: callers match every case.
 #[derive(Debug)]
-pub(crate) enum ReadError {
+pub enum ReadError {
+    /// Nothing exists at the path.
     NotFound,
     /// The path is a symbolic link and links were not to be followed.
     Symlink,
@@ -16,24 +19,25 @@ pub(crate) enum ReadError {
     Changed,
     /// The file is larger than the limit.
     TooLarge,
+    /// Another I/O error, such as missing permissions.
     Io(io::Error),
 }
 
 /// Reads a whole regular file of at most `max` bytes.
 ///
 /// The type is checked before the file is opened, so that a FIFO cannot
-/// block, and again on the open handle. If a FIFO is swapped in between
-/// the check and the open, the open can still block until a writer
-/// appears: avoiding that needs `O_NONBLOCK`, which std does not expose
-/// without the `libc` crate. The second check then rejects the FIFO.
+/// block, and again on the open handle, which must be the file checked
+/// before. The file is opened with [`open_for_reading`], so a FIFO or a
+/// symbolic link swapped in between the check and the open neither blocks
+/// nor is followed where the flags are known; elsewhere the second check
+/// still rejects it (a swapped-in FIFO can then block the open).
 ///
 /// At most `max + 1` bytes are read, so that a growing file cannot make us
 /// read without bound.
-pub(crate) fn read_limited(
-    path: &Path,
-    max: u64,
-    follow_symlinks: bool,
-) -> Result<Vec<u8>, ReadError> {
+///
+/// # Errors
+/// A [`ReadError`] saying why the file was not read.
+pub fn read_limited(path: &Path, max: u64, follow_symlinks: bool) -> Result<Vec<u8>, ReadError> {
     read_limited_with_metadata(path, max, follow_symlinks).map(|(bytes, _)| bytes)
 }
 
@@ -60,7 +64,17 @@ pub(crate) fn read_limited_with_metadata(
     if !before.is_file() {
         return Err(ReadError::NotRegular);
     }
-    let file = File::open(path).map_err(ReadError::Io)?;
+    let file = open_for_reading(path, follow_symlinks).map_err(|e| {
+        // With `O_NOFOLLOW`, a link swapped in makes the open fail.
+        let swapped = !follow_symlinks
+            && e.kind() != ErrorKind::PermissionDenied
+            && fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink());
+        if swapped {
+            ReadError::Changed
+        } else {
+            ReadError::Io(e)
+        }
+    })?;
     let after = file.metadata().map_err(ReadError::Io)?;
     if !after.is_file() || !same_file(&before, &after) {
         return Err(ReadError::Changed);
@@ -75,6 +89,70 @@ pub(crate) fn read_limited_with_metadata(
     Ok((bytes, after))
 }
 
+/// Opens `path` for reading without blocking on a FIFO (`O_NONBLOCK`)
+/// and, unless `follow_symlinks` is set, without following a final
+/// symbolic link (`O_NOFOLLOW`).
+///
+/// The flags are set where their values are known without the `libc`
+/// crate: Linux on x86_64 and aarch64, and macOS. Elsewhere the file is
+/// opened normally, so callers must still check the metadata of the
+/// opened file, as [`read_limited`] does.
+///
+/// # Errors
+/// The error of the open call; opening a symbolic link without following
+/// it fails (`ELOOP` on Linux and macOS).
+pub fn open_for_reading(path: &Path, follow_symlinks: bool) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let flags = if follow_symlinks {
+            O_NONBLOCK
+        } else {
+            O_NONBLOCK | O_NOFOLLOW
+        };
+        options.custom_flags(flags);
+    }
+    #[cfg(not(unix))]
+    let _ = follow_symlinks;
+    options.open(path)
+}
+
+// Flag values from the `libc` crate, which we do not depend on, where we
+// know them; 0 (no flag) elsewhere.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const O_NOFOLLOW: i32 = 0x20000;
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const O_NOFOLLOW: i32 = 0x8000;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+const O_NONBLOCK: i32 = 0x800;
+#[cfg(target_os = "macos")]
+const O_NOFOLLOW: i32 = 0x100;
+#[cfg(target_os = "macos")]
+const O_NONBLOCK: i32 = 0x4;
+#[cfg(all(
+    unix,
+    not(target_os = "macos"),
+    not(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))
+))]
+const O_NOFOLLOW: i32 = 0;
+#[cfg(all(
+    unix,
+    not(target_os = "macos"),
+    not(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))
+))]
+const O_NONBLOCK: i32 = 0;
+
 #[cfg(unix)]
 fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -84,4 +162,58 @@ fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
 #[cfg(not(unix))]
 fn same_file(_: &fs::Metadata, _: &fs::Metadata) -> bool {
     true
+}
+
+#[cfg(all(
+    test,
+    any(
+        target_os = "macos",
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )
+    )
+))]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    // Test helper: failing to set up the directory must fail the test.
+    #[allow(clippy::unwrap_used)]
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("hm-file-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_fifo_opens_without_blocking() {
+        let dir = temp_dir("fifo");
+        let fifo = dir.join("fifo");
+        let created = std::process::Command::new("mkfifo").arg(&fifo).status();
+        if created.is_ok_and(|s| s.success()) {
+            // Without O_NONBLOCK this would wait for a writer forever.
+            for follow in [true, false] {
+                let file = open_for_reading(&fifo, follow).unwrap();
+                assert!(!file.metadata().unwrap().is_file());
+            }
+        } else {
+            eprintln!("mkfifo is not available; skipping");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_link_is_followed_only_when_asked() {
+        let dir = temp_dir("link");
+        let target = dir.join("target");
+        fs::write(&target, "x").unwrap();
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(open_for_reading(&link, true).is_ok());
+        assert!(open_for_reading(&link, false).is_err());
+        assert!(open_for_reading(&target, false).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

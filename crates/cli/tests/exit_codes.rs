@@ -221,3 +221,105 @@ fn unreadable_config_exits_with_3() {
     assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
     assert!(stderr(&output).contains("hint: check the file permissions"));
 }
+
+/// Fails if stderr has a control character other than the line feeds that
+/// end its lines, a bidirectional formatting character or a line or
+/// paragraph separator.
+fn assert_clean_stderr(output: &Output) {
+    let err = stderr(output);
+    let bad = |c: char| {
+        (c.is_control() && c != '\n')
+            || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    assert!(!err.chars().any(bad), "{err:?}");
+    assert!(
+        !err.lines().any(|l| l.trim_start().starts_with("::")),
+        "{err}"
+    );
+}
+
+#[test]
+fn arguments_cannot_inject_terminal_or_ci_commands() {
+    let dir = TestDir::new();
+    let payloads = [
+        "\n::error::injected",
+        "x\r::error::injected",
+        "\u{9b}31minjected",
+        "\u{1b}]8;;x\u{7}injected",
+        "\u{2028}::error::injected",
+        "\u{2029}injected",
+        "\u{202e}injected",
+        "\u{85}::error::injected",
+    ];
+    for payload in payloads {
+        let flag = format!("--{payload}");
+        for args in [
+            vec![payload],
+            vec!["check", payload],
+            vec![flag.as_str()],
+            vec!["check", "--format", payload],
+            vec!["sbom", "inspect", payload],
+            vec!["check", "--config", payload],
+        ] {
+            let output = dir.run(&args);
+            assert_eq!(output.status.code(), Some(2), "{args:?}");
+            assert_clean_stderr(&output);
+            let err = stderr(&output);
+            assert!(err.contains("injected"), "{err}");
+            assert!(err.contains("hint: "), "{err}");
+            assert_eq!(err.lines().count(), 2, "{err}");
+        }
+    }
+}
+
+#[test]
+fn config_errors_print_no_raw_control_characters() {
+    let dir = TestDir::new();
+    std::fs::write(
+        dir.0.join("hullmark.toml"),
+        "\"\\u0085\\u2028\\u2029\\u202e\\u009b\\n::error::k\" = 1\n",
+    )
+    .unwrap();
+    let output = dir.run(&["check"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_clean_stderr(&output);
+    assert!(stderr(&output).contains("\\u{2028}"), "{}", stderr(&output));
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_config_has_a_specific_hint() {
+    let dir = TestDir::new();
+    std::fs::write(dir.0.join("real.toml"), "offline = true\n").unwrap();
+    std::os::unix::fs::symlink("real.toml", dir.0.join("hullmark.toml")).unwrap();
+    let output = dir.run(&["check"]);
+    assert_eq!(output.status.code(), Some(2));
+    let err = stderr(&output);
+    assert!(err.contains("hullmark.toml is a symbolic link"), "{err}");
+    assert!(
+        err.contains("hint: replace the link with a regular file"),
+        "{err}"
+    );
+    assert!(err.contains("--config"), "{err}");
+    // Passed explicitly, the link is followed.
+    let output = dir.run(&["check", "--config", "hullmark.toml"]);
+    assert!(stderr(&output).contains("not implemented yet"));
+}
+
+#[cfg(unix)]
+#[test]
+fn fifo_config_does_not_block() {
+    let dir = TestDir::new();
+    let created = std::process::Command::new("mkfifo")
+        .arg(dir.0.join("hullmark.toml"))
+        .status();
+    if !created.is_ok_and(|s| s.success()) {
+        eprintln!("mkfifo is not available; skipping");
+        return;
+    }
+    for args in [&["check"][..], &["check", "--config", "hullmark.toml"]] {
+        let output = dir.run(args);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(stderr(&output).contains("not a regular file"));
+    }
+}

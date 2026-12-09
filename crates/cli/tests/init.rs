@@ -238,7 +238,14 @@ fn invalid_values_exit_with_2_and_are_escaped() {
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         let stderr = text(&output.stderr);
         assert_eq!(stderr.lines().count(), 2, "{stderr}");
-        assert!(stderr.starts_with("error: invalid "), "{stderr}");
+        // Control characters are rejected before the values are parsed.
+        let control = args[1].chars().any(char::is_control);
+        let start = if control {
+            "error: argument 3 "
+        } else {
+            "error: invalid "
+        };
+        assert!(stderr.starts_with(start), "{stderr}");
         assert!(!stderr.contains('\u{1b}'), "{stderr}");
         assert_eq!(dir.entries(), Vec::<String>::new());
     }

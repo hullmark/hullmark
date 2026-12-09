@@ -1,6 +1,7 @@
 //! Exit codes and user-facing errors.
 
 use std::fmt;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use hullmark_core::escape_for_terminal;
@@ -33,6 +34,15 @@ pub enum CliError {
     Core(hullmark_core::Error),
     /// The subcommand is a placeholder.
     NotImplemented(&'static str),
+    /// A command-line argument contains a control, bidirectional or line
+    /// separator character; it is not passed to the parser, which would
+    /// print it unescaped.
+    UnsafeArgument {
+        /// Position of the argument, from 1.
+        position: usize,
+        /// The start of the argument, not escaped.
+        start: String,
+    },
     /// `--no-cache` with offline mode from `hullmark.toml`.
     NoCacheOffline,
     /// A program the command needs is not in `PATH`.
@@ -79,6 +89,10 @@ impl fmt::Display for CliError {
         match self {
             Self::Core(err) => err.fmt(f),
             Self::NotImplemented(cmd) => write!(f, "`{cmd}` is not implemented yet"),
+            Self::UnsafeArgument { position, start } => write!(
+                f,
+                "argument {position} contains a control, bidirectional or line separator character: {start}"
+            ),
             Self::NoCacheOffline => {
                 f.write_str("--no-cache cannot be used in offline mode, which reads only the cache")
             }
@@ -117,6 +131,7 @@ impl CliError {
         use hullmark_core::Error as E;
         match self {
             Self::NotImplemented(_)
+            | Self::UnsafeArgument { .. }
             | Self::NoCacheOffline
             | Self::ToolNotFound(_)
             | Self::NotADirectory(_)
@@ -130,6 +145,7 @@ impl CliError {
             | Self::Core(E::ConfigNotFound { .. })
             | Self::Core(E::ConfigTooLarge { .. })
             | Self::Core(E::ConfigInvalid { .. })
+            | Self::Core(E::ConfigSymlink { .. })
             | Self::Core(E::SbomInvalid { .. })
             | Self::Core(E::SbomTooLarge { .. })
             | Self::Core(E::SbomUnsupported { .. })
@@ -161,6 +177,9 @@ impl CliError {
             Self::NotImplemented(_) => {
                 "this command is a placeholder in this early version; see CHANGELOG.md for progress"
             }
+            Self::UnsafeArgument { .. } => {
+                "remove the character (shown escaped above); for a file whose name contains one, rename the file or pass a link to it with a plain name"
+            }
             Self::NoCacheOffline => {
                 "remove --no-cache, or remove `offline = true` from hullmark.toml (or pass another file with --config)"
             }
@@ -190,6 +209,9 @@ impl CliError {
             Self::Core(E::ConfigTooLarge { .. }) => {
                 "configuration files are limited to 1 MiB; check that this is the right file"
             }
+            Self::Core(E::ConfigSymlink { .. }) => {
+                "replace the link with a regular file, or pass the file with --config <PATH> (a path given there may be a link)"
+            }
             Self::Core(E::ConfigInvalid { .. }) => {
                 "fix, replace with a regular file, or remove it; supported keys: format, offline (the cache directory is set with --cache-dir)"
             }
@@ -209,7 +231,12 @@ impl CliError {
             Self::Core(E::RuleInvalid { .. }) => {
                 "fix or remove the rule; the format is described in https://github.com/hullmark/hullmark/blob/main/rules/schema.md (latest version)"
             }
-            Self::Core(E::Io { .. }) => "check the file permissions",
+            Self::Core(E::Io { source, .. }) if source.kind() == ErrorKind::PermissionDenied => {
+                "check the file permissions"
+            }
+            Self::Core(E::Io { .. }) => {
+                "the file could not be read for the reason above; check the path and that the drive or network share holding it is available"
+            }
             Self::Core(E::NoCacheDir { .. }) => {
                 "pass a cache directory with --cache-dir, or set HOME (LOCALAPPDATA on Windows)"
             }
@@ -503,6 +530,36 @@ mod tests {
         assert_eq!(report.lines().count(), 2, "{report}");
         assert!(!report.contains('\u{1b}'), "{report}");
         assert!(report.contains("hint: check the path of the rules directory"));
+    }
+
+    #[test]
+    fn config_link_and_io_errors_have_specific_hints() {
+        let link = CliError::from(E::ConfigSymlink {
+            path: PathBuf::from("hullmark.toml"),
+        });
+        assert_eq!(link.exit(), Exit::Usage);
+        assert!(
+            link.hint().starts_with("replace the link"),
+            "{}",
+            link.hint()
+        );
+        let io = |kind| {
+            CliError::from(E::Io {
+                path: PathBuf::from("hullmark.toml"),
+                source: std::io::Error::from(kind),
+            })
+        };
+        let denied = io(ErrorKind::PermissionDenied);
+        assert_eq!(denied.hint(), "check the file permissions");
+        for kind in [
+            ErrorKind::Other,
+            ErrorKind::TimedOut,
+            ErrorKind::Interrupted,
+        ] {
+            let err = io(kind);
+            assert_eq!(err.exit(), Exit::Io);
+            assert!(!err.hint().contains("permissions"), "{}", err.hint());
+        }
     }
 
     #[test]
