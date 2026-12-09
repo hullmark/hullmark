@@ -16,6 +16,7 @@ pub mod rules;
 pub mod sbom;
 pub mod security_txt;
 mod text;
+pub mod vulns;
 
 pub use config::{Config, OutputFormat};
 pub use error::{Error, Result};
