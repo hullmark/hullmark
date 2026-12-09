@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README, contributing guide, security policy and this changelog.
 - Documentation: a CRA FAQ for small makers (`docs/cra-faq.md`), with references to the articles and annexes of Regulation (EU) 2024/2847 and the Commission guidance for every answer, and a guide to using hullmark in CI (`docs/ci.md`): SBOMs, policy draft previews, exit codes, offline mode and keeping the cache between runs. The README links to both.
 - Continuous integration (formatting, clippy, tests, MSRV 1.98 check, wasm32 build, cargo-deny and cargo-audit) and a dependency policy in `deny.toml`: permissive licenses only, crates.io as the only source, advisories and yanked crates fail the check. Dependabot proposes weekly Cargo and GitHub Actions updates.
+- Release workflow: a version tag builds `hullmark` in GitHub Actions for Linux (x86_64 and aarch64, static musl), macOS (Apple silicon and Intel) and Windows (x86_64). Each archive comes with a CycloneDX SBOM. The workflow writes `SHA256SUMS` and creates GitHub build provenance attestations, then creates a draft release that a maintainer publishes. Binaries are built with `cargo auditable`, so the crates they contain are embedded in them. Release builds use thin LTO and strip symbols. See `docs/releasing.md` for how to verify a download.
 
 ### Fixed
 
