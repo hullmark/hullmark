@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, ColorChoice, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
-use hullmark_core::{Config, OutputFormat};
+use hullmark_core::{Config, OutputFormat, escape_for_terminal};
 
 use crate::error::{CliError, Exit};
 
@@ -120,6 +120,10 @@ impl From<FormatArg> for OutputFormat {
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
+    if let Err(err) = check_arguments(&args) {
+        eprint!("{}", err.report());
+        return err.exit().into();
+    }
     let no_color_env = std::env::var_os("NO_COLOR");
     match parse(args, no_color_env.as_deref()) {
         Ok(cli) => match run(&cli, no_color_env.as_deref()) {
@@ -143,6 +147,29 @@ fn main() -> ExitCode {
     }
 }
 
+/// Longest start of a rejected argument quoted in the error, in characters.
+const MAX_QUOTED_ARGUMENT: usize = 40;
+
+/// Rejects arguments that [`escape_for_terminal`] would change, because
+/// clap prints arguments in its error messages as they are: control,
+/// bidirectional and invisible characters, line and paragraph separators,
+/// and CI service message markers (`##[`, `##vso[`, ...). The program
+/// name is not checked: clap is given a fixed one. Arguments that are not
+/// valid UTF-8 are checked after lossy conversion and left to clap.
+fn check_arguments(args: &[OsString]) -> Result<(), CliError> {
+    for (position, arg) in args.iter().enumerate().skip(1) {
+        let text = arg.to_string_lossy();
+        if escape_for_terminal(&text) != text {
+            let mut start: String = text.chars().take(MAX_QUOTED_ARGUMENT).collect();
+            if start.len() < text.len() {
+                start.push_str("...");
+            }
+            return Err(CliError::UnsafeArgument { position, start });
+        }
+    }
+    Ok(())
+}
+
 /// Parses arguments. `--no-color` is looked up before parsing so that
 /// clap's own help and error output respect it too.
 fn parse(args: Vec<OsString>, no_color_env: Option<&OsStr>) -> Result<Cli, clap::Error> {
@@ -156,7 +183,12 @@ fn parse(args: Vec<OsString>, no_color_env: Option<&OsStr>) -> Result<Cli, clap:
     } else {
         ColorChoice::Never
     };
-    let matches = Cli::command().color(choice).try_get_matches_from(args)?;
+    // A fixed name, so that clap does not print the name the program was
+    // started with (`argv[0]`), which is not checked.
+    let matches = Cli::command()
+        .bin_name("hullmark")
+        .color(choice)
+        .try_get_matches_from(args)?;
     Cli::from_arg_matches(&matches)
 }
 
@@ -176,8 +208,83 @@ fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<(), CliError> {
 
 #[cfg(test)]
 mod tests {
-    use super::Cli;
+    use super::{Cli, check_arguments, escape_for_terminal};
+    use crate::error::{CliError, Exit};
     use clap::CommandFactory;
+    use std::ffi::OsString;
+
+    fn check(args: &[&str]) -> Result<(), CliError> {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        check_arguments(&args)
+    }
+
+    #[test]
+    fn arguments_with_unsafe_characters_are_rejected() {
+        let unsafe_args = [
+            "\n::error::injected",
+            "a\rb",
+            "\u{1b}[2J",
+            "\u{7f}",
+            "\u{9b}31m",
+            "\u{85}",
+            "\u{2028}",
+            "\u{2029}",
+            "\u{202e}gnp.exe",
+            "\u{2066}x\u{2069}",
+            "\u{200f}",
+            "\u{61c}",
+            "\u{200b}",
+            "\u{e0041}",
+            "\u{fe0f}",
+            "x ##[error]y",
+            "##vso[task.setvariable]",
+            "##TeamCity[x",
+        ];
+        for arg in unsafe_args {
+            for args in [
+                vec!["hullmark", arg],
+                vec!["hullmark", "sbom", "inspect", arg],
+                vec!["hullmark", "--config", "--", arg],
+            ] {
+                let err = check(&args).unwrap_err();
+                assert_eq!(err.exit(), Exit::Usage);
+                let report = err.report();
+                assert_eq!(report.lines().count(), 2, "{report:?}");
+                for line in report.lines() {
+                    assert_eq!(escape_for_terminal(line), line, "{report:?}");
+                }
+                assert!(report.contains(&format!("argument {}", args.len() - 1)));
+            }
+        }
+    }
+
+    #[test]
+    fn ordinary_arguments_are_accepted() {
+        let args = [
+            "hullmark",
+            "sbom",
+            "inspect",
+            "caf\u{e9} \u{1f600}.json",
+            "--format=json",
+        ];
+        assert!(check(&args).is_ok());
+        // Emoji sequences with a zero width joiner or a variation selector
+        // are invisible characters too, and are rejected.
+        assert!(check(&["hullmark", "\u{1f469}\u{200d}\u{1f4bb}.json"]).is_err());
+        assert!(check(&["hullmark", "\u{2764}\u{fe0f}.json"]).is_err());
+        assert!(check(&["hullmark", "a#[b", "##x", "a::b"]).is_ok());
+        // The program name is not checked; clap gets a fixed one.
+        assert!(check(&["a\nb", "check"]).is_ok());
+    }
+
+    #[test]
+    fn long_arguments_are_quoted_shortened() {
+        let arg = format!("\n{}", "x".repeat(10_000));
+        let report = check(&["hullmark", &arg]).unwrap_err().report();
+        assert!(report.len() < 400, "{}", report.len());
+        assert!(report.contains("\\nxxx"), "{report}");
+        assert!(report.contains("..."), "{report}");
+    }
 
     #[test]
     fn command_definition_is_valid() {

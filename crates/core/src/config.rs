@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited};
-use crate::text::escape_for_terminal;
+use crate::text::snippet;
 
 /// Name of the configuration file looked up in the current directory.
 pub const CONFIG_FILE_NAME: &str = "hullmark.toml";
@@ -100,9 +100,9 @@ impl Config {
     /// the file comes from the project being checked.
     ///
     /// # Errors
-    /// [`Error::ConfigInvalid`] if the path is a symbolic link or not a
-    /// regular file (a directory, FIFO or device), is not UTF-8 or not a
-    /// valid configuration; [`Error::ConfigTooLarge`] if it exceeds
+    /// [`Error::ConfigSymlink`] if the path is a symbolic link;
+    /// [`Error::ConfigInvalid`] if it is not a regular file (a directory,
+    /// FIFO or device), is not UTF-8 or not a valid configuration; [`Error::ConfigTooLarge`] if it exceeds
     /// [`MAX_CONFIG_SIZE`]; [`Error::Io`] for other read failures.
     pub fn discover_in(dir: &Path) -> Result<Option<Self>> {
         read(&dir.join(CONFIG_FILE_NAME), false)
@@ -117,7 +117,11 @@ fn read(path: &Path, follow_symlinks: bool) -> Result<Option<Config>> {
     let bytes = match read_limited(path, MAX_CONFIG_SIZE, follow_symlinks) {
         Ok(bytes) => bytes,
         Err(ReadError::NotFound) => return Ok(None),
-        Err(ReadError::Symlink) => return Err(invalid("the file is a symbolic link")),
+        Err(ReadError::Symlink) => {
+            return Err(Error::ConfigSymlink {
+                path: path.to_path_buf(),
+            });
+        }
         Err(ReadError::NotRegular) => return Err(invalid("not a regular file")),
         Err(ReadError::Changed) => {
             return Err(invalid("the file changed while it was being opened"));
@@ -139,15 +143,11 @@ fn read(path: &Path, follow_symlinks: bool) -> Result<Option<Config>> {
     Config::parse(&text, path).map(Some)
 }
 
-/// The parser message, shortened and escaped, with " (line L, column C)".
+/// The parser message, escaped and then shortened to at most
+/// `MAX_MESSAGE_CHARS` characters plus `...`, with " (line L, column C)".
 /// The message may quote keys and values from the file.
 pub(crate) fn parser_message(err: &toml::de::Error, text: &str) -> String {
-    let raw = err.message();
-    let mut message: String = raw.chars().take(MAX_MESSAGE_CHARS).collect();
-    if message.len() < raw.len() {
-        message.push_str("...");
-    }
-    let mut message = escape_for_terminal(&message);
+    let mut message = snippet(err.message(), MAX_MESSAGE_CHARS);
     if let Some(before) = err.span().and_then(|s| text.get(..s.start)) {
         let line = before.matches('\n').count() + 1;
         let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
@@ -221,6 +221,21 @@ mod tests {
         let key = "k".repeat(10_000);
         let msg = message(parse(&format!("{key} = 1")).unwrap_err());
         assert!(msg.chars().count() < 300, "{}", msg.len());
+    }
+
+    #[test]
+    fn messages_are_shortened_after_escaping() {
+        // Each control character grows to 6 characters when escaped.
+        let key = "\\u0001".repeat(5_000);
+        let msg = message(parse(&format!("\"{key}\" = 1")).unwrap_err());
+        assert!(msg.contains("\\u{1}"), "{msg}");
+        let before_location = msg.split(" (line ").next().unwrap_or_default();
+        assert!(
+            before_location.chars().count() <= MAX_MESSAGE_CHARS + 3,
+            "{}",
+            msg.chars().count()
+        );
+        assert!(!msg.chars().any(char::is_control), "{msg:?}");
     }
 
     #[test]

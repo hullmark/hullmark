@@ -122,8 +122,18 @@ fn symlink_is_rejected_when_discovered_but_allowed_when_explicit() {
     let target = dir.0.join("real.toml");
     std::fs::write(&target, "offline = true\n").unwrap();
     std::os::unix::fs::symlink(&target, dir.config_path()).unwrap();
-    let msg = invalid_message(Config::discover_in(&dir.0));
-    assert!(msg.contains("symbolic link"), "{msg}");
+    let err = Config::discover_in(&dir.0).unwrap_err();
+    assert!(matches!(err, Error::ConfigSymlink { .. }), "{err:?}");
+    assert!(err.to_string().contains("symbolic link"), "{err}");
     let config = Config::load(&dir.config_path()).unwrap();
     assert_eq!(config.offline, Some(true));
+}
+
+#[cfg(unix)]
+#[test]
+fn dangling_symlink_is_rejected_when_discovered() {
+    let dir = TestDir::new();
+    std::os::unix::fs::symlink(dir.0.join("missing.toml"), dir.config_path()).unwrap();
+    let err = Config::discover_in(&dir.0).unwrap_err();
+    assert!(matches!(err, Error::ConfigSymlink { .. }), "{err:?}");
 }

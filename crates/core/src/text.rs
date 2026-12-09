@@ -256,6 +256,31 @@ mod tests {
     }
 
     #[test]
+    fn escapes_each_character_class() {
+        for (c, escaped) in [
+            ('\u{0}', "\\u{0}"),
+            ('\u{7f}', "\\u{7f}"),
+            ('\u{85}', "\\u{85}"),
+            ('\u{9b}', "\\u{9b}"),
+            ('\u{2028}', "\\u{2028}"),
+            ('\u{2029}', "\\u{2029}"),
+            ('\u{200b}', "\\u{200b}"),
+            ('\u{ad}', "\\u{ad}"),
+            ('\u{feff}', "\\u{feff}"),
+            ('\u{2060}', "\\u{2060}"),
+            ('\u{e0000}', "\\u{e0000}"),
+            ('\u{e0041}', "\\u{e0041}"),
+            ('\u{e007f}', "\\u{e007f}"),
+            ('\u{2066}', "\\u{2066}"),
+        ] {
+            assert_eq!(
+                escape_for_terminal(&format!("a{c}b")),
+                format!("a{escaped}b")
+            );
+        }
+    }
+
+    #[test]
     fn escapes_every_default_ignorable_code_point() {
         // Default_Ignorable_Code_Point ranges of Unicode 16, plus U+2800.
         let ranges = [

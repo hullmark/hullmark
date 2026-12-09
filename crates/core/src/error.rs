@@ -31,6 +31,18 @@ pub enum Error {
         limit: u64,
     },
 
+    /// The configuration file found in a directory is a symbolic link,
+    /// which is not followed because the file comes from the project being
+    /// checked.
+    #[error(
+        "configuration file {} is a symbolic link; links are not followed for the file found in the current directory",
+        path.display()
+    )]
+    ConfigSymlink {
+        /// Path of the link.
+        path: PathBuf,
+    },
+
     /// A configuration file is not a regular file, is not valid UTF-8 or
     /// TOML, or contains unknown keys or invalid values.
     #[error("invalid configuration file {}: {message}", path.display())]
