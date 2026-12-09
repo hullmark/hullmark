@@ -1,0 +1,20 @@
+---
+source: crates/core/src/readiness/tests.rs
+expression: "template.lines().take(16).collect::<Vec<_>>().join(\"\\n\")"
+---
+# Answers for `hullmark check --answers`.
+# Replace "unsure" with one of the answers listed above each question.
+# Where a question offers "Not sure yet", "unsure" keeps the rules that
+# depend on it applicable; elsewhere it means "not answered yet", a gap.
+
+[answers]
+
+# Product with digital elements
+# Is the product software, hardware with software, or a software or hardware component that is placed on the market on its own?
+#   yes = Yes
+#   no = No
+#   unsure = Not sure yet
+"scope.digital-element" = "unsure"
+
+# Supplied in the course of a commercial activity
+# How is this product, or this edition of it, supplied?

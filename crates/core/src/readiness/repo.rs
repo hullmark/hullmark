@@ -1,0 +1,271 @@
+//! Running the automatic checks of a rule against files in a repository.
+
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::error::{Error, Result};
+use crate::file::{ReadError, read_limited};
+use crate::policy::PLACEHOLDER;
+use crate::rules::Check;
+use crate::security_txt;
+
+/// Largest file a check reads, in bytes (1 MiB).
+pub const MAX_CHECKED_FILE_SIZE: u64 = 1024 * 1024;
+
+/// A repository directory whose files checks may read.
+#[derive(Debug, Clone)]
+pub struct Repo {
+    /// The directory with symbolic links resolved.
+    root: PathBuf,
+}
+
+/// The result of running one [`Check`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CheckResult {
+    /// The first path that passed, as written in the rule; `None` if the
+    /// check failed.
+    pub passed: Option<String>,
+    /// Problems of files that were found but do not count, in the order
+    /// of the rule's paths. Empty with `passed == None`: none of the files
+    /// exists.
+    pub problems: Vec<FileProblem>,
+    /// Remarks on the file that passed, such as an `Expires` date more
+    /// than a year ahead in `security.txt`.
+    pub warnings: Vec<FileProblem>,
+}
+
+/// Why a file does not count for a check, or a warning about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileProblem {
+    /// The path as written in the rule (relative, `/`-separated).
+    pub path: String,
+    /// What is wrong.
+    pub kind: ProblemKind,
+}
+
+/// The kinds of [`FileProblem`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProblemKind {
+    /// The file still contains the placeholder `[REPLACE:` from
+    /// `hullmark init`: a draft that is not filled in.
+    Placeholder,
+    /// The file does not contain the text the check looks for.
+    TextMissing,
+    /// A `security.txt` file has a format problem.
+    SecurityTxt(security_txt::Problem),
+    /// The path, or a symbolic link on it, leads outside the repository.
+    OutsideRepository,
+    /// A symbolic link on the path points to nothing.
+    BrokenLink,
+    /// A directory, FIFO, device or socket, not a regular file.
+    NotRegular,
+    /// Larger than [`MAX_CHECKED_FILE_SIZE`].
+    TooLarge,
+    /// A `security.txt` file that is not UTF-8.
+    NotUtf8,
+    /// The path in the rule is not a plain relative path (only possible
+    /// for a [`Check`] that did not come from a validated rule).
+    InvalidPath,
+    /// The file could not be read; the I/O error kind.
+    Unreadable(ErrorKind),
+}
+
+impl Repo {
+    /// Opens the repository at `dir`, resolving symbolic links.
+    ///
+    /// # Errors
+    /// [`Error::RepoDir`] if `dir` does not exist or is not a directory;
+    /// [`Error::Io`] if it cannot be resolved for another reason.
+    pub fn open(dir: &Path) -> Result<Self> {
+        let not_dir = |reason| Error::RepoDir {
+            path: dir.to_path_buf(),
+            reason,
+        };
+        let root = std::fs::canonicalize(dir).map_err(|source| match source.kind() {
+            ErrorKind::NotFound => not_dir("the directory does not exist"),
+            _ => Error::Io {
+                path: dir.to_path_buf(),
+                source,
+            },
+        })?;
+        if !root.is_dir() {
+            return Err(not_dir("not a directory"));
+        }
+        Ok(Self { root })
+    }
+
+    /// Runs `check`: tries its paths in order and stops at the first file
+    /// that passes. `now` is used for the `Expires` date of `security.txt`.
+    ///
+    /// A file counts only if it is a regular file of at most
+    /// [`MAX_CHECKED_FILE_SIZE`] inside the repository (symbolic links are
+    /// followed only while they stay inside), does not contain the
+    /// placeholder `[REPLACE:`, contains the text of a `file_contains`
+    /// check (with its `ignore_case` and `heading` options), and, if it is named
+    /// `security.txt`, passes [`security_txt::validate`]; `Expires` more
+    /// than a year ahead and a signed file are only warnings. Problems are
+    /// returned in the result, not as errors.
+    pub fn run(&self, check: &Check, now: SystemTime) -> CheckResult {
+        let (paths, needle) = match check {
+            Check::FileExists { paths } => (paths, None),
+            Check::FileContains {
+                paths,
+                text,
+                ignore_case,
+                heading,
+            } => (
+                paths,
+                Some(Needle {
+                    text: text.as_bytes(),
+                    ignore_case: *ignore_case,
+                    heading: *heading,
+                }),
+            ),
+        };
+        let mut result = CheckResult::default();
+        for path in paths {
+            let problem = |kind| FileProblem {
+                path: path.clone(),
+                kind,
+            };
+            let bytes = match self.read(path) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => continue,
+                Err(kind) => {
+                    result.problems.push(problem(kind));
+                    continue;
+                }
+            };
+            let (errors, warnings) = examine(path, &bytes, needle.as_ref(), now);
+            if errors.is_empty() {
+                result.passed = Some(path.clone());
+                result.warnings = warnings.into_iter().map(problem).collect();
+                result.problems.clear();
+                return result;
+            }
+            result.problems.extend(errors.into_iter().map(problem));
+        }
+        result
+    }
+
+    /// Reads a file of the repository; `Ok(None)` if it does not exist.
+    fn read(&self, path: &str) -> Result<Option<Vec<u8>>, ProblemKind> {
+        let plain = path.split('/').all(|part| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        });
+        if !plain {
+            return Err(ProblemKind::InvalidPath);
+        }
+        let joined = path
+            .split('/')
+            .fold(self.root.clone(), |p, part| p.join(part));
+        match std::fs::symlink_metadata(&joined) {
+            Ok(_) => {}
+            Err(e) if missing(&e) => return Ok(None),
+            Err(e) => return Err(ProblemKind::Unreadable(e.kind())),
+        }
+        let real = std::fs::canonicalize(&joined).map_err(|e| match e.kind() {
+            ErrorKind::NotFound => ProblemKind::BrokenLink,
+            kind => ProblemKind::Unreadable(kind),
+        })?;
+        if !real.starts_with(&self.root) {
+            return Err(ProblemKind::OutsideRepository);
+        }
+        // `real` has no links left; one swapped in now is refused, and the
+        // path is resolved again after reading, in case a directory on it
+        // was replaced by a link in between.
+        match read_limited(&real, MAX_CHECKED_FILE_SIZE, false) {
+            Ok(bytes) => match std::fs::canonicalize(&real) {
+                Ok(again) if again == real && again.starts_with(&self.root) => Ok(Some(bytes)),
+                Ok(_) => Err(ProblemKind::OutsideRepository),
+                Err(e) => Err(ProblemKind::Unreadable(e.kind())),
+            },
+            Err(ReadError::NotFound) => Ok(None),
+            Err(ReadError::NotRegular) => Err(ProblemKind::NotRegular),
+            Err(ReadError::TooLarge) => Err(ProblemKind::TooLarge),
+            Err(ReadError::Symlink | ReadError::Changed) => {
+                Err(ProblemKind::Unreadable(ErrorKind::Other))
+            }
+            Err(ReadError::Io(e)) => Err(ProblemKind::Unreadable(e.kind())),
+        }
+    }
+}
+
+/// Whether an error means that a path does not exist: a missing file or a
+/// file where a directory was expected on the way.
+fn missing(e: &std::io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+}
+
+/// The text a `file_contains` check looks for, with its options.
+struct Needle<'a> {
+    text: &'a [u8],
+    ignore_case: bool,
+    heading: bool,
+}
+
+impl Needle<'_> {
+    fn found_in(&self, bytes: &[u8]) -> bool {
+        if !self.heading {
+            return contains(bytes, self.text, self.ignore_case);
+        }
+        bytes.split(|&b| b == b'\n').any(|line| {
+            let line = line.trim_ascii_start();
+            line.starts_with(b"#") && contains(line, self.text, self.ignore_case)
+        })
+    }
+}
+
+/// The problems and warnings of one file's content.
+fn examine(
+    path: &str,
+    bytes: &[u8],
+    needle: Option<&Needle>,
+    now: SystemTime,
+) -> (Vec<ProblemKind>, Vec<ProblemKind>) {
+    let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+    if contains(bytes, PLACEHOLDER.as_bytes(), false) {
+        errors.push(ProblemKind::Placeholder);
+    }
+    if let Some(needle) = needle
+        && !needle.found_in(bytes)
+    {
+        errors.push(ProblemKind::TextMissing);
+    }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if name.eq_ignore_ascii_case("security.txt") {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => {
+                for problem in security_txt::validate(text, now) {
+                    match problem {
+                        security_txt::Problem::Signed
+                        | security_txt::Problem::ExpiresTooFar { .. } => {
+                            warnings.push(ProblemKind::SecurityTxt(problem));
+                        }
+                        _ => errors.push(ProblemKind::SecurityTxt(problem)),
+                    }
+                }
+            }
+            Err(_) => errors.push(ProblemKind::NotUtf8),
+        }
+    }
+    (errors, warnings)
+}
+
+/// Whether `needle` occurs in `haystack`, optionally ignoring ASCII case.
+fn contains(haystack: &[u8], needle: &[u8], ignore_case: bool) -> bool {
+    needle.is_empty()
+        || haystack.windows(needle.len()).any(|w| {
+            if ignore_case {
+                w.eq_ignore_ascii_case(needle)
+            } else {
+                w == needle
+            }
+        })
+}

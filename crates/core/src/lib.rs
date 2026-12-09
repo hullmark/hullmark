@@ -12,6 +12,7 @@ pub mod net;
 pub mod osv;
 pub mod policy;
 pub mod purl;
+pub mod readiness;
 pub mod rules;
 pub mod sbom;
 pub mod security_txt;
