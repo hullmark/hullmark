@@ -48,7 +48,7 @@ normalised form (lowercase, `_` and `.` as `-`), because osv-scanner prints
 
 Taken on 2026-12-09 with:
 
-- osv-scanner 2.7.1 (osv-scalibr 0.5.3), linux arm64;
+- osv-scanner 2.7.1 (osv-scalibr 0.5.3);
 - syft 1.57.2.
 
 **No differences in vulnerability IDs** for any project:
