@@ -258,49 +258,168 @@ pub fn normalize_cve_id(id: &str) -> Option<String> {
 /// [`crate::net::Fetched`] tells where the data came from, for
 /// [`crate::net::cache_warnings`]; its body is emptied to free memory.
 ///
-/// A catalog with fewer than [`MIN_KEV_ENTRIES`] entries is rejected, and
-/// so is a download with fewer than 90 % of the entries of the cached copy
-/// it would replace. A rejected catalog is not stored in the cache.
+/// A catalog with fewer than [`MIN_KEV_ENTRIES`] entries is rejected and
+/// not stored in the cache.
+///
+/// A download with fewer than 90 % of the entries of the cached copy it
+/// would replace is not used at first: the cached copy is returned (as
+/// [`crate::net::Origin::Cache`]) with a warning in
+/// [`KevCatalog::warnings`], and a note of the shorter download is kept in
+/// the cache. A later download that is still that short (not below 90 % of
+/// the noted one) replaces the cached copy once the note is
+/// [`KEV_SHRINK_GRACE`] old, again with a warning. Any download that is not
+/// much shorter replaces the cached copy and removes the note. A note made
+/// for another cached copy is ignored. Without a cache (`--no-cache`) there
+/// is nothing to compare with, so only [`MIN_KEV_ENTRIES`] applies.
 ///
 /// # Errors
-/// The errors of [`crate::net::Client::get_with`], with
-/// [`Error::ResponseTooLarge`] above [`MAX_KEV_SIZE`],
+/// The errors of [`crate::net::Client::get_checked`], with
+/// [`Error::ResponseTooLarge`] above [`MAX_KEV_SIZE`], and
 /// [`Error::KevInvalid`] for a damaged catalog or one below
-/// [`MIN_KEV_ENTRIES`], and [`Error::KevShrank`] for a download below 90 %
-/// of the cached copy. Without a cache (`--no-cache`) there is no cached
-/// copy to compare with, so only [`MIN_KEV_ENTRIES`] applies; the cached
-/// copy itself stays until a download passes the comparison or the cache
-/// is cleared.
+/// [`MIN_KEV_ENTRIES`]. A note that cannot be stored or removed is
+/// reported in [`crate::net::Fetched::cache_error`].
 #[cfg(feature = "net")]
 pub fn fetch(client: &crate::net::Client) -> Result<(KevCatalog, crate::net::Fetched)> {
+    use crate::net::{Checked, Origin, format_age};
+
     let request = crate::net::Request::get(KEV_URL).with_max_response_size(MAX_KEV_SIZE);
-    let (catalog, mut fetched) = client.get_with(&request, |response, previous| {
-        let catalog = KevCatalog::from_json_bytes(&response.body)?;
-        let previous = previous.and_then(|p| KevCatalog::from_json_bytes(&p.body).ok());
-        check_plausible(&catalog, previous.map(|p| p.entries.len()))?;
-        Ok(catalog)
-    })?;
+    let cache = client.cache().filter(|_| !client.is_offline());
+    let note = cache
+        .and_then(|c| c.load_note(SHRINK_NOTE, MAX_NOTE_SIZE).ok().flatten())
+        .and_then(|(body, age)| ShrinkNote::decode(&body).map(|note| (note, age)));
+    let ((catalog, new_note), mut fetched) =
+        client.get_checked(&request, |response, previous| {
+            let catalog = KevCatalog::from_json_bytes(&response.body)?;
+            check_min_entries(&catalog)?;
+            let n = catalog.entries.len();
+            let old = previous.and_then(|p| {
+                let old = KevCatalog::from_json_bytes(&p.body).ok()?;
+                check_min_entries(&old).ok()?;
+                Some((old, p))
+            });
+            let Some((mut old, previous)) = old.filter(|(old, _)| shrank(n, old.entries.len()))
+            else {
+                return Ok(Checked::Store((catalog, None)));
+            };
+            let cached = old.entries.len();
+            let digest = crate::net::cache::sha256_hex(&previous.body);
+            let seen = (note.as_ref())
+                .filter(|(note, _)| note.cached == digest && !shrank(n, note.entries))
+                .map(|(_, age)| *age);
+            if let Some(age) = seen.filter(|age| *age >= KEV_SHRINK_GRACE) {
+                let mut catalog = catalog;
+                catalog.warnings.push(format!(
+                    "KEV catalog: shrank from {cached} to {n} entries; accepted after \
+                     downloads showed the shorter catalog for {}",
+                    format_age(age)
+                ));
+                return Ok(Checked::Store((catalog, None)));
+            }
+            let first = seen.map_or("just now".to_owned(), |a| format!("{} ago", format_age(a)));
+            old.warnings.push(format!(
+                "KEV catalog: a download has only {n} usable entries, fewer than 90% of the \
+                 {cached} in the cached copy, so the cached copy is used; a shorter catalog is \
+                 accepted once downloads have shown it for {} (first seen {first})",
+                format_age(KEV_SHRINK_GRACE)
+            ));
+            let new_note = seen.is_none().then_some(ShrinkNote {
+                cached: digest,
+                entries: n,
+            });
+            Ok(Checked::KeepCached((old, new_note)))
+        })?;
+    if let Some(cache) = cache {
+        let result = match (fetched.origin, new_note) {
+            (Origin::Network, _) if fetched.cache_error.is_none() => cache.remove_note(SHRINK_NOTE),
+            (Origin::Cache { .. }, Some(note)) => cache.store_note(SHRINK_NOTE, &note.encode()),
+            _ => Ok(()),
+        };
+        if let Err(e) = result {
+            fetched.cache_error.get_or_insert(e);
+        }
+    }
     fetched.response.body = Vec::new();
     Ok((catalog, fetched))
 }
 
-/// Rejects a catalog with fewer than [`MIN_KEV_ENTRIES`] entries
-/// ([`Error::KevInvalid`]), or fewer than 90 % of the `previous` number
-/// ([`Error::KevShrank`]).
+/// How long downloads must keep showing a much shorter catalog before
+/// `fetch` (with the `net` feature) accepts it: 3 days. A catalog that
+/// really shrank is then used; a cut file served for a short time is not.
+pub const KEV_SHRINK_GRACE: std::time::Duration = std::time::Duration::from_secs(3 * 24 * 60 * 60);
+
+/// Name of the cache note about a much shorter download.
+#[cfg(feature = "net")]
+const SHRINK_NOTE: &str = "kev-shrink";
+
+/// Largest accepted note, in bytes.
+#[cfg(feature = "net")]
+const MAX_NOTE_SIZE: u64 = 256;
+
+/// The cache note about a much shorter download: which cached copy it was
+/// compared with and how many entries it had. When it was first seen is
+/// the age of the note.
 #[cfg(any(feature = "net", test))]
-fn check_plausible(catalog: &KevCatalog, previous: Option<usize>) -> Result<()> {
+#[derive(Debug, PartialEq, Eq)]
+struct ShrinkNote {
+    /// SHA-256 of the cached response body, in lowercase hex.
+    cached: String,
+    /// Usable entries in the shorter download.
+    entries: usize,
+}
+
+#[cfg(any(feature = "net", test))]
+impl ShrinkNote {
+    const MAGIC: &'static str = "hullmark-kev-shrink 1\n";
+
+    fn encode(&self) -> Vec<u8> {
+        format!(
+            "{}cached {}\nentries {}\n",
+            Self::MAGIC,
+            self.cached,
+            self.entries
+        )
+        .into_bytes()
+    }
+
+    /// Parses a note written by [`ShrinkNote::encode`]; `None` if anything
+    /// is off.
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        let text = std::str::from_utf8(bytes).ok()?.strip_prefix(Self::MAGIC)?;
+        let mut lines = text.strip_suffix('\n')?.split('\n');
+        let cached = lines.next()?.strip_prefix("cached ")?;
+        let entries = lines.next()?.strip_prefix("entries ")?;
+        let hex = cached.len() == 64
+            && cached
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        let digits =
+            (1..=10).contains(&entries.len()) && entries.bytes().all(|b| b.is_ascii_digit());
+        if !hex || !digits || lines.next().is_some() {
+            return None;
+        }
+        Some(Self {
+            cached: cached.to_owned(),
+            entries: entries.parse().ok()?,
+        })
+    }
+}
+
+/// Rejects a catalog with fewer than [`MIN_KEV_ENTRIES`] entries.
+#[cfg(any(feature = "net", test))]
+fn check_min_entries(catalog: &KevCatalog) -> Result<()> {
     let n = catalog.entries.len();
     if n < MIN_KEV_ENTRIES {
         return Err(invalid(format!(
             "only {n} usable entries, fewer than the {MIN_KEV_ENTRIES} expected"
         )));
     }
-    match previous {
-        Some(cached) if n.saturating_mul(10) < cached.saturating_mul(9) => {
-            Err(Error::KevShrank { entries: n, cached })
-        }
-        _ => Ok(()),
-    }
+    Ok(())
+}
+
+/// Whether `n` entries are fewer than 90 % of `cached`.
+#[cfg(any(feature = "net", test))]
+fn shrank(n: usize, cached: usize) -> bool {
+    n.saturating_mul(10) < cached.saturating_mul(9)
 }
 
 fn invalid(message: String) -> Error {

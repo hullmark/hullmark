@@ -510,22 +510,47 @@ fn implausibly_short_catalogs_are_rejected() {
         .map(|n| entry(&format!("CVE-2024-{}", 10_000 + n)))
         .collect();
     let kev = parse(&catalog(&ids));
-    assert!(check_plausible(&kev, None).is_ok());
-    assert!(check_plausible(&kev, Some(1111)).is_ok());
-    let err = check_plausible(&kev, Some(1112)).unwrap_err();
-    assert!(
-        matches!(
-            err,
-            Error::KevShrank {
-                entries: 1000,
-                cached: 1112
-            }
-        ),
-        "{err:?}"
-    );
+    assert!(check_min_entries(&kev).is_ok());
     let short = parse(&catalog(&ids[1..]));
-    assert!(matches!(
-        check_plausible(&short, None),
-        Err(Error::KevInvalid { .. })
-    ));
+    let Err(Error::KevInvalid { message }) = check_min_entries(&short) else {
+        unreachable!("a catalog under the lower limit must be rejected");
+    };
+    assert_eq!(
+        message,
+        "only 999 usable entries, fewer than the 1000 expected"
+    );
+}
+
+#[test]
+fn a_shrink_is_below_90_percent() {
+    assert!(!shrank(1000, 1111));
+    assert!(shrank(1000, 1112));
+    assert!(!shrank(1500, 1500));
+    assert!(!shrank(2000, 1500));
+    assert!(!shrank(usize::MAX, usize::MAX));
+}
+
+#[test]
+fn shrink_notes_round_trip_and_reject_anything_else() {
+    let note = ShrinkNote {
+        cached: "0123456789abcdef".repeat(4),
+        entries: 1349,
+    };
+    let bytes = note.encode();
+    assert_eq!(ShrinkNote::decode(&bytes), Some(note));
+    let text = String::from_utf8(bytes).unwrap();
+    let bad = [
+        text.replace("hullmark-kev-shrink 1", "hullmark-kev-shrink 2"),
+        text.replace("0123", "0A23"),
+        text.replacen("01", "", 1),
+        text.replace("1349", "-1"),
+        text.replace("1349", ""),
+        text.replace("1349", "12345678901"),
+        text.trim_end().to_owned(),
+        format!("{text}extra\n"),
+        text.replace("entries", "Entries"),
+    ];
+    for bad in bad {
+        assert_eq!(ShrinkNote::decode(bad.as_bytes()), None, "{bad:?}");
+    }
 }
