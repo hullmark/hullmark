@@ -47,10 +47,7 @@ fn rejected_bytes(bytes: &[u8]) -> String {
 fn reads_the_catalog() {
     let kev = parse(FIXTURE);
     assert_eq!(kev.catalog_version.as_deref(), Some("2026.12.01"));
-    assert_eq!(
-        kev.date_released.as_deref(),
-        Some("2026-12-01T17:03:12.1234Z")
-    );
+    assert_eq!(kev.date_released.as_deref(), Some("2026-12-01"));
     assert_eq!(kev.warnings, Vec::<String>::new());
     let ids: Vec<&str> = kev.entries().iter().map(|e| e.cve_id.as_str()).collect();
     assert_eq!(ids, ["CVE-2021-44228", "CVE-2021-45046", "CVE-2023-4863"]);
@@ -70,11 +67,22 @@ fn reads_the_catalog() {
 #[test]
 fn optional_fields_may_be_missing_or_null() {
     let (e, warnings) = single(&[
-        r#"{"cveID":"CVE-2024-0002","dateAdded":"2024-01-02","product":null,"dueDate":null,"knownRansomwareCampaignUse":null}"#.to_owned(),
+        r#"{"cveID":"CVE-2024-0002","dateAdded":"2024-01-02","product":null,"dueDate":null}"#
+            .to_owned(),
     ]);
     assert_eq!((&e.product, &e.due_date), (&None, &None));
     assert_eq!(e.ransomware, RansomwareUse::Unknown);
     assert!(warnings.is_empty(), "{warnings:?}");
+    // CISA writes only `Known` or `Unknown`: `null` is shown, like other
+    // values that are not strings, instead of being read as missing.
+    let (e, warnings) = single(&[with(r#""knownRansomwareCampaignUse":null"#)]);
+    assert_eq!(e.ransomware, RansomwareUse::Unrecognized);
+    assert_eq!(
+        warnings,
+        [
+            "KEV catalog: 1 entries have an unrecognized knownRansomwareCampaignUse (first: `(null)`)"
+        ]
+    );
     assert_eq!(parse(&catalog(&[])).entries(), &[]);
 }
 
@@ -232,6 +240,12 @@ fn structural_damage_rejects_the_catalog() {
             "duplicate field `product`",
         ),
         (
+            catalog(&[with(
+                r#""knownRansomwareCampaignUse":null,"knownRansomwareCampaignUse":"Known""#,
+            )]),
+            "duplicate field `knownRansomwareCampaignUse`",
+        ),
+        (
             r#"{"catalogVersion":"1","catalogVersion":"2","vulnerabilities":[]}"#.to_owned(),
             "duplicate field `catalogVersion`",
         ),
@@ -293,17 +307,26 @@ fn damaged_fields_keep_the_entry_with_a_warning() {
     let (e, warnings) = single(&[with(&format!(
         r#""product":"{long}","vendorProject":"{long}""#
     ))]);
-    assert_eq!(
-        e.product.as_ref().unwrap().chars().count(),
-        MAX_KEV_FIELD_LEN + 3
-    );
-    assert!(e.product.as_ref().unwrap().ends_with("..."));
+    let cut = format!("{}\u{2026}", "é".repeat(MAX_KEV_FIELD_LEN - 1));
+    assert_eq!(e.product.as_deref(), Some(cut.as_str()));
+    assert_eq!(e.vendor_project.as_deref(), Some(cut.as_str()));
     assert_eq!(
         warnings,
         [
             "KEV catalog: 1 entries have a vendorProject or product longer than 256 characters; it was shortened"
         ]
     );
+    // Raw characters are cut, not escaped ones: escaping is for display.
+    let raw = format!(
+        "{}{}",
+        "\\u001b[31m".repeat(20),
+        "x".repeat(MAX_KEV_FIELD_LEN)
+    );
+    let (e, _) = single(&[with(&format!(r#""product":"{raw}""#))]);
+    let product = e.product.unwrap();
+    assert_eq!(product.chars().count(), MAX_KEV_FIELD_LEN);
+    assert!(product.starts_with("\u{1b}[31m\u{1b}[31m"), "{product:?}");
+    assert!(product.ends_with("xx\u{2026}"), "{product:?}");
     let longest = "é".repeat(MAX_KEV_FIELD_LEN);
     let (e, warnings) = single(&[with(&format!(r#""product":"{longest}""#))]);
     assert_eq!(e.product.as_deref(), Some(longest.as_str()));
@@ -382,6 +405,14 @@ fn header_problems_are_warnings() {
         (r#""a b""#, r#""2026-02-30""#),
         ("1", r#""2026-01-01\u001b]0;x""#),
         ("null", &long),
+        ("2", r#""2026-01-01garbage""#),
+        ("3", r#""2026-01-01T00:00:00""#),
+        ("4", r#""2026-01-01T24:00:00Z""#),
+        ("5", r#""2026-01-01 00:00:00Z""#),
+        ("6", r#""2026-01-01T00:00:00.Z""#),
+        ("7", r#""2026-01-01T00:00:00+0100""#),
+        ("8", r#""2026-01-01T00:60:00Z""#),
+        ("9", r#""2026-01-01T00:00:00.1234567890Z""#),
     ] {
         let (version, released, warnings) = header(version, released, "1");
         assert_eq!((version, released), (None, None));
@@ -392,6 +423,16 @@ fn header_problems_are_warnings() {
                 "KEV catalog: dateReleased is missing or invalid"
             ]
         );
+    }
+    // Only the date of a valid date and time is kept.
+    for released in [
+        r#""2026-01-01T17:03:12.1234Z""#,
+        r#""2026-01-01T23:59:60+05:30""#,
+        r#""2026-01-01T00:00:00.123456789-08:00""#,
+    ] {
+        let (_, date, warnings) = header(r#""1""#, released, "1");
+        assert_eq!(date.as_deref(), Some("2026-01-01"), "{released}");
+        assert!(warnings.is_empty(), "{released}: {warnings:?}");
     }
     let kev = parse(r#"{"vulnerabilities":[]}"#);
     assert_eq!(kev.warnings.len(), 3, "{:?}", kev.warnings);
@@ -471,12 +512,16 @@ fn implausibly_short_catalogs_are_rejected() {
     let kev = parse(&catalog(&ids));
     assert!(check_plausible(&kev, None).is_ok());
     assert!(check_plausible(&kev, Some(1111)).is_ok());
-    let Err(Error::KevInvalid { message }) = check_plausible(&kev, Some(1112)) else {
-        unreachable!("a catalog under 90% of the cached copy must be rejected");
-    };
-    assert_eq!(
-        message,
-        "only 1000 usable entries, fewer than 90% of the 1112 in the cached copy"
+    let err = check_plausible(&kev, Some(1112)).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::KevShrank {
+                entries: 1000,
+                cached: 1112
+            }
+        ),
+        "{err:?}"
     );
     let short = parse(&catalog(&ids[1..]));
     assert!(matches!(

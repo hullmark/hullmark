@@ -133,12 +133,25 @@ pub enum Error {
 
     /// The CISA KEV catalog cannot be used: its structure is damaged (not
     /// a JSON object, a repeated key, no `vulnerabilities` array), it
-    /// exceeds a limit, or it has implausibly few entries (see
+    /// exceeds a limit, or it has fewer entries than the lower limit (see
     /// [`crate::kev`]).
     #[error("invalid CISA KEV catalog: {message}")]
     KevInvalid {
         /// What is wrong. Text from the catalog is escaped and shortened.
         message: String,
+    },
+
+    /// A downloaded CISA KEV catalog has fewer than 90 % of the entries of
+    /// the cached copy it would replace. It was not used or cached; the
+    /// cached copy is kept.
+    #[error(
+        "invalid CISA KEV catalog: only {entries} usable entries, fewer than 90% of the {cached} in the cached copy"
+    )]
+    KevShrank {
+        /// Usable entries in the download.
+        entries: usize,
+        /// Entries in the cached copy.
+        cached: usize,
     },
 
     /// A response from OSV does not have the expected structure, has

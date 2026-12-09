@@ -24,6 +24,12 @@ cargo build --release
 ./target/release/hullmark --help
 ```
 
+## Documentation
+
+- [CRA FAQ](docs/cra-faq.md): short answers about the Cyber Resilience Act for small makers, with references to the Regulation.
+- [Using Hullmark in CI](docs/ci.md): SBOMs, exit codes, offline mode and caching in CI pipelines.
+- Commands: [`sbom`](docs/commands/sbom.md), [`init`](docs/commands/init.md). Conventions: [exit codes](docs/exit-codes.md), [configuration](docs/configuration.md), [privacy and network use](docs/privacy.md).
+
 ## Repository layout
 
 - `crates/core` — library with the domain logic (`hullmark-core`).
