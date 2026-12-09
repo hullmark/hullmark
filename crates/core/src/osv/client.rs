@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::{
     Finding, LookedUp, MAX_BATCH_QUERIES, MAX_MATCHES, MAX_RETAINED_BYTES, MAX_VULNERABILITIES,
-    Report, SkipReason, Skipped, Vulnerability, parse_batch, parse_vulnerability,
+    Report, SkipReason, Skipped, Vulnerability, parse_batch, parse_vulnerability, quote,
 };
 use crate::error::{Error, Result};
 use crate::net::{Client, Fetched, OfflineSource, Origin, Request, Response, cache_warnings};
@@ -71,7 +71,9 @@ impl Default for Options {
 /// keep their case). The product the SBOM describes (see
 /// [`crate::sbom::Product::matches`]), components without a usable purl
 /// and Linux distribution packages are listed in [`Report::skipped`]; if
-/// more than one component matches the product, a warning says so.
+/// more than one component matches the product, a warning says so, and so
+/// does a component marked as the product by its `bom-ref` whose package
+/// URL has another type, namespace or name than the product's.
 /// Components
 /// with the same purl share one query, and a vulnerability is one
 /// [`Finding`], however many packages it affects.
@@ -104,8 +106,12 @@ impl Default for Options {
 pub fn query(client: &Client, sbom: &Sbom, options: &Options) -> Result<Report> {
     let deadline = Deadline(Instant::now(), options.deadline);
     let mut report = Report::default();
+    let mut notes = Notes::new(options.offline);
     let mut purls: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (index, component) in sbom.components.iter().enumerate() {
+        if let Some(warning) = product_ref_warning(sbom, component) {
+            notes.warn(warning);
+        }
         let product = component.is_product
             || (sbom.product.as_ref()).is_some_and(|product| product.matches(component));
         let purl = if product {
@@ -121,7 +127,6 @@ pub fn query(client: &Client, sbom: &Sbom, options: &Options) -> Result<Report> 
             }),
         }
     }
-    let mut notes = Notes::new(options.offline);
     let products = (report.skipped.iter())
         .filter(|s| s.reason == SkipReason::Product)
         .count();
@@ -353,6 +358,31 @@ fn fetch_one(client: &Client, id: &str, retained: &AtomicUsize) -> Result<Fetch>
         fetched.origin,
         fetched.cache_error,
     ))
+}
+
+/// A warning for a component with a package URL that the SBOM marks as
+/// the product ([`Component::is_product`]) when the SBOM cannot confirm
+/// it: the product has no valid package URL, or one with another type,
+/// namespace or name. The component is skipped as the product all the
+/// same. Another version of the product's package gives no warning: the
+/// `bom-ref` names the product, and its version may differ in the
+/// component list.
+fn product_ref_warning(sbom: &Sbom, component: &Component) -> Option<String> {
+    let purl = component.purl.as_ref().filter(|_| component.is_product)?;
+    let quoted = quote(&purl.to_string());
+    let Some(product) = sbom.product.as_ref().and_then(|p| p.purl.as_ref()) else {
+        return Some(format!(
+            "component {quoted} has the product's bom-ref; the product has no package URL; not checked"
+        ));
+    };
+    let same = purl.ty() == product.ty()
+        && purl.namespace() == product.namespace()
+        && purl.name() == product.name();
+    (!same).then(|| {
+        format!(
+            "component {quoted} has the product's bom-ref but a different package URL; not checked"
+        )
+    })
 }
 
 /// Collects [`Report::warnings`]: dropped values, cache problems and, in

@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- OSV lookups: a component that has the `bom-ref` of the product but a package URL with another type, namespace or name than the product's, or while the product has no valid package URL, is still not checked, but a warning in the report now names it. An empty `bom-ref` of `metadata.component` marks no component.
+- CycloneDX: only the first component with the `bom-ref` of `metadata.component` (in document order) is the product; further components with that `bom-ref` are checked, with a reading warning that counts them. This is the policy SPDX already followed for packages that reuse the product's SPDXID.
 - KEV catalog: a download with fewer than 90 % of the entries of the cached copy is a separate error (`Error::KevShrank`) whose hint explains that `--no-cache` skips the comparison for one run and that the cache must be cleared for later runs to accept a catalog that really shrank.
 - KEV catalog: `knownRansomwareCampaignUse: null` is reported as an unrecognised value with a warning, like other values that are not strings, instead of being read as `Unknown`.
 - KEV catalog: long `vendorProject` and `product` values are cut to 255 raw characters and `…`; they are no longer stored escaped. Escape them when displaying them.

@@ -333,10 +333,14 @@ fn a_product_without_a_version_hides_nothing() {
 fn several_product_matches_are_a_warning() {
     let mut first = component("pkg:npm/app@1.0.0");
     first.is_product = true;
-    let mut second = component("pkg:npm/app-cli@1.0.0");
+    let mut second = component("pkg:npm/app@2.0.0");
     second.is_product = true;
     let components = vec![first, second, component("pkg:npm/lodash@4.17.21")];
-    let (report, _) = run_with_product(Product::default(), components, 1);
+    let product = Product {
+        purl: Some(Purl::parse("pkg:npm/app").unwrap()),
+        ..Product::default()
+    };
+    let (report, _) = run_with_product(product, components, 1);
     assert_eq!(skipped_as_product(&report), [0, 1]);
     assert_eq!(
         report.warnings,
@@ -373,6 +377,162 @@ fn the_product_of_a_cyclonedx_sbom_is_not_sent() {
             r#"{"package":{"purl":"pkg:npm/my-app@0.2.0"}}]}"#
         )]
     );
+}
+
+/// Reads `json`, looks it up with a fake that answers with no
+/// vulnerabilities, and returns the reading warnings, the report, and the
+/// package URLs sent.
+// Test helper: a failure here must fail the calling test.
+#[allow(clippy::unwrap_used)]
+fn run_document(json: &str) -> (Vec<String>, Report, String) {
+    let (sbom, warnings) = Sbom::from_json_bytes(json.as_bytes()).unwrap();
+    let fake = Fake::default();
+    let purls = (sbom.components.iter())
+        .filter(|c| c.purl.is_some() && !c.is_product)
+        .count();
+    fake.batch(reply(
+        200,
+        format!(r#"{{"results":[{}]}}"#, vec!["{}"; purls].join(",")),
+    ));
+    let report = osv::query(&fake.client(false), &sbom, &Options::default()).unwrap();
+    let bodies = fake.batch_bodies();
+    let warnings = warnings.iter().map(|w| w.message().to_owned()).collect();
+    (warnings, report, bodies.concat())
+}
+
+/// A CycloneDX 1.6 document about `pkg:npm/my-app@0.3.0` (`bom-ref`
+/// `root`) with `components`.
+fn cyclonedx_about_my_app(components: &str) -> String {
+    format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.6",
+        "metadata":{{"component":{{"type":"application","name":"my-app","version":"0.3.0",
+            "purl":"pkg:npm/my-app@0.3.0","bom-ref":"root"}}}},
+        "components":[{components}]}}"#
+    )
+}
+
+#[test]
+fn another_package_with_the_product_bom_ref_is_a_warning() {
+    for purl in [
+        "pkg:npm/other-lib@0.3.0",
+        "pkg:npm/%40scope/my-app@0.3.0",
+        "pkg:cargo/my-app@0.3.0",
+    ] {
+        let json = cyclonedx_about_my_app(&format!(
+            r#"{{"type":"library","name":"x","version":"0.3.0","purl":"{purl}","bom-ref":"root"}},
+            {{"type":"library","name":"lodash","version":"4.17.21","purl":"pkg:npm/lodash@4.17.21"}}"#
+        ));
+        let (_, report, sent) = run_document(&json);
+        // Still skipped as the product, but no longer silently.
+        assert_eq!(
+            (skipped_as_product(&report).len(), report.checked),
+            (1, 1),
+            "{purl}"
+        );
+        assert!(!sent.contains(purl), "{purl}: {sent}");
+        assert_eq!(
+            report.warnings,
+            [format!(
+                "component `{purl}` has the product's bom-ref but a different package URL; not checked"
+            )]
+        );
+    }
+    // The same package in another version: no warning.
+    let json = cyclonedx_about_my_app(
+        r#"{"type":"library","name":"my-app","version":"0.2.0","purl":"pkg:npm/my-app@0.2.0","bom-ref":"root"}"#,
+    );
+    let (_, report, _) = run_document(&json);
+    assert_eq!(skipped_as_product(&report), [0]);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+}
+
+#[test]
+fn a_product_bom_ref_without_a_product_purl_is_a_warning() {
+    for purl in ["", r#","purl":"not a purl""#, r#","purl":"pkg:npm/lodash""#] {
+        let json = format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6",
+            "metadata":{{"component":{{"type":"application","name":"my-app","bom-ref":"root"{purl}}}}},
+            "components":[
+                {{"type":"library","name":"x","version":"1.0.0","purl":"pkg:npm/other-lib@1.0.0","bom-ref":"root"}},
+                {{"type":"library","name":"lodash","version":"4.17.21","purl":"pkg:npm/lodash@4.17.21"}}]}}"#
+        );
+        let (_, report, sent) = run_document(&json);
+        assert_eq!(
+            (skipped_as_product(&report).len(), report.checked),
+            (1, 1),
+            "{purl}"
+        );
+        assert!(!sent.contains("other-lib"), "{sent}");
+        let expected = if purl.contains("lodash") {
+            // A valid purl without a version: compared by type, namespace and name.
+            "component `pkg:npm/other-lib@1.0.0` has the product's bom-ref but a different package URL; not checked"
+        } else {
+            "component `pkg:npm/other-lib@1.0.0` has the product's bom-ref; the product has no package URL; not checked"
+        };
+        assert_eq!(report.warnings, [expected], "{purl}");
+    }
+}
+
+#[test]
+fn an_empty_product_bom_ref_marks_nothing() {
+    let json = r#"{"bomFormat":"CycloneDX","specVersion":"1.6",
+        "metadata":{"component":{"type":"application","name":"my-app","bom-ref":""}},
+        "components":[
+            {"type":"library","name":"lodash","version":"4.17.21","purl":"pkg:npm/lodash@4.17.21","bom-ref":""},
+            {"type":"library","name":"zod","version":"3.0.0","purl":"pkg:npm/zod@3.0.0","bom-ref":""}]}"#;
+    let (warnings, report, sent) = run_document(json);
+    assert!(skipped_as_product(&report).is_empty());
+    assert_eq!(report.checked, 2);
+    assert!(sent.contains("lodash") && sent.contains("zod"), "{sent}");
+    assert!(
+        !warnings.iter().any(|w| w.contains("bom-ref")),
+        "{warnings:?}"
+    );
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+}
+
+#[test]
+fn only_the_first_component_with_the_product_id_is_skipped() {
+    // CycloneDX: components with the product's `bom-ref`.
+    let json = cyclonedx_about_my_app(
+        r#"{"type":"library","name":"my-app","version":"0.3.0","purl":"pkg:npm/my-app@0.3.0","bom-ref":"root"},
+        {"type":"library","name":"lodash","version":"4.17.21","purl":"pkg:npm/lodash@4.17.21","bom-ref":"root"},
+        {"type":"library","name":"zod","version":"3.0.0","purl":"pkg:npm/zod@3.0.0","bom-ref":"root"}"#,
+    );
+    let (warnings, report, sent) = run_document(&json);
+    assert_eq!(
+        warnings,
+        ["2 components share the bom-ref of the product and are checked"]
+    );
+    assert_eq!(report.checked, 2);
+    assert!(sent.contains("pkg:npm/lodash@4.17.21") && sent.contains("pkg:npm/zod@3.0.0"));
+    assert!(!sent.contains("my-app"), "{sent}");
+
+    // SPDX: packages with the product's SPDXID.
+    let package = |name: &str, version: &str| {
+        format!(
+            r#"{{"SPDXID":"SPDXRef-app","name":"{name}","versionInfo":"{version}",
+            "externalRefs":[{{"referenceCategory":"PACKAGE-MANAGER","referenceType":"purl",
+                "referenceLocator":"pkg:npm/{name}@{version}"}}]}}"#
+        )
+    };
+    let json = format!(
+        r#"{{"spdxVersion":"SPDX-2.3","documentDescribes":["SPDXRef-app"],"packages":[{},{},{}]}}"#,
+        package("my-app", "0.3.0"),
+        package("lodash", "4.17.21"),
+        package("zod", "3.0.0"),
+    );
+    let (warnings, report, sent) = run_document(&json);
+    assert_eq!(
+        warnings,
+        [
+            "the described package `my-app` is treated as the product and not checked",
+            "2 packages share the SPDXID of the product and are checked"
+        ]
+    );
+    assert_eq!(report.checked, 2);
+    assert!(sent.contains("pkg:npm/lodash@4.17.21") && sent.contains("pkg:npm/zod@3.0.0"));
+    assert!(!sent.contains("my-app"), "{sent}");
 }
 
 #[test]

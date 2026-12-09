@@ -109,7 +109,8 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<Option<Product
         .as_ref()
         .is_none_or(|r| r.ty.as_deref() == Some("file"));
     let product = root.as_ref().and_then(Root::product);
-    let root = root.and_then(|r| r.bom_ref);
+    // An empty `bom-ref` identifies nothing: it is treated as missing.
+    let root = root.and_then(|r| r.bom_ref).filter(|r| !r.is_empty());
     builder.product_key.clone_from(&root);
     stream(bytes, builder, |deserializer, builder| {
         deserializer.deserialize_map(Document {

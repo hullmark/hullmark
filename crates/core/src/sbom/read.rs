@@ -454,8 +454,8 @@ pub(super) struct Builder {
     components: Vec<Component>,
     /// The key of each component, in the same order.
     keys: Vec<Option<String>>,
-    /// The key of the product (CycloneDX `metadata.component.bom-ref`):
-    /// components with this key are marked [`Component::is_product`].
+    /// The key of the product (CycloneDX `metadata.component.bom-ref`): the
+    /// first component with this key is marked [`Component::is_product`].
     pub(super) product_key: Option<String>,
     /// Keys of direct dependencies; empty if the SBOM does not say.
     direct_keys: BTreeSet<String>,
@@ -757,15 +757,28 @@ impl Builder {
         if self.components.is_empty() {
             self.warn("the SBOM lists no components".to_owned());
         }
+        // Like SPDX: only the first component with the product's key, in
+        // document order, is the product; others are checked.
+        let mut sharing = 0usize;
+        if let Some(product) = &self.product_key {
+            let mut marked = false;
+            for (component, key) in self.components.iter_mut().zip(&self.keys) {
+                if key.as_ref() == Some(product) {
+                    component.is_product = !marked;
+                    sharing += usize::from(marked);
+                    marked = true;
+                }
+            }
+        }
+        if sharing > 0 {
+            self.warn(format!(
+                "{sharing} components share the bom-ref of the product and are checked"
+            ));
+        }
         if self.suppressed > 0 {
             self.warnings.push(Warning {
                 message: format!("{} more warnings not shown", self.suppressed),
             });
-        }
-        if let Some(product) = &self.product_key {
-            for (component, key) in self.components.iter_mut().zip(&self.keys) {
-                component.is_product = key.as_ref() == Some(product);
-            }
         }
         if !self.direct_keys.is_empty() {
             for (component, key) in self.components.iter_mut().zip(&self.keys) {
