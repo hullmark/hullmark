@@ -383,6 +383,30 @@ fn offline_uses_the_cache_of_an_earlier_run() {
 }
 
 #[test]
+fn the_product_alone_is_no_warning() {
+    let dir = TempDir::new();
+    let file = dir.0.join("app.cdx.json");
+    let doc = r#"{"bomFormat":"CycloneDX","specVersion":"1.6",
+        "metadata":{"component":{"type":"application","bom-ref":"app","name":"app","version":"1.0.0","purl":"pkg:npm/app@1.0.0"}},
+        "components":[{"type":"application","bom-ref":"app","name":"app","version":"1.0.0","purl":"pkg:npm/app@1.0.0"},
+          {"type":"library","name":"serde","version":"1.0.200","purl":"pkg:cargo/serde@1.0.200"}]}"#;
+    std::fs::write(&file, doc).unwrap();
+    let fake = Fake::new();
+    (fake.replies.lock().unwrap()).insert(
+        QUERYBATCH_URL.to_owned(),
+        (200, br#"{"results":[{}]}"#.to_vec()),
+    );
+    let out = check_argv(fake, &["hullmark", "vulns", "x.json"], &file);
+    assert!(out.stderr.is_empty(), "{:?}", out.stderr);
+    assert!(
+        out.stdout
+            .contains("not checked: pkg:npm/app@1.0.0 - the product this SBOM describes"),
+        "{}",
+        out.stdout
+    );
+}
+
+#[test]
 fn quiet_keeps_warnings_but_not_notes() {
     let fake = Fake::new().kev(404, b"");
     let out = run(&fake, &["--format", "json", "--quiet"]);

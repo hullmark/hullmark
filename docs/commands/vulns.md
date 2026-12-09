@@ -83,4 +83,4 @@ Other errors: an SBOM that cannot be read exits with 2; a failed OSV lookup (net
 
 ## Warnings
 
-Warnings go to standard error, also with `--quiet`: components that were not checked (`warning: N of M components checked; not checked: ...`, with the count per reason), values OSV sent that were dropped, the age of cached data in offline mode, cache problems, problems in the KEV catalog, and an unavailable catalog. Except the first, they are also in the `warnings` of the JSON output. Problems found while reading the SBOM are printed unless `--quiet`.
+Warnings go to standard error, also with `--quiet`: components that were not checked (`warning: N of M components checked; not checked: ...`, with the count per reason; not for the product the SBOM describes alone, which is expected not to be checked), values OSV sent that were dropped, the age of cached data in offline mode, cache problems, problems in the KEV catalog, and an unavailable catalog. Except the first, they are also in the `warnings` of the JSON output. Problems found while reading the SBOM are printed unless `--quiet`.

@@ -145,7 +145,10 @@ fn check(
         .map(|w| format!("warning: {}", escape_for_log_line(w)))
         .collect();
     let t = &result.summary;
-    if t.checked == 0 || t.not_checked > 0 {
+    // The product itself is expected not to be checked: it is listed in
+    // the output, but alone it is no reason for a warning.
+    let skipped = (result.not_checked.iter()).any(|n| n.reason != SkipReason::Product);
+    if t.checked == 0 || skipped {
         stderr.push(format!(
             "warning: {} of {} components checked; not checked: {}",
             t.checked,
