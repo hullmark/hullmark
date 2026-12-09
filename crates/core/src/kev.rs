@@ -2,9 +2,9 @@
 //!
 //! [`KevCatalog::from_json_bytes`] reads the JSON catalog and
 //! [`KevCatalog::known_exploited`] matches the IDs of a vulnerability
-//! against it; neither uses the network. With the `net` feature, [`fetch`]
-//! downloads the catalog through the cache of
-//! [`crate::net::Client::get_with`].
+//! against it; neither uses the network. With the `net` feature, `fetch`
+//! downloads the catalog through the cache of the network client
+//! (`net::Client::get_with`).
 //!
 //! The catalog is untrusted input, read as a stream with limits on size
 //! ([`MAX_KEV_SIZE`]) and number of entries ([`MAX_KEV_ENTRIES`]). Only
@@ -36,12 +36,12 @@ pub const MAX_KEV_SIZE: u64 = 16 * 1024 * 1024;
 /// Most entries accepted in a catalog.
 pub const MAX_KEV_ENTRIES: usize = 50_000;
 
-/// Fewest entries [`fetch`] accepts: a much shorter catalog is a damaged or
+/// Fewest entries `fetch` (with the `net` feature) accepts: a much shorter catalog is a damaged or
 /// wrong file, and using it would hide known exploited vulnerabilities.
 pub const MIN_KEV_ENTRIES: usize = 1000;
 
 /// Longest kept `vendorProject` or `product`, in characters; longer values
-/// are shortened.
+/// are cut to one character less and end with `…` (U+2026).
 pub const MAX_KEV_FIELD_LEN: usize = 256;
 
 /// Longest accepted `catalogVersion` or `dateReleased`, in bytes.
@@ -59,7 +59,10 @@ pub enum RansomwareUse {
     Known,
     /// `Unknown`, or the field is missing.
     Unknown,
-    /// Any other value; counted in [`KevCatalog::warnings`].
+    /// Any other value, including `null` and other values that are not
+    /// strings; counted in [`KevCatalog::warnings`]. CISA writes only
+    /// `Known` or `Unknown`, so anything else may be a change of the format
+    /// and is shown rather than read as `Unknown`.
     Unrecognized,
 }
 
@@ -105,8 +108,9 @@ pub struct KevCatalog {
     /// `2026.12.01`; `None` if missing or invalid. Untrusted: escape it
     /// before display.
     pub catalog_version: Option<String>,
-    /// `dateReleased`, an ISO 8601 time such as `2026-12-01T17:03:12Z`;
-    /// `None` if missing or invalid. Untrusted: escape it before display.
+    /// The date of `dateReleased` (`YYYY-MM-DD`). The field must be a date
+    /// or an RFC 3339 date and time such as `2026-12-01T17:03:12.1234Z`
+    /// (only the date is kept); `None` if missing or anything else.
     /// It is what the catalog claims, not how fresh the data is: the age
     /// of cached data comes from the cache.
     pub date_released: Option<String>,
@@ -121,7 +125,8 @@ pub struct KevCatalog {
 impl KevCatalog {
     /// Reads the JSON catalog in `bytes`. See the module documentation for
     /// what rejects the catalog and what becomes a warning. The lower limit
-    /// [`MIN_KEV_ENTRIES`] is checked by [`fetch`], not here.
+    /// [`MIN_KEV_ENTRIES`] is checked by `fetch` (with the `net` feature),
+    /// not here.
     ///
     /// # Errors
     /// [`Error::KevInvalid`] if the structure of the catalog is damaged or
@@ -145,8 +150,10 @@ impl KevCatalog {
         let (catalog_version, w1) = header("catalogVersion", raw.catalog_version, |s| {
             !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic())
         });
-        let (date_released, w2) = header("dateReleased", raw.date_released, |s| {
-            s.bytes().all(|b| b.is_ascii_graphic()) && s.get(..10).is_some_and(is_date)
+        let (date_released, w2) = header("dateReleased", raw.date_released, is_timestamp);
+        let date_released = date_released.map(|mut d| {
+            d.truncate(10);
+            d
         });
         warnings.extend(w1.into_iter().chain(w2));
         match raw.count {
@@ -257,8 +264,13 @@ pub fn normalize_cve_id(id: &str) -> Option<String> {
 ///
 /// # Errors
 /// The errors of [`crate::net::Client::get_with`], with
-/// [`Error::ResponseTooLarge`] above [`MAX_KEV_SIZE`], and
-/// [`Error::KevInvalid`] for a damaged or implausibly short catalog.
+/// [`Error::ResponseTooLarge`] above [`MAX_KEV_SIZE`],
+/// [`Error::KevInvalid`] for a damaged catalog or one below
+/// [`MIN_KEV_ENTRIES`], and [`Error::KevShrank`] for a download below 90 %
+/// of the cached copy. Without a cache (`--no-cache`) there is no cached
+/// copy to compare with, so only [`MIN_KEV_ENTRIES`] applies; the cached
+/// copy itself stays until a download passes the comparison or the cache
+/// is cleared.
 #[cfg(feature = "net")]
 pub fn fetch(client: &crate::net::Client) -> Result<(KevCatalog, crate::net::Fetched)> {
     let request = crate::net::Request::get(KEV_URL).with_max_response_size(MAX_KEV_SIZE);
@@ -272,8 +284,9 @@ pub fn fetch(client: &crate::net::Client) -> Result<(KevCatalog, crate::net::Fet
     Ok((catalog, fetched))
 }
 
-/// Rejects a catalog with fewer than [`MIN_KEV_ENTRIES`] entries, or fewer
-/// than 90 % of the `previous` number.
+/// Rejects a catalog with fewer than [`MIN_KEV_ENTRIES`] entries
+/// ([`Error::KevInvalid`]), or fewer than 90 % of the `previous` number
+/// ([`Error::KevShrank`]).
 #[cfg(any(feature = "net", test))]
 fn check_plausible(catalog: &KevCatalog, previous: Option<usize>) -> Result<()> {
     let n = catalog.entries.len();
@@ -283,9 +296,9 @@ fn check_plausible(catalog: &KevCatalog, previous: Option<usize>) -> Result<()> 
         )));
     }
     match previous {
-        Some(p) if n.saturating_mul(10) < p.saturating_mul(9) => Err(invalid(format!(
-            "only {n} usable entries, fewer than 90% of the {p} in the cached copy"
-        ))),
+        Some(cached) if n.saturating_mul(10) < cached.saturating_mul(9) => {
+            Err(Error::KevShrank { entries: n, cached })
+        }
         _ => Ok(()),
     }
 }
@@ -318,6 +331,48 @@ fn is_date(text: &str) -> bool {
     };
     let b = text.as_bytes();
     b.len() == 10 && b[4] == b'-' && b[7] == b'-' && year > 0 && (1..=days).contains(&day)
+}
+
+/// Whether `text` is a date `YYYY-MM-DD` ([`is_date`]), alone or followed
+/// by an RFC 3339 time: `T`, `HH:MM:SS`, optional `.` and 1 to 9 digits,
+/// and `Z` or an offset `+HH:MM` / `-HH:MM`.
+fn is_timestamp(text: &str) -> bool {
+    let Some((date, time)) = text.split_at_checked(10) else {
+        return false;
+    };
+    if !is_date(date) {
+        return false;
+    }
+    if time.is_empty() {
+        return true;
+    }
+    let Some(time) = time.strip_prefix('T') else {
+        return false;
+    };
+    // Two digits at `at`, at most `max`.
+    let two = |s: &str, at: usize, max: u32| {
+        s.get(at..at + 2)
+            .filter(|d| d.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|d| d.parse::<u32>().ok())
+            .is_some_and(|n| n <= max)
+    };
+    let b = time.as_bytes();
+    let clock = |s: &str| two(s, 0, 23) && s.as_bytes().get(2) == Some(&b':') && two(s, 3, 59);
+    if !(b.len() >= 8 && clock(time) && b[5] == b':' && two(time, 6, 60)) {
+        return false;
+    }
+    let mut rest = &time[8..];
+    if let Some(fraction) = rest.strip_prefix('.') {
+        let digits = fraction.bytes().take_while(u8::is_ascii_digit).count();
+        if !(1..=9).contains(&digits) {
+            return false;
+        }
+        rest = &fraction[digits..];
+    }
+    match rest.strip_prefix(['+', '-']) {
+        Some(offset) => offset.len() == 5 && clock(offset),
+        None => rest == "Z",
+    }
 }
 
 /// Merges `other` into `kept`, an entry with the same CVE ID, so that the
@@ -363,8 +418,15 @@ struct RawEntry {
     date_added: Option<Value>,
     vendor_project: Option<Value>,
     product: Option<Value>,
+    /// `None` only if missing: `null` is [`Value::Null`].
+    #[serde(default, deserialize_with = "present")]
     known_ransomware_campaign_use: Option<Value>,
     due_date: Option<Value>,
+}
+
+/// Reads a field that is present, also if it is `null`.
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 /// A field value of any JSON type; only strings and unsigned integers are
@@ -372,6 +434,7 @@ struct RawEntry {
 enum Value {
     Str(String),
     Uint(u64),
+    Null,
     Other,
 }
 
@@ -437,7 +500,10 @@ impl Stats {
             let value = value?.into_string()?;
             if value.chars().count() > MAX_KEV_FIELD_LEN {
                 long = true;
-                return Some(snippet(&value, MAX_KEV_FIELD_LEN));
+                // Raw characters: the value is escaped when it is shown.
+                let mut cut: String = value.chars().take(MAX_KEV_FIELD_LEN - 1).collect();
+                cut.push('\u{2026}');
+                return Some(cut);
             }
             Some(value)
         };
@@ -447,6 +513,7 @@ impl Stats {
         let ransomware = match raw.known_ransomware_campaign_use {
             None => RansomwareUse::Unknown,
             Some(value) => {
+                let null = matches!(value, Value::Null);
                 let value = value.into_string();
                 let lower = value.as_deref().map(|v| v.trim().to_ascii_lowercase());
                 match lower.as_deref() {
@@ -455,8 +522,8 @@ impl Stats {
                     _ => {
                         self.ransomware.0 += 1;
                         if self.ransomware.1.is_none() {
-                            self.ransomware.1 =
-                                Some(value.unwrap_or_else(|| "(not a string)".to_owned()));
+                            let kind = if null { "(null)" } else { "(not a string)" };
+                            self.ransomware.1 = Some(value.unwrap_or_else(|| kind.to_owned()));
                         }
                         RansomwareUse::Unrecognized
                     }
@@ -551,7 +618,7 @@ impl<'de> Visitor<'de> for ValueVisitor {
     }
 
     fn visit_unit<E: de::Error>(self) -> Result<Value, E> {
-        Ok(Value::Other)
+        Ok(Value::Null)
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
