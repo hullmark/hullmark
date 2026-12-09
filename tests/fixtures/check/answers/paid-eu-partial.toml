@@ -1,0 +1,25 @@
+# A paid app sold in the EU by its manufacturer, partly prepared.
+
+[answers]
+scope.digital-element = "yes"
+scope.data-connection = "yes"
+scope.eu-market = "yes"
+scope.commercial-activity = "paid"
+scope.web-only = "no"
+scope.rdps = "yes"
+scope.sector-exclusion = "none"
+scope.other-exclusions = "none"
+scope.manufacturer-role = "manufacturer"
+scope.placed-before-2027 = "new-versions"
+scope.enterprise-size = "micro"
+category.important-class-i = "no"
+category.important-class-ii = "no"
+category.critical = "no"
+
+risk.assessment-documented = "no"
+annex1.secure-by-default = "not-applicable"
+docs.declaration-of-conformity = "planned"
+support.period-length = "five-years-or-more"
+vuln.remediation = "partial"
+vuln.testing = "yes"
+"vuln.free-updates" = "unsure"

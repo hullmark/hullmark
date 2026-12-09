@@ -11,7 +11,7 @@ use hullmark_core::escape_for_terminal;
 pub enum Exit {
     /// Success.
     Ok = 0,
-    /// Findings above the threshold.
+    /// Findings above the threshold (`check --fail-under`).
     Findings = 1,
     /// Usage or configuration error.
     Usage = 2,
@@ -30,8 +30,6 @@ impl From<Exit> for std::process::ExitCode {
 pub enum CliError {
     /// An error from the core library.
     Core(hullmark_core::Error),
-    /// The subcommand is a placeholder.
-    NotImplemented(&'static str),
     /// A command-line argument contains text that would be escaped for the
     /// terminal; it is not passed to the parser, which would print it
     /// unescaped.
@@ -49,6 +47,8 @@ pub enum CliError {
     KevUnavailable,
     /// `--fail-on` was given, but no component could be checked.
     NothingChecked,
+    /// `check` without `--answers` while standard input is not a terminal.
+    NoAnswers,
     /// A program the command needs is not in `PATH`.
     ToolNotFound(&'static str),
     /// An external program could not be run, failed or timed out.
@@ -92,7 +92,6 @@ impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Core(err) => err.fmt(f),
-            Self::NotImplemented(cmd) => write!(f, "`{cmd}` is not implemented yet"),
             Self::UnsafeArgument { position, start } => write!(
                 f,
                 "argument {position} contains a control, invisible or bidirectional character, a line separator or a CI log command marker such as `##[`: {start}"
@@ -108,6 +107,9 @@ impl fmt::Display for CliError {
             ),
             Self::KevUnavailable => f.write_str(
                 "--fail-on kev cannot be checked: the CISA KEV catalog is unavailable (see the warning above), and no other threshold is reached",
+            ),
+            Self::NoAnswers => f.write_str(
+                "no answers: standard input is not a terminal, so the questions cannot be asked",
             ),
             Self::ToolNotFound(tool) => write!(f, "`{tool}` was not found in PATH"),
             Self::ToolFailed { message, .. } => f.write_str(message),
@@ -143,11 +145,11 @@ impl CliError {
     pub fn exit(&self) -> Exit {
         use hullmark_core::Error as E;
         match self {
-            Self::NotImplemented(_)
-            | Self::UnsafeArgument { .. }
+            Self::UnsafeArgument { .. }
             | Self::FormatNotSupported(..)
             | Self::NothingChecked
             | Self::NoCacheOffline
+            | Self::NoAnswers
             | Self::ToolNotFound(_)
             | Self::NotADirectory(_)
             | Self::OutputExists(_)
@@ -192,12 +194,10 @@ impl CliError {
     pub fn hint(&self) -> &'static str {
         use hullmark_core::Error as E;
         match self {
-            Self::NotImplemented(_) => {
-                "this command is a placeholder in this early version; see CHANGELOG.md for progress"
-            }
             Self::UnsafeArgument { .. } => {
                 "remove the character or marker (shown escaped above); for a file whose name contains one, rename the file or pass a link to it with a plain name"
             }
+            Self::FormatNotSupported("check", _) => "use --format table",
             Self::FormatNotSupported(..) => {
                 "use --format table, json or markdown (SARIF is available for `vulns`), or set another `format` in hullmark.toml"
             }
@@ -209,6 +209,9 @@ impl CliError {
             }
             Self::KevUnavailable => {
                 "the results above have no KEV flags; try again when www.cisa.gov can be reached (in offline mode, run once without --offline to cache the catalog)"
+            }
+            Self::NoAnswers => {
+                "pass --answers FILE; `hullmark check --init-answers FILE` writes a template with every question"
             }
             Self::ToolNotFound(_) => {
                 "install Syft (https://github.com/anchore/syft#installation) and make sure it is in PATH, or create the SBOM with another tool and pass that file to `hullmark sbom inspect` or `hullmark vulns`"
@@ -359,7 +362,6 @@ mod tests {
         assert_eq!(large.exit(), Exit::Usage);
         let missing = CliError::from(E::ConfigNotFound { path });
         assert_eq!(missing.exit(), Exit::Usage);
-        assert_eq!(CliError::NotImplemented("check").exit(), Exit::Usage);
         let sbom_errors = [
             E::SbomInvalid {
                 message: "EOF".to_owned(),
@@ -379,8 +381,8 @@ mod tests {
 
     #[test]
     fn report_has_message_and_hint() {
-        let report = CliError::NotImplemented("vulns").report();
-        assert!(report.starts_with("error: `vulns` is not implemented yet\nhint: "));
+        let report = CliError::NotADirectory(PathBuf::from("missing")).report();
+        assert!(report.starts_with("error: missing is not a directory\nhint: "));
     }
 
     #[test]
@@ -388,6 +390,8 @@ mod tests {
         let path = || PathBuf::from("x");
         for err in [
             CliError::ToolNotFound("syft"),
+            CliError::NoAnswers,
+            CliError::FormatNotSupported("check", "json"),
             CliError::NotADirectory(path()),
             CliError::OutputExists(path()),
             CliError::OutputNotAFile(path()),

@@ -1,5 +1,6 @@
 //! Command-line entry point for Hullmark.
 
+mod check;
 mod diff;
 mod error;
 mod generate;
@@ -43,8 +44,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Run the CRA readiness checklist for a project (not implemented yet)
-    Check,
+    /// Run the CRA readiness checklist for a project
+    Check(check::CheckArgs),
     /// Generate or inspect a software bill of materials (SBOM)
     #[command(subcommand)]
     Sbom(sbom::SbomCommand),
@@ -57,7 +58,7 @@ enum Command {
 impl Command {
     fn name(&self) -> &'static str {
         match self {
-            Self::Check => "check",
+            Self::Check(_) => "check",
             Self::Sbom(_) => "sbom",
             Self::Vulns(_) => "vulns",
             Self::Init(_) => "init",
@@ -206,10 +207,10 @@ fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<Exit, CliError> {
         return Err(CliError::FormatNotSupported(cli.command.name(), "sarif"));
     }
     match &cli.command {
+        Command::Check(args) => check::run(args, &settings),
         Command::Sbom(command) => sbom::run(command, &settings).map(|()| Exit::Ok),
         Command::Init(args) => init::run(args, &settings).map(|()| Exit::Ok),
         Command::Vulns(args) => vulns::run(args, &settings),
-        other => Err(CliError::NotImplemented(other.name())),
     }
 }
 

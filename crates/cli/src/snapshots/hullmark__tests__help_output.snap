@@ -7,7 +7,7 @@ Helps small software and device makers prepare for the EU Cyber Resilience Act. 
 Usage: hullmark [OPTIONS] <COMMAND>
 
 Commands:
-  check  Run the CRA readiness checklist for a project (not implemented yet)
+  check  Run the CRA readiness checklist for a project
   sbom   Generate or inspect a software bill of materials (SBOM)
   vulns  Check SBOM components for known vulnerabilities (OSV, with CISA KEV flags)
   init   Create draft SECURITY.md and .well-known/security.txt files

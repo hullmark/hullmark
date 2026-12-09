@@ -2,12 +2,20 @@
 source: crates/cli/src/main.rs
 expression: err.to_string()
 ---
-Run the CRA readiness checklist for a project (not implemented yet)
+Run the CRA readiness checklist for a project
 
-Usage: hullmark check [OPTIONS]
+Usage: hullmark check [OPTIONS] [DIR]
+
+Arguments:
+  [DIR]  Project directory to check [default: .]
 
 Options:
-  -h, --help  Print help
+      --answers <FILE>       Read the answers from FILE instead of asking (for CI)
+      --init-answers <FILE>  Write a template answers file with every question to FILE, and stop
+      --force                Replace existing files
+      --rules-dir <DIR>      Add or replace rules with the *.toml files in DIR (shown in the report)
+      --fail-under <N>       Exit with 1 if the score is below N percent
+  -h, --help                 Print help
 
 Global options:
       --format <FORMAT>   Output format [default: table] [possible values: table, json, markdown, sarif]

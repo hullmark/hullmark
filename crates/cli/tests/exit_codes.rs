@@ -88,21 +88,12 @@ fn usage_errors_exit_with_2() {
 }
 
 #[test]
-fn stubs_exit_with_2_and_a_hint() {
-    let dir = TestDir::new();
-    let output = dir.run(&["check", "--offline", "--no-color", "--format", "json"]);
-    assert_eq!(output.status.code(), Some(2));
-    let err = stderr(&output);
-    assert!(err.contains("`check` is not implemented yet"), "{err}");
-    assert!(err.contains("hint: "), "{err}");
-}
-
-#[test]
 fn valid_config_file_is_accepted() {
     let dir = TestDir::with_config("format = \"markdown\"\noffline = true\n");
-    let output = dir.run(&["check"]);
+    // The file is accepted; `check` then stops at the missing answers file.
+    let output = dir.run(&["check", "--answers", "missing.toml", "--format", "table"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(stderr(&output).contains("not implemented yet"));
+    assert!(stderr(&output).contains("invalid answers file"));
 }
 
 #[test]
@@ -190,9 +181,15 @@ fn not_a_regular_file_exits_with_2() {
 fn explicit_config_replaces_the_local_file() {
     let dir = TestDir::with_config("this is not toml");
     std::fs::write(dir.0.join("other.toml"), "offline = true\n").unwrap();
-    let output = dir.run(&["check", "--config", "other.toml"]);
+    let output = dir.run(&[
+        "check",
+        "--config",
+        "other.toml",
+        "--answers",
+        "missing.toml",
+    ]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(stderr(&output).contains("not implemented yet"));
+    assert!(stderr(&output).contains("invalid answers file"));
 }
 
 #[test]
@@ -307,8 +304,14 @@ fn symlinked_config_has_a_specific_hint() {
     );
     assert!(err.contains("--config"), "{err}");
     // Passed explicitly, the link is followed.
-    let output = dir.run(&["check", "--config", "hullmark.toml"]);
-    assert!(stderr(&output).contains("not implemented yet"));
+    let output = dir.run(&[
+        "check",
+        "--config",
+        "hullmark.toml",
+        "--answers",
+        "missing.toml",
+    ]);
+    assert!(stderr(&output).contains("invalid answers file"));
 }
 
 #[cfg(unix)]

@@ -5,15 +5,15 @@
 | Code | Meaning | When |
 |---:|---|---|
 | 0 | Success | The command finished. `--help` and `--version` also exit with 0. |
-| 1 | Findings above the threshold | The command ran and found issues above the threshold: `vulns --fail-on` (see [`vulns`](commands/vulns.md#--fail-on-and-exit-codes)). `check` will use it too. |
-| 2 | Usage or configuration error | Invalid flag, argument or subcommand, or flags that conflict; an argument with control or invisible characters or a CI service message marker (see below); a subcommand that is not implemented yet; an output format the command does not support; an invalid [configuration file](configuration.md), or `--config` with a missing file; an input file or directory that does not exist or is of the wrong kind; an SBOM that is invalid, unsupported or over a safety limit; an output file that exists without `--force`, is a directory or device, or whose directory does not exist; for `init`, a `.well-known` that is a symbolic link or a file; Syft not found in `PATH`; `--no-cache` together with offline mode; no usable cache directory in offline mode; `vulns --fail-on` when no component could be checked. |
+| 1 | Findings above the threshold | The command ran and found issues above the threshold: `vulns --fail-on` (see [`vulns`](commands/vulns.md#--fail-on-and-exit-codes)). `check --fail-under N` exits with 1 when the score is below N percent; without that option `check` exits with 0 even when there are gaps. |
+| 2 | Usage or configuration error | Invalid flag, argument or subcommand, or flags that conflict; an argument with control or invisible characters or a CI service message marker (see below); an output format the command does not support; an invalid [configuration file](configuration.md), or `--config` with a missing file; an input file or directory that does not exist or is of the wrong kind; an SBOM that is invalid, unsupported or over a safety limit; an output file that exists without `--force`, is a directory or device, or whose directory does not exist; for `init`, a `.well-known` that is a symbolic link or a file; Syft not found in `PATH`; `--no-cache` together with offline mode; no usable cache directory in offline mode; `vulns --fail-on` when no component could be checked. For `check`: an invalid answers file, no `--answers` while standard input is not a terminal, or a project directory that does not exist. |
 | 3 | Network or I/O error | A file could not be read or written; Syft could not be started, failed or timed out; a network request failed, was redirected, got an error status (after retries) or an invalid or too large response; data needed in offline mode is not in the cache; `vulns --fail-on kev` when the KEV catalog is unavailable and no other threshold is reached. Otherwise an unavailable KEV catalog is only a warning. |
 
 Errors are printed to standard error as two lines: the message and a hint on what to do next.
 
 ```text
-error: `check` is not implemented yet
-hint: this command is a placeholder in this early version; see CHANGELOG.md for progress
+error: no answers: standard input is not a terminal, so the questions cannot be asked
+hint: pass --answers FILE; `hullmark check --init-answers FILE` writes a template with every question
 ```
 
 An SBOM read by the [`sbom` commands](commands/sbom.md) that is not valid JSON, repeats a key (in a CycloneDX component or SPDX package, in CycloneDX `metadata.component`, in an entry of `dependencies` or `relationships`, or at the top level), is in an unsupported format or version (supported: CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3), or exceeds a safety limit (50 MiB, 250,000 components or packages, 2,500,000 dependency references or relationships, 250,000 direct dependencies or described packages, components nested deeper than 32 levels, or 128 MiB of data kept in memory) exits with code 2. `--max-size` raises the 50 MiB limit.
