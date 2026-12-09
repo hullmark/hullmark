@@ -9,8 +9,8 @@ use std::time::{Duration, SystemTime};
 
 use hullmark_core::Error;
 use hullmark_core::net::{
-    Cache, CacheLocation, CacheSource, Client, DEFAULT_TTL, Fetched, Origin, Request, Response,
-    Transport, TransportError,
+    Cache, CacheLocation, CacheSource, Checked, Client, DEFAULT_TTL, Fetched, Origin, Request,
+    Response, Transport, TransportError,
 };
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -190,6 +190,46 @@ fn expired_entries_are_fetched_again_and_replaced() {
     let again = s.get(false, &Request::get(URL)).unwrap();
     assert_eq!(body(&again), "new");
     assert_eq!(s.fake.calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_response_can_keep_the_cached_entry() {
+    let s = Setup::new();
+    let file = s.seed("old");
+    let before = std::fs::read(&file).unwrap();
+    s.advance(DEFAULT_TTL + HOUR);
+    s.fake.reply(ok("new"));
+    let c = client(&s.fake, &s.cache, false, &s.clock);
+    let (value, fetched) = c
+        .get_checked(&Request::get(URL), |response, previous| {
+            let new = String::from_utf8(response.body.clone()).unwrap();
+            let old = previous.map(|p| String::from_utf8(p.body.clone()).unwrap());
+            Ok(Checked::KeepCached((new, old)))
+        })
+        .unwrap();
+    assert_eq!(value, ("new".to_owned(), Some("old".to_owned())));
+    // The cached entry is returned with its age, and was not replaced.
+    assert_eq!(body(&fetched), "old");
+    assert_eq!(
+        fetched.origin,
+        Origin::Cache {
+            age: DEFAULT_TTL + HOUR,
+            expired: true,
+            source: CacheSource::Flag,
+        }
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+
+    // Without a cached entry, the response is returned but not stored.
+    let s = Setup::new();
+    s.fake.reply(ok("new"));
+    let c = client(&s.fake, &s.cache, false, &s.clock);
+    let (_, fetched) = c
+        .get_checked(&Request::get(URL), |_, _| Ok(Checked::KeepCached(())))
+        .unwrap();
+    assert_eq!((body(&fetched), fetched.origin), ("new", Origin::Network));
+    assert!(fetched.cache_error.is_none());
+    assert!(!s.cache.exists() || s.files().is_empty());
 }
 
 #[test]

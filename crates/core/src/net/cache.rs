@@ -3,6 +3,9 @@
 //! Each response is one file in the cache directory. Its name is the
 //! SHA-256 of the method, URL, headers and body of the request in
 //! lowercase hex, so nothing from a request or response ends up in a path.
+//! A few small notes of hullmark's own (state that must outlive a run,
+//! such as a KEV catalog that is held back) are stored the same way, under
+//! the SHA-256 of their name with another prefix.
 //! Files are written atomically (a new temporary file in the same
 //! directory, synced, then renamed) and read as untrusted input: a file
 //! that is not a regular file, is too large, is damaged, has another
@@ -230,6 +233,42 @@ impl Cache {
         write_atomic(&dir, key, &bytes)
     }
 
+    /// The body of the note `name` and its age, or `None` if there is no
+    /// usable note. A note is a small file of hullmark's own next to the
+    /// cached responses, for state that must outlive a run (see
+    /// [`crate::kev`]); it is read like a cached response, as untrusted
+    /// input, and its age is the time since it was stored.
+    pub(crate) fn load_note(
+        &self,
+        name: &str,
+        max_body: u64,
+    ) -> Result<Option<(Vec<u8>, Duration)>> {
+        let loaded = self.load(&note_key(name), max_body)?;
+        Ok(loaded.map(|(response, age)| (response.body, age)))
+    }
+
+    /// Stores the note `name` with `body`, replacing an older one.
+    pub(crate) fn store_note(&self, name: &str, body: &[u8]) -> Result<()> {
+        let response = Response {
+            status: 200,
+            headers: Vec::new(),
+            body: body.to_vec(),
+        };
+        self.store(&note_key(name), &response)
+    }
+
+    /// Removes the note `name`, if there is one.
+    pub(crate) fn remove_note(&self, name: &str) -> Result<()> {
+        let Some(dir) = self.dir(false)? else {
+            return Ok(());
+        };
+        let path = dir.join(note_key(name));
+        match fs::remove_file(&path) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(io_error(&path)(e)),
+            _ => Ok(()),
+        }
+    }
+
     /// Removes regular files named like our temporary files that were last
     /// modified more than [`STALE_TEMP`] ago. Errors are ignored.
     fn sweep(&self, dir: &Path) {
@@ -349,11 +388,27 @@ pub(super) fn key(request: &Request) -> String {
         part(value.as_bytes());
     }
     part(&request.body);
-    hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    hex(&hasher.finalize())
+}
+
+/// The cache file name of the note `name`: like [`key`], but hashed with
+/// another prefix, so that it never equals the key of a request.
+fn note_key(name: &str) -> String {
+    let mut hasher = Sha256::new();
+    for part in [b"hullmark-cache-note 1".as_slice(), name.as_bytes()] {
+        hasher.update((part.len() as u64).to_be_bytes());
+        hasher.update(part);
+    }
+    hex(&hasher.finalize())
+}
+
+/// The SHA-256 of `bytes` in lowercase hex.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn io_error(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {

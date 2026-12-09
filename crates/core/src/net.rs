@@ -190,16 +190,36 @@ pub trait Transport: Send + Sync {
 pub enum Origin {
     /// From the server just now.
     Network,
-    /// From the cache, fetched `age` ago. `expired` is set if it is older
-    /// than the cache's time to live, which happens only in offline mode.
+    /// From the cache, fetched `age` ago.
     Cache {
         /// Time since the response was fetched.
         age: Duration,
-        /// Whether the entry is older than the time to live.
+        /// Whether the entry is older than the time to live. It can be set
+        /// in offline mode, and after [`Checked::KeepCached`].
         expired: bool,
         /// Where the cache directory came from.
         source: CacheSource,
     },
+}
+
+/// What the `parse` function of [`Client::get_checked`] decided about a
+/// response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Checked<T> {
+    /// Use the value; a response from the network is stored in the cache.
+    Store(T),
+    /// Use the value, but do not store a response from the network: the
+    /// cached response it was compared with stays and is returned.
+    KeepCached(T),
+}
+
+impl<T> Checked<T> {
+    /// The value, whatever was decided.
+    pub fn into_value(self) -> T {
+        match self {
+            Self::Store(value) | Self::KeepCached(value) => value,
+        }
+    }
 }
 
 /// A 2xx response from [`Client::get`] and where it came from.
@@ -265,7 +285,7 @@ pub fn cache_warnings(
 
 /// `N minutes` below 2 hours, `N hours` below 2 days, otherwise `N days`,
 /// rounded down.
-fn format_age(age: Duration) -> String {
+pub(crate) fn format_age(age: Duration) -> String {
     let minutes = age.as_secs() / 60;
     let (n, unit) = match minutes {
         m if m < 120 => (m, "minute"),
@@ -397,12 +417,32 @@ impl Client {
         request: &Request,
         parse: impl Fn(&Response, Option<&Response>) -> Result<T>,
     ) -> Result<(T, Fetched)> {
+        self.get_checked(request, |response, previous| {
+            parse(response, previous).map(Checked::Store)
+        })
+    }
+
+    /// Like [`Client::get_with`], but `parse` can also decide to keep the
+    /// cached response: with [`Checked::KeepCached`] for a response from
+    /// the network, that response is not stored, and the returned
+    /// [`Fetched`] holds the cached response it was compared with, with
+    /// its age, as [`Origin::Cache`]. Without a cached response to keep,
+    /// [`Checked::KeepCached`] only means that the response from the
+    /// network is not stored. For cached data both variants mean the same.
+    ///
+    /// # Errors
+    /// The errors of [`Client::get`] and those returned by `parse`.
+    pub fn get_checked<T>(
+        &self,
+        request: &Request,
+        parse: impl Fn(&Response, Option<&Response>) -> Result<Checked<T>>,
+    ) -> Result<(T, Fetched)> {
         let host = allowed_host(&request.url).ok_or_else(|| Error::HostNotAllowed {
             url: snippet(&request.url, MAX_QUOTED_CHARS),
         })?;
-        let network = |cache_error, previous: Option<&Response>| {
+        let uncached = |cache_error| {
             let response = self.send(request)?;
-            let value = parse(&response, previous)?;
+            let value = parse(&response, None)?.into_value();
             let fetched = Fetched {
                 response,
                 origin: Origin::Network,
@@ -414,9 +454,10 @@ impl Client {
             if self.offline {
                 return Err(Error::OfflineCacheMiss { host });
             }
-            return network(None, None);
+            return uncached(None);
         };
         let key = cache::key(request);
+        let source = cache.location().source();
         let mut previous = None;
         match cache.load(&key, request.max_response_size) {
             Ok(Some((response, age))) => {
@@ -424,7 +465,6 @@ impl Client {
                 if self.offline || !expired {
                     match parse(&response, None) {
                         Ok(value) => {
-                            let source = cache.location().source();
                             let origin = Origin::Cache {
                                 age,
                                 expired,
@@ -435,23 +475,50 @@ impl Client {
                                 origin,
                                 cache_error: None,
                             };
-                            return Ok((value, fetched));
+                            return Ok((value.into_value(), fetched));
                         }
                         Err(e) if self.offline => return Err(e),
                         // Damaged cached data: ask the server again.
                         Err(_) => {}
                     }
                 }
-                previous = Some(response);
+                previous = Some((response, age));
             }
             Ok(None) if self.offline => return Err(Error::OfflineCacheMiss { host }),
             Ok(None) => {}
             Err(e) if self.offline => return Err(e),
             // The cache directory is unusable: do not try to write to it.
-            Err(e) => return network(Some(e), None),
+            Err(e) => return uncached(Some(e)),
         }
-        let (value, mut fetched) = network(None, previous.as_ref())?;
-        fetched.cache_error = cache.store(&key, &fetched.response).err();
+        let response = self.send(request)?;
+        let checked = parse(&response, previous.as_ref().map(|(p, _)| p))?;
+        let (value, fetched) = match (checked, previous) {
+            (Checked::KeepCached(value), Some((previous, age))) => {
+                let origin = Origin::Cache {
+                    age,
+                    expired: age >= cache.ttl(),
+                    source,
+                };
+                let fetched = Fetched {
+                    response: previous,
+                    origin,
+                    cache_error: None,
+                };
+                (value, fetched)
+            }
+            (checked, _) => {
+                let cache_error = match checked {
+                    Checked::Store(_) => cache.store(&key, &response).err(),
+                    Checked::KeepCached(_) => None,
+                };
+                let fetched = Fetched {
+                    response,
+                    origin: Origin::Network,
+                    cache_error,
+                };
+                (checked.into_value(), fetched)
+            }
+        };
         Ok((value, fetched))
     }
 
