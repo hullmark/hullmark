@@ -102,7 +102,8 @@ impl Repo {
     /// [`MAX_CHECKED_FILE_SIZE`] inside the repository (symbolic links are
     /// followed only while they stay inside), does not contain the
     /// placeholder `[REPLACE:`, contains the text of a `file_contains`
-    /// check (with its `ignore_case` and `heading` options), and, if it is named
+    /// check (with its `ignore_case` option; with `heading`, at the start of
+    /// a Markdown heading outside fenced code blocks), and, if it is named
     /// `security.txt`, passes [`security_txt::validate`]; `Expires` more
     /// than a year ahead and a signed file are only warnings. Problems are
     /// returned in the result, not as errors.
@@ -215,10 +216,45 @@ impl Needle<'_> {
         if !self.heading {
             return contains(bytes, self.text, self.ignore_case);
         }
-        bytes.split(|&b| b == b'\n').any(|line| {
+        let mut fenced = false;
+        for line in bytes.split(|&b| b == b'\n') {
             let line = line.trim_ascii_start();
-            line.starts_with(b"#") && contains(line, self.text, self.ignore_case)
-        })
+            if line.starts_with(b"```") || line.starts_with(b"~~~") {
+                fenced = !fenced;
+                continue;
+            }
+            if fenced || !line.starts_with(b"#") {
+                continue;
+            }
+            let title = heading_title(line);
+            let starts = title.get(..self.text.len()).is_some_and(|head| {
+                if self.ignore_case {
+                    head.eq_ignore_ascii_case(self.text)
+                } else {
+                    head == self.text
+                }
+            });
+            if starts {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// The text of a heading line without the `#` marks, spaces and a leading
+/// number such as `2.` or `2.1`.
+fn heading_title(line: &[u8]) -> &[u8] {
+    let rest = line.trim_ascii_start();
+    let rest = &rest[rest.iter().take_while(|&&b| b == b'#').count()..];
+    let rest = rest.trim_ascii_start();
+    let number = rest
+        .iter()
+        .take_while(|&&b| b.is_ascii_digit() || b == b'.')
+        .count();
+    match rest.get(..number) {
+        Some(n) if n.first().is_some_and(u8::is_ascii_digit) => rest[number..].trim_ascii_start(),
+        _ => rest,
     }
 }
 

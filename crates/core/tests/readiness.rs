@@ -135,6 +135,21 @@ fn file_contains_options() {
         "Intro\n  ### 2. SUPPORT PERIOD\r\nUntil 2030.\n",
     );
     assert!(dir.run(&heading).passed.is_some());
+    dir.write("README.md", "## Support period (until 2030-12)\n");
+    assert!(dir.run(&heading).passed.is_some());
+    for text in [
+        "## No support period yet\n",
+        "```\n# support period\n```\n",
+        "~~~md\n## Support period\n~~~\n",
+        "## 2.\n",
+    ] {
+        dir.write("README.md", text);
+        assert_eq!(
+            kinds(&dir.run(&heading)),
+            [ProblemKind::TextMissing],
+            "{text}"
+        );
+    }
     std::fs::remove_file(dir.repo().join("README.md")).unwrap_or_default();
 
     let check = contains(&["SECURITY.md", "README.md"], "Support period");
