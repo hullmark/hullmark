@@ -111,6 +111,44 @@ fn builtin_rules_do_not_promise_compliance() {
     }
 }
 
+/// Every obligation question is scored (`met_by`); scope and category
+/// questions only decide which rules apply and are not.
+#[test]
+fn obligation_questions_say_which_answers_are_met() {
+    for rule in builtin().rules() {
+        let context = rule.id.starts_with("scope.") || rule.id.starts_with("category.");
+        match rule.kind {
+            RuleKind::Question if context => assert!(rule.met_by.is_empty(), "{}", rule.id),
+            RuleKind::Question => {
+                assert!(!rule.met_by.is_empty(), "{} has no met_by", rule.id);
+                // "No" and "Not sure yet" never count as met.
+                for answer in [
+                    "no",
+                    "partial",
+                    "unsure",
+                    "not-determined",
+                    "planned",
+                    "not-documented",
+                ] {
+                    assert!(!rule.met_by.iter().any(|a| a == answer), "{}", rule.id);
+                }
+            }
+            RuleKind::Check => assert!(!context, "{}", rule.id),
+        }
+        // "Not applicable" counts only with a documented risk assessment.
+        if rule.met_by.iter().any(|a| a == "not-applicable") {
+            let condition = rule.met_by_requires.get("not-applicable");
+            assert!(
+                condition.is_some_and(
+                    |c| c.question == "risk.assessment-documented" && c.answers == ["yes"]
+                ),
+                "{}",
+                rule.id
+            );
+        }
+    }
+}
+
 fn answers(pairs: &[(&str, &str)]) -> Answers {
     pairs
         .iter()

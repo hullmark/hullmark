@@ -14,6 +14,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -50,6 +51,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -84,6 +86,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -111,6 +114,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },

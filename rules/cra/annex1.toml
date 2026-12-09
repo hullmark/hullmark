@@ -13,6 +13,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -48,6 +49,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -77,6 +79,8 @@ answers = [
     { id = "no", label = "No" },
     { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
 ]
+met_by = ["yes", "not-applicable"]
+met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -105,6 +109,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -137,6 +142,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -169,6 +175,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -201,6 +208,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -233,6 +241,8 @@ answers = [
     { id = "no", label = "No" },
     { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
 ]
+met_by = ["yes", "not-applicable"]
+met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },

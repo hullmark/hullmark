@@ -37,11 +37,36 @@ pub(super) fn rule(r: &Rule, user_file: bool) -> Result<(), String> {
                     return Err(format!("answer `{}` is listed twice", answer.id));
                 }
             }
+            count_max("met_by", r.met_by.len())?;
+            count_max("met_by_requires", r.met_by_requires.len())?;
+            for (answer, condition) in &r.met_by_requires {
+                if !r.met_by.contains(answer) {
+                    let answer = snippet(answer, MAX_ID);
+                    return Err(format!(
+                        "`met_by_requires`: `{answer}` is not listed in `met_by`"
+                    ));
+                }
+                ident("met_by_requires.question", &condition.question)?;
+                count("met_by_requires.in", condition.answers.len(), 1)?;
+                for answer in &condition.answers {
+                    ident("met_by_requires.in", answer)?;
+                }
+            }
+            for answer in &r.met_by {
+                if !seen.contains(answer.as_str()) {
+                    let answer = snippet(answer, MAX_ID);
+                    return Err(format!("`met_by`: the question has no answer `{answer}`"));
+                }
+            }
         }
         RuleKind::Check => {
-            if r.question.is_some() || !r.answers.is_empty() {
+            if r.question.is_some()
+                || !r.answers.is_empty()
+                || !r.met_by.is_empty()
+                || !r.met_by_requires.is_empty()
+            {
                 return Err(
-                    "`question` and `answers` are only allowed when `kind` is \"question\""
+                    "`question`, `answers`, `met_by` and `met_by_requires` are only allowed when `kind` is \"question\""
                         .to_owned(),
                 );
             }
@@ -103,6 +128,26 @@ pub(super) fn references(rules: &[Rule]) -> Result<Vec<usize>, (usize, String)> 
             dependents[target].push(i);
             depends_on[i].push(target);
         }
+        for condition in rule.met_by_requires.values() {
+            let target = index
+                .get(condition.question.as_str())
+                .copied()
+                .filter(|&t| rules[t].kind == RuleKind::Question)
+                .ok_or_else(|| {
+                    let id = snippet(&condition.question, MAX_ID);
+                    (
+                        i,
+                        format!("`met_by_requires` refers to `{id}`, which is not a question"),
+                    )
+                })?;
+            for answer in &condition.answers {
+                if !rules[target].answers.iter().any(|a| &a.id == answer) {
+                    let answer = snippet(answer, MAX_ID);
+                    let id = &rules[target].id;
+                    return Err((i, format!("question `{id}` has no answer `{answer}`")));
+                }
+            }
+        }
     }
     // Kahn's algorithm; the ready queue is a sorted set for a stable order.
     let mut waiting: Vec<usize> = depends_on.iter().map(Vec::len).collect();
@@ -156,6 +201,7 @@ fn check(c: &Check) -> Result<(), String> {
         Check::FileContains {
             paths,
             text: needle,
+            ..
         } => {
             text("check.text", needle, MAX_LINE)?;
             paths

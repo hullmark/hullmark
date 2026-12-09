@@ -23,7 +23,7 @@ check = { type = "file_contains", paths = [
     ".github/SECURITY.md",
     "docs/SECURITY.md",
     "README.md",
-], text = "Support period" }
+], text = "Support period", ignore_case = true, heading = true }
 evidence = ["The product or shop page that shows the end date.", "The user information under Annex II(7)."]
 severity = "high"
 cra_ref = [{ article = 13, paragraph = 19 }, { annex = "II", paragraph = 7 }]
@@ -37,11 +37,12 @@ summary = "The support period reflects the time the product is expected to be in
 kind = "question"
 question = "Is the declared support period at least five years, or, if it is shorter, is the product expected to be in use for less time; and is it documented how the period was determined (user expectations, nature of the product, relevant EU law on product lifetime, comparable products, support periods of key components)?"
 answers = [
-    { id = "five-years-or-more", label = "At least five years, and the basis is documented" },
+    { id = "five-years-or-more", label = "Matches the expected time of use and is at least five years; basis documented" },
     { id = "shorter-expected-use", label = "Shorter, matching a shorter expected time of use, and documented" },
     { id = "not-documented", label = "A period is set, but how it was determined is not documented" },
     { id = "not-determined", label = "No support period set yet" },
 ]
+met_by = ["five-years-or-more", "shorter-expected-use"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -70,6 +71,7 @@ answers = [
     { id = "no", label = "No" },
     { id = "unsure", label = "Not sure yet" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },

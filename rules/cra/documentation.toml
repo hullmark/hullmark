@@ -14,6 +14,7 @@ answers = [
     { id = "partial", label = "Some points" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -42,6 +43,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -75,6 +77,7 @@ answers = [
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -104,12 +107,13 @@ id = "docs.declaration-of-conformity"
 title = "EU declaration of conformity"
 summary = "Once conformity is demonstrated, the manufacturer draws up an EU declaration of conformity following the model in Annex V and provides it, or a simplified declaration following Annex VI with the exact internet address of the full text, with the product."
 kind = "question"
-question = "Is an EU declaration of conformity following the model in Annex V drawn up, or planned, and will it, or a simplified declaration under Annex VI with the internet address of the full text, accompany the product?"
+question = "Is an EU declaration of conformity following the model in Annex V drawn up, and will it, or a simplified declaration under Annex VI with the internet address of the full text, accompany the product?"
 answers = [
     { id = "yes", label = "Yes" },
     { id = "planned", label = "Planned, not yet drawn up" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -147,6 +151,7 @@ answers = [
     { id = "no", label = "No" },
     { id = "unsure", label = "Not sure yet" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -179,6 +184,7 @@ answers = [
     { id = "yes", label = "Yes" },
     { id = "no", label = "No" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },

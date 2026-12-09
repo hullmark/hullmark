@@ -13,6 +13,7 @@ mod eval;
 mod load;
 mod validate;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -39,10 +40,20 @@ pub struct Rule {
     /// The possible answers (2 to 16); required for questions only.
     #[serde(default)]
     pub answers: Vec<AnswerOption>,
+    /// For questions about an obligation: the answers that count as met
+    /// in the readiness score. Questions without it (scope and category
+    /// questions) only decide which rules apply and are not scored. Not
+    /// allowed for checks.
+    #[serde(default)]
+    pub met_by: Vec<String>,
+    /// Answers from `met_by` that count as met only if a condition on
+    /// another question holds: answer id to condition (at most 16).
+    #[serde(default)]
+    pub met_by_requires: BTreeMap<String, Condition>,
     /// When the rule applies; without it the rule always applies.
     pub applies_if: Option<AppliesIf>,
     /// The automatic check; required for checks, not allowed for
-    /// questions. Checks are only described here, not run.
+    /// questions.
     pub check: Option<Check>,
     /// What a manufacturer can keep as evidence.
     #[serde(default)]
@@ -114,12 +125,18 @@ pub enum Check {
         /// Candidate paths (1 to 16).
         paths: Vec<String>,
     },
-    /// One of the files contains `text` (case-sensitive, literal).
+    /// One of the files contains `text` (literal).
     FileContains {
         /// Candidate paths (1 to 16).
         paths: Vec<String>,
         /// The text to look for, one line.
         text: String,
+        /// Match ASCII letters in any case.
+        #[serde(default)]
+        ignore_case: bool,
+        /// Match only in Markdown heading lines (starting with `#`).
+        #[serde(default)]
+        heading: bool,
     },
 }
 
@@ -269,6 +286,15 @@ impl RuleSet {
         } else {
             RuleOrigin::Added { file: &place.file }
         })
+    }
+
+    /// The questions in dependency order: every question comes before the
+    /// questions whose `applies_if` refers to it; otherwise by id.
+    pub fn questions_in_order(&self) -> impl Iterator<Item = &Rule> {
+        self.order
+            .iter()
+            .filter_map(|&i| self.rules.get(i))
+            .filter(|r| r.kind == RuleKind::Question)
     }
 
     fn index(&self, id: &str) -> Option<usize> {
