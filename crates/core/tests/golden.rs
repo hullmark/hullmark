@@ -12,7 +12,7 @@
 //! osv-scanner itself never runs here: `tests/golden/update.py` refreshes
 //! the saved result and the recorded responses by hand.
 //!
-//! TODO(1.8): once the `vulns` command (step 1.7) is merged, add a CLI test
+//! TODO: once the `vulns` command lands (issue #10), add a CLI test
 //! that runs `hullmark vulns` on the same SBOMs and recorded responses
 //! (through the offline cache or a test transport) and checks the same
 //! sets, so the comparison also covers the command's own filtering.

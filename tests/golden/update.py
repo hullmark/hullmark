@@ -27,6 +27,8 @@ For each project in GOLDEN:
 
 Both steps run within minutes of each other, so that the reference and
 the recorded responses come from the same state of the OSV database.
+Files are written only after everything has been fetched, each through a
+temporary file and a rename, so a failed run changes nothing.
 """
 import json
 import os
@@ -140,7 +142,8 @@ def request(url, body=None):
 
 
 def record(project):
-    """Records the querybatch exchange for `project`; returns the IDs."""
+    """The querybatch exchange for `project`: request body, response body
+    and the IDs in the response. Nothing is written here."""
     queries = [{"package": {"purl": purl}} for purl in sbom_purls(project)]
     body = (json.dumps({"queries": queries}, indent=2) + "\n").encode()
     response = request(QUERYBATCH_URL, body)
@@ -155,27 +158,42 @@ def record(project):
             if not VALID_ID.match(vuln.get("id", "")):
                 sys.exit(f"{project}: unexpected vulnerability ID {vuln.get('id')!r}")
             ids.add(vuln["id"])
-    with open(os.path.join(RECORDED, f"{project}.querybatch.request.json"), "wb") as f:
-        f.write(body)
-    with open(os.path.join(RECORDED, f"{project}.querybatch.response.json"), "wb") as f:
-        f.write(response)
-    return ids
+    return body, response, ids
+
+
+def write_atomic(path, data):
+    """Writes `data` to a temporary file next to `path`, then renames it."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".update-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 def main():
-    os.makedirs(VULNS, exist_ok=True)
+    # Everything is collected first and written at the end, so a failure
+    # (network, osv-scanner) leaves the committed files as they were.
+    files = {}
     all_ids = set()
     for project in PROJECTS_GOLDEN:
         golden = osv_scanner(project)
-        with open(os.path.join(GOLDEN, f"{project}.osv-scanner.json"), "w", encoding="utf-8") as f:
-            f.write(json.dumps(golden, indent=2, ensure_ascii=False) + "\n")
-        all_ids |= record(project)
+        text = json.dumps(golden, indent=2, ensure_ascii=False) + "\n"
+        files[os.path.join(GOLDEN, f"{project}.osv-scanner.json")] = text.encode()
+        body, response, ids = record(project)
+        files[os.path.join(RECORDED, f"{project}.querybatch.request.json")] = body
+        files[os.path.join(RECORDED, f"{project}.querybatch.response.json")] = response
+        all_ids |= ids
     for vuln_id in sorted(all_ids):
         record_bytes = request(VULNS_URL + vuln_id)
         if json.loads(record_bytes).get("id") != vuln_id:
             sys.exit(f"{vuln_id}: the record has a different ID")
-        with open(os.path.join(VULNS, f"{vuln_id}.json"), "wb") as f:
-            f.write(record_bytes)
+        files[os.path.join(VULNS, f"{vuln_id}.json")] = record_bytes
+    os.makedirs(VULNS, exist_ok=True)
+    for path, data in sorted(files.items()):
+        write_atomic(path, data)
     for name in sorted(os.listdir(VULNS)):
         if name.endswith(".json") and name[: -len(".json")] not in all_ids:
             os.remove(os.path.join(VULNS, name))

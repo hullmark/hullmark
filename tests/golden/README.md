@@ -46,7 +46,7 @@ normalised form (lowercase, `_` and `.` as `-`), because osv-scanner prints
 
 ## Current state
 
-Taken on 2026-12-09 (08:03 to 08:06 UTC) with:
+Taken on 2026-12-09 with:
 
 - osv-scanner 2.7.1 (osv-scalibr 0.5.3), linux arm64;
 - syft 1.57.2.
