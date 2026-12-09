@@ -1,0 +1,93 @@
+{
+  "$schema": "https://packageurl.org/purl-schemas/purl-test.schema-0.2.json",
+  "tests": [
+    {
+      "test_case_id": "pub-001",
+      "description": "Parse test for PURL type: pub",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:pub/characters@1.2.0",
+      "expected_output": {
+        "type": "pub",
+        "namespace": null,
+        "name": "characters",
+        "version": "1.2.0",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pub-002",
+      "description": "Roundtrip test for PURL type: pub",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:pub/characters@1.2.0",
+      "expected_output": "pkg:pub/characters@1.2.0",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pub-003",
+      "description": "Build test  for PURL type: pub",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "pub",
+        "namespace": null,
+        "name": "characters",
+        "version": "1.2.0",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": "pkg:pub/characters@1.2.0",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pub-004",
+      "description": "Parse test for PURL type: pub",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:pub/flutter@0.0.0",
+      "expected_output": {
+        "type": "pub",
+        "namespace": null,
+        "name": "flutter",
+        "version": "0.0.0",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pub-005",
+      "description": "Roundtrip test for PURL type: pub",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:pub/flutter@0.0.0",
+      "expected_output": "pkg:pub/flutter@0.0.0",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pub-006",
+      "description": "Build test  for PURL type: pub",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "pub",
+        "namespace": null,
+        "name": "flutter",
+        "version": "0.0.0",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": "pkg:pub/flutter@0.0.0",
+      "expected_failure": false,
+      "expected_message": null
+    }
+  ]
+}

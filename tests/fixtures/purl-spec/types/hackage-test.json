@@ -1,0 +1,228 @@
+{
+  "$schema": "https://packageurl.org/purl-schemas/purl-test.schema-0.2.json",
+  "tests": [
+    {
+      "test_case_id": "hackage-001",
+      "description": "valid hackage purl. Roundtrip an input purl to canonical.",
+      "test_group": "recommended",
+      "test_type": "validate",
+      "input": "pkg:hackage/AC-HalfInteger@1.2.1",
+      "expected_output": "pkg:hackage/AC-HalfInteger@1.2.1",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-002",
+      "description": "valid hackage purl",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:hackage/AC-HalfInteger@1.2.1",
+      "expected_output": {
+        "type": "hackage",
+        "namespace": null,
+        "name": "AC-HalfInteger",
+        "version": "1.2.1",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-003",
+      "description": "valid hackage purl. Roundtrip a canonical input to canonical output.",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:hackage/AC-HalfInteger@1.2.1",
+      "expected_output": "pkg:hackage/AC-HalfInteger@1.2.1",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-004",
+      "description": "valid hackage purl",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "hackage",
+        "namespace": null,
+        "name": "AC-HalfInteger",
+        "version": "1.2.1",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": "pkg:hackage/AC-HalfInteger@1.2.1",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-005",
+      "description": "name and version are always required",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:hackage",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid purl input"
+    },
+    {
+      "test_case_id": "hackage-006",
+      "description": "name and version are always required",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:hackage",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid canonical purl input"
+    },
+    {
+      "test_case_id": "hackage-007",
+      "description": "name and version are always required",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "hackage",
+        "namespace": null,
+        "name": null,
+        "version": null,
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to build a PURL from invalid input components"
+    },
+    {
+      "test_case_id": "hackage-008",
+      "description": "Parse test for PURL type: hackage",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:hackage/a50@0.5",
+      "expected_output": {
+        "type": "hackage",
+        "namespace": null,
+        "name": "a50",
+        "version": "0.5",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-009",
+      "description": "Roundtrip test for PURL type: hackage",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:hackage/a50@0.5",
+      "expected_output": "pkg:hackage/a50@0.5",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-010",
+      "description": "Build test  for PURL type: hackage",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "hackage",
+        "namespace": null,
+        "name": "a50",
+        "version": "0.5",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": "pkg:hackage/a50@0.5",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-011",
+      "description": "Parse test for PURL type: hackage",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:hackage/AC-HalfInteger@1.2.1",
+      "expected_output": {
+        "type": "hackage",
+        "namespace": null,
+        "name": "AC-HalfInteger",
+        "version": "1.2.1",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-012",
+      "description": "Roundtrip test for PURL type: hackage",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:hackage/AC-HalfInteger@1.2.1",
+      "expected_output": "pkg:hackage/AC-HalfInteger@1.2.1",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-013",
+      "description": "Build test  for PURL type: hackage",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "hackage",
+        "namespace": null,
+        "name": "AC-HalfInteger",
+        "version": "1.2.1",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": "pkg:hackage/AC-HalfInteger@1.2.1",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-014",
+      "description": "Parse test for PURL type: hackage",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:hackage/3d-graphics-examples@0.0.0.2",
+      "expected_output": {
+        "type": "hackage",
+        "namespace": null,
+        "name": "3d-graphics-examples",
+        "version": "0.0.0.2",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-015",
+      "description": "Roundtrip test for PURL type: hackage",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:hackage/3d-graphics-examples@0.0.0.2",
+      "expected_output": "pkg:hackage/3d-graphics-examples@0.0.0.2",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "hackage-016",
+      "description": "Build test  for PURL type: hackage",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "hackage",
+        "namespace": null,
+        "name": "3d-graphics-examples",
+        "version": "0.0.0.2",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": "pkg:hackage/3d-graphics-examples@0.0.0.2",
+      "expected_failure": false,
+      "expected_message": null
+    }
+  ]
+}

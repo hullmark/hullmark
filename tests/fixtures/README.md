@@ -128,3 +128,10 @@ Responses of the live OSV API, recorded verbatim by
 - `<project>.querybatch.response.json`: the response, one result per query
   in the same order;
 - `vulns/<id>.json`: `GET /v1/vulns/<id>` for every ID in the responses.
+
+## `purl-spec/`
+
+The official Package URL test data (MIT), pinned to a commit of
+[package-url/purl-spec](https://github.com/package-url/purl-spec). Source,
+license, how the cases are run and the known deviations are in
+[`purl-spec/README.md`](purl-spec/README.md).

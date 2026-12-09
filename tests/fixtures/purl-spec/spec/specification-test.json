@@ -1,0 +1,238 @@
+{
+  "$schema": "https://packageurl.org/purl-schemas/purl-test.schema-0.2.json",
+  "tests": [
+    {
+      "test_case_id": "specification-001",
+      "description": "a scheme is always required",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "EnterpriseLibrary.Common@6.0.1304",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid purl input"
+    },
+    {
+      "test_case_id": "specification-002",
+      "description": "a scheme is always required",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "EnterpriseLibrary.Common@6.0.1304",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid canonical purl input"
+    },
+    {
+      "test_case_id": "specification-003",
+      "description": "a type is always required",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:EnterpriseLibrary.Common@6.0.1304",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid purl input"
+    },
+    {
+      "test_case_id": "specification-004",
+      "description": "a type is always required",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:EnterpriseLibrary.Common@6.0.1304",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid canonical purl input"
+    },
+    {
+      "test_case_id": "specification-005",
+      "description": "a type is always required",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": null,
+        "namespace": null,
+        "name": "EnterpriseLibrary.Common",
+        "version": "6.0.1304",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to build a PURL from invalid input components"
+    },
+    {
+      "test_case_id": "specification-006",
+      "description": "check for invalid character in type",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:n&g?inx/nginx@0.8.9",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid purl input"
+    },
+    {
+      "test_case_id": "specification-007",
+      "description": "check for null type",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": null,
+        "namespace": null,
+        "name": "nginx",
+        "version": "0.8.9",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to build a PURL from null type"
+    },
+    {
+      "test_case_id": "specification-008",
+      "description": "check for type that starts with number",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:3nginx/nginx@0.8.9",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid purl type (cannot start with number)"
+    },
+    {
+      "test_case_id": "specification-009",
+      "description": "check for type that starts with number",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": null,
+        "namespace": null,
+        "name": "nginx",
+        "version": "0.8.9",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to build a PURL from invalid input components"
+    },
+    {
+      "test_case_id": "specification-010",
+      "description": "check for colon in type",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:nginx:a/nginx@0.8.9",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid purl input"
+    },
+    {
+      "test_case_id": "specification-011",
+      "description": "check for colon in type",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": null,
+        "namespace": null,
+        "name": "nginx",
+        "version": "0.8.9",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to build a PURL from invalid input components"
+    },
+    {
+      "test_case_id": "specification-012",
+      "description": "checks for invalid qualifier keys",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:npm/myartifact@1.0.0?in%20production=true",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid purl input"
+    },
+    {
+      "test_case_id": "specification-013",
+      "description": "checks for invalid qualifier keys",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "npm",
+        "namespace": null,
+        "name": "myartifact",
+        "version": "1.0.0",
+        "qualifiers": {
+          "in production": "true"
+        },
+        "subpath": null
+      },
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to build a PURL from invalid input components"
+    },
+    {
+      "test_case_id": "specification-014",
+      "description": "a name is required",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:maven/@1.3.4",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid purl input"
+    },
+    {
+      "test_case_id": "specification-015",
+      "description": "a name is required",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "maven",
+        "namespace": null,
+        "name": null,
+        "version": null,
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to build a PURL from invalid input components"
+    },
+    {
+      "test_case_id": "specification-016",
+      "description": "invalid encoded colon : between scheme and type",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg%3Amaven/org.apache.commons/io",
+      "expected_output": null,
+      "expected_failure": true,
+      "expected_message": "Should fail to parse a PURL from invalid purl input"
+    },
+    {
+      "test_case_id": "specification-017",
+      "description": "Build with multiple checksum",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "generic",
+        "namespace": null,
+        "name": "openssl",
+        "version": "1.1.10g",
+        "qualifiers": {
+          "checksum": "sha1:ad9503c3e994a4f,sha256:41bf9088b3a1e6c1ef1d"
+        },
+        "subpath": null
+      },
+      "expected_output": "pkg:generic/openssl@1.1.10g?checksum=sha1:ad9503c3e994a4f%2Csha256:41bf9088b3a1e6c1ef1d",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "specification-018",
+      "description": "Roundtrip with multiple checksum",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:generic/bitwarderl?checksum=sha1:ad9503c3e994a4f%2Csha256:41bf9088b3a1e6c1ef1d",
+      "expected_output": "pkg:generic/bitwarderl?checksum=sha1:ad9503c3e994a4f%2Csha256:41bf9088b3a1e6c1ef1d",
+      "expected_failure": false,
+      "expected_message": null
+    }
+  ]
+}
