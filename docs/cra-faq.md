@@ -41,7 +41,7 @@ For manufacturers it sets out, among other things:
 - reporting of actively exploited vulnerabilities and severe incidents (Article 14);
 - information for users, technical documentation, an EU declaration of conformity and the CE marking (Article 13, Annexes II, V and VII, Articles 28 and 30).
 
-Sources: CRA Articles 2, 3, 13, 14, 28, 30 and Annexes I, II, VII.
+Sources: CRA Articles 2, 3, 13, 14, 28, 30 and Annexes I, II, V, VII.
 
 ## Does the CRA apply to my product?
 
@@ -50,7 +50,7 @@ It can, if all of these are true:
 - **It is a product with digital elements:** software, hardware with software, or a software or hardware component placed on the market on its own, including its remote data processing (Article 3(1)).
 - **It connects:** its intended purpose or reasonably foreseeable use includes a direct or indirect, logical or physical data connection to a device or network (Article 2(1)). "Indirect" and "reasonably foreseeable" make this broad.
 - **It is made available on the EU market:** supplied for distribution or use in the EU in the course of a commercial activity, paid or free of charge (Article 3(21) and 3(22)). Where the product is made available decides this, not where you are established.
-- **No exclusion applies:** the CRA does not apply to products covered by the EU rules on medical devices, in vitro diagnostics, motor vehicle type-approval, certified civil aviation products and marine equipment (Article 2(2) to 2(5)), to products made exclusively for national security or defence, or to identical spare parts (Article 2(6) and 2(7)).
+- **No exclusion applies:** the CRA does not apply to products covered by the EU rules on medical devices, in vitro diagnostics, motor vehicle type-approval, certified civil aviation products and marine equipment (Article 2(2) to 2(4)), to products made exclusively for national security or defence, or to identical spare parts (Article 2(6) and 2(7)). The Commission may also limit or exclude further products by delegated act where other EU rules give the same or a higher level of protection (Article 2(5)); we have not checked whether it has done so.
 
 Your role matters too. Most duties fall on the manufacturer: whoever develops or manufactures the product, or has it developed, and markets it under its own name or trademark (Article 3(13)). Whoever substantially modifies a product and makes it available is treated as a manufacturer (Article 22). Importers and distributors have their own duties (Articles 19 to 21).
 
@@ -107,7 +107,7 @@ Sources: CRA Article 3(1) and 3(2), recitals 11 and 12; Guidance points 20 and 2
 | **11 September 2026** | Reporting under Article 14 applies (Article 71(2)). This includes products placed on the market before 11 December 2027 (Article 69(3)). |
 | **11 December 2027** | All other provisions apply (Article 71(2)). |
 
-Products placed on the market before 11 December 2027 are subject to the CRA only if they are substantially modified after that date, apart from the reporting of Article 14 (Article 69(2) and 69(3)). Placing on the market concerns each individual product, not a type or model: a hardware unit first supplied in the EU from 11 December 2027 is covered even if its design is older (Guidance point 11). For standalone software, the guidance treats all copies of a version as placed on the market when that version is first offered (points 13 to 15).
+Products placed on the market before 11 December 2027 are subject to the CRA only if they are substantially modified after that date, apart from the reporting of Article 14 (Article 69(2) and 69(3)). Placing on the market concerns each individual product, not a type or model: a hardware unit first supplied in the EU from 11 December 2027 is covered even if its design is older (Guidance point 11). For standalone software, the guidance treats all copies of a version as placed on the market when that version is first offered (points 13 to 15). The guidance does not apply this to Article 69(2) in so many words; that it does apply is our reading.
 
 Sources: CRA Articles 69 and 71; Guidance points 11 and 13 to 15, section 2.7.
 
@@ -171,11 +171,11 @@ Products whose core functionality falls into a category of Annex III (important,
 - **Class II** includes, for example, firewalls and intrusion detection or prevention systems.
 - **Critical** products include smartcards and secure elements, and smart meter gateways.
 
-Classification follows the core functionality (Article 7(1)). Integrating such a product as a component does not by itself make the host product important: an app that embeds a web view is not, for that reason alone, a browser. Commission Implementing Regulation [(EU) 2025/2392](https://eur-lex.europa.eu/eli/reg_impl/2025/2392/oj/eng) gives the binding technical description of each category; read it before you decide.
+Classification follows the core functionality (Article 7(1)). Integrating such a product as a component does not by itself subject the host product to the conformity assessment procedures for important or critical products: an app that embeds a web view is not, for that reason alone, a browser. Commission Implementing Regulation [(EU) 2025/2392](https://eur-lex.europa.eu/eli/reg_impl/2025/2392/oj/eng) gives the binding technical description of each category; read it before you decide.
 
 A class I product may use internal control (module A) only where harmonised standards, common specifications or a European cybersecurity certification scheme at level "substantial" or higher have been applied in full; otherwise it uses module B with module C, or module H (Article 32(2)). Class II products need third-party assessment or certification (Article 32(3)). Free and open-source software in Annex III may use any route if its technical documentation is public (Article 32(5)).
 
-Sources: CRA Articles 7(1), 8(1), 32, Annexes III and IV; Implementing Regulation (EU) 2025/2392.
+Sources: CRA Articles 7(1), 32, Annexes III and IV; Implementing Regulation (EU) 2025/2392.
 
 ## What else does the CRA expect from a manufacturer?
 

@@ -48,12 +48,15 @@ the end of December 2031. See [SECURITY.md](SECURITY.md) for the supported
 versions and how to report a vulnerability.
 ```
 
-Here the files are up to date, so there is no diff, only the README section. When they differ, the diff comes first. A dry run exits with 0 whether or not files would change; an invalid value exits with 2.
+Here the files were written with the same options on the same day, so there is no diff, only the README section. When they differ, the diff comes first. `init` sets `Expires` in `security.txt` to 364 days after the day it runs, so from the next day on the diff always shows a changed `Expires` line, even when nothing else changed. Use the dry run to read the changes in the log, not as a pass or fail check. A dry run exits with 0 whether or not files would change; an invalid value exits with 2.
 
-To fail a job while drafts still contain placeholders, search for them with your shell. `grep` exits with 0 when it finds a match, so invert it:
+To fail a job while the files are missing or still contain placeholders, check both explicitly. `grep` exits with 0 when it finds a match, so a match fails the step:
 
 ```sh
-! grep -rn "REPLACE:" SECURITY.md .well-known
+for f in SECURITY.md .well-known/security.txt; do
+  if [ ! -f "$f" ]; then echo "missing: $f"; exit 1; fi
+done
+if grep -rn "REPLACE:" SECURITY.md .well-known; then exit 1; fi
 ```
 
 This also finds placeholders in commented-out `security.txt` lines such as `# Policy: [REPLACE: ...]`; fill them in or delete those lines.
@@ -81,7 +84,7 @@ Today no Hullmark command sends network requests itself; `sbom generate` reaches
 
 The options below already exist and will matter once the lookups arrive:
 
-- **`--offline`** (or `offline = true` in `hullmark.toml`): no requests at all, only cached data of any age, with a warning that gives its age and where offline mode and the cache directory came from. A request that is not in the cache is an error (exit code 3), so a job never reports fewer results silently. `offline = true` in the file cannot be switched off with a flag.
+- **`--offline`** (or `offline = true` in `hullmark.toml`): no requests at all, only cached data of any age, with a warning that will give its age and where offline mode and the cache directory came from. A request that is not in the cache is an error (exit code 3), so a job never reports fewer results silently. `offline = true` in the file cannot be switched off with a flag.
 - **`--cache-dir PATH`**: where cached responses are kept. Without it, the system cache directory of the user running Hullmark is used. The cache directory cannot be set in `hullmark.toml`, because that file usually comes from the repository being checked.
 - **`--no-cache`**: neither read nor write the cache, so every run asks the services. It cannot be combined with offline mode (exit code 2).
 
@@ -91,7 +94,7 @@ Cached entries are used for 24 hours, then fetched again. See [Cache](privacy.md
 
 To reuse responses between jobs, keep the cache directory with your CI system's cache. The directory must not be a symbolic link and, on Unix, must belong to the user that runs Hullmark and must not be writable by group or others. Anyone who can write to it can change what Hullmark reports, so restore it only from jobs you trust.
 
-A GitHub Actions example. Pin every action to a full commit SHA, with the version in a comment; replace each `<pin to a commit SHA>` with the SHA of the release you checked.
+A GitHub Actions example. Pin every action to a full commit SHA, with the version in a comment, and update the pins when you review new releases.
 
 ```yaml
 name: SBOM
@@ -107,8 +110,6 @@ permissions:
 jobs:
   sbom:
     runs-on: ubuntu-latest
-    env:
-      HULLMARK_CACHE: ${{ runner.temp }}/hullmark-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,18 +117,18 @@ jobs:
 
       # Install pinned versions of Syft and Hullmark here; see "Install the tools".
 
-      - uses: actions/cache@<pin to a commit SHA> # vX.Y.Z
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/hullmark-cache
           # A cache entry is not replaced once saved, so use a new key for
-          # each run and restore the most recent one.
-          key: hullmark-${{ runner.os }}-${{ github.run_id }}
+          # each run (and re-run) and restore the most recent one.
+          key: hullmark-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: hullmark-${{ runner.os }}-
 
       - name: Prepare the cache directory
         run: |
-          mkdir -p "$HULLMARK_CACHE"
-          chmod 700 "$HULLMARK_CACHE"
+          mkdir -p "$RUNNER_TEMP/hullmark-cache"
+          chmod 700 "$RUNNER_TEMP/hullmark-cache"
 
       - name: Create the SBOM
         run: hullmark --offline sbom generate . -o sbom.cdx.json
@@ -136,13 +137,15 @@ jobs:
         run: hullmark --format markdown sbom inspect sbom.cdx.json >> "$GITHUB_STEP_SUMMARY"
 
       # The cache is used by `vulns` and `check` once they are available:
-      # hullmark --cache-dir "$HULLMARK_CACHE" ...
+      # hullmark --cache-dir "$RUNNER_TEMP/hullmark-cache" ...
 
-      - uses: actions/upload-artifact@<pin to a commit SHA> # vX.Y.Z
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
           path: sbom.cdx.json
 ```
+
+Each run saves a new cache entry. GitHub evicts old entries by itself, when they are not used for a while or when the repository reaches its cache storage limit, so they do not pile up.
 
 `--offline` on `sbom generate` only affects Syft here; do not add it to the lookup step, or the lookups will use only what the cache already holds.
 
