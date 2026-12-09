@@ -93,9 +93,13 @@ pub fn terminal(rules: &RuleSet, report: &Report) -> String {
 }
 
 fn score(report: &Report) -> String {
-    let mut text = if report.applicable_count() + report.unknown.len() == 0 {
-        "Score: no scored rules apply based on your answers.".to_owned()
-    } else {
+    if report.applicable_count() + report.unknown.len() == 0 {
+        return match report.not_applicable {
+            0 => "Score: no scored rules apply based on your answers.".to_owned(),
+            n => format!("Score: none of the {n} scored rules apply, based on your answers."),
+        };
+    }
+    let mut text = {
         format!(
             "Score: {} of {} applicable rules met ({}%).",
             report.met_count(),
@@ -110,11 +114,13 @@ fn score(report: &Report) -> String {
             report.unknown.len()
         );
     }
-    let _ = write!(
-        text,
-        " {} rules do not apply, based on your answers.",
-        report.not_applicable
-    );
+    if report.not_applicable > 0 {
+        let _ = write!(
+            text,
+            " {} rules do not apply, based on your answers.",
+            report.not_applicable
+        );
+    }
     text
 }
 
@@ -216,11 +222,11 @@ fn gap_lines(rules: &RuleSet, item: &Item, s: Style) -> Vec<String> {
                 .map(|a| required.map_or_else(|| s.esc(a), |q| answer_label(q, Some(a), s)))
                 .collect();
             vec![format!(
-                "Your answer: {}. It counts as met only if {} ({}) is answered {}; document the justification there.",
+                "Your answer: \"{}\". It counts as met only if \"{}\" ({}) is answered \"{}\"; document the justification there.",
                 answer_label(rule, Some(answer), s),
                 s.esc(title),
                 s.code(question),
-                labels.join(" or ")
+                labels.join("\" or \"")
             )]
         }
         Status::GapCheck(result) if result.problems.is_empty() => {

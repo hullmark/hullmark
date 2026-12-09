@@ -6,7 +6,7 @@ CRA readiness check
 
 hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.
 
-Score: 5 of 30 applicable rules met (16%). 0 rules do not apply, based on your answers.
+Score: 5 of 30 applicable rules met (16%).
 
 Gaps (25), high severity first:
   [high] annex1.no-known-exploitable-vulns: No known exploitable vulnerabilities at release
@@ -16,7 +16,7 @@ Gaps (25), high severity first:
       Not answered. Question: Does the product use appropriate authentication, identity or access management and report on possible unauthorised access, protect the confidentiality of relevant data at rest and in transit with state of the art mechanisms, and protect data, commands, programs and configuration against unauthorised changes, reporting on corruption?
       See Regulation (EU) 2024/2847: Annex I, Part I(2)(d), Annex I, Part I(2)(e), Annex I, Part I(2)(f).
   [high] annex1.secure-by-default: Secure by default configuration
-      Your answer: Not applicable, justified in the risk assessment. It counts as met only if Documented cybersecurity risk assessment (risk.assessment-documented) is answered Yes; document the justification there.
+      Your answer: "Not applicable, justified in the risk assessment". It counts as met only if "Documented cybersecurity risk assessment" (risk.assessment-documented) is answered "Yes"; document the justification there.
       See Regulation (EU) 2024/2847: Annex I, Part I(2)(b).
   [high] annex1.security-updates: Vulnerabilities can be addressed through security updates
       Not answered. Question: Can the product receive security updates, and where applicable, are automatic security updates on by default, with an easy way to turn them off, a notice to users when updates are available and an option to postpone them temporarily?

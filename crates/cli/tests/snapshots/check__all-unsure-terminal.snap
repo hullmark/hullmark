@@ -6,7 +6,7 @@ CRA readiness check
 
 hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.
 
-Score: 3 of 30 applicable rules met (10%). 0 rules do not apply, based on your answers.
+Score: 3 of 30 applicable rules met (10%).
 
 Gaps (27), high severity first:
   [high] annex1.no-known-exploitable-vulns: No known exploitable vulnerabilities at release

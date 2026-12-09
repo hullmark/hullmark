@@ -111,7 +111,7 @@ fn paid_eu_product_with_a_partly_prepared_project() {
     let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let terminal = stdout(&output);
-    assert!(terminal.contains("Your answer: Not applicable, justified in the risk assessment. It counts as met only if Documented cybersecurity risk assessment (risk.assessment-documented) is answered Yes"), "{terminal}");
+    assert!(terminal.contains("Your answer: \"Not applicable, justified in the risk assessment\". It counts as met only if \"Documented cybersecurity risk assessment\" (risk.assessment-documented) is answered \"Yes\""), "{terminal}");
     assert!(terminal.starts_with("CRA readiness check\n\nhullmark helps you prepare"));
     assert!(terminal.trim_end().ends_with(DISCLAIMER_END));
     assert!(terminal.contains("Score: 5 of 30 applicable rules met (16%)."));
@@ -137,7 +137,7 @@ fn web_only_service_is_outside_the_checklist() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(
         stdout(&output)
-            .contains("Score: no scored rules apply based on your answers. 30 rules do not apply")
+            .contains("Score: none of the 30 scored rules apply, based on your answers.")
     );
 }
 
