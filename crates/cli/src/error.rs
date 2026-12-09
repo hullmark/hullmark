@@ -34,9 +34,9 @@ pub enum CliError {
     Core(hullmark_core::Error),
     /// The subcommand is a placeholder.
     NotImplemented(&'static str),
-    /// A command-line argument contains a control, bidirectional or line
-    /// separator character; it is not passed to the parser, which would
-    /// print it unescaped.
+    /// A command-line argument contains text that would be escaped for the
+    /// terminal; it is not passed to the parser, which would print it
+    /// unescaped.
     UnsafeArgument {
         /// Position of the argument, from 1.
         position: usize,
@@ -91,7 +91,7 @@ impl fmt::Display for CliError {
             Self::NotImplemented(cmd) => write!(f, "`{cmd}` is not implemented yet"),
             Self::UnsafeArgument { position, start } => write!(
                 f,
-                "argument {position} contains a control, bidirectional or line separator character: {start}"
+                "argument {position} contains a control, invisible or bidirectional character, a line separator or a CI log command marker such as `##[`: {start}"
             ),
             Self::NoCacheOffline => {
                 f.write_str("--no-cache cannot be used in offline mode, which reads only the cache")
@@ -178,7 +178,7 @@ impl CliError {
                 "this command is a placeholder in this early version; see CHANGELOG.md for progress"
             }
             Self::UnsafeArgument { .. } => {
-                "remove the character (shown escaped above); for a file whose name contains one, rename the file or pass a link to it with a plain name"
+                "remove the character or marker (shown escaped above); for a file whose name contains one, rename the file or pass a link to it with a plain name"
             }
             Self::NoCacheOffline => {
                 "remove --no-cache, or remove `offline = true` from hullmark.toml (or pass another file with --config)"
@@ -235,7 +235,7 @@ impl CliError {
                 "check the file permissions"
             }
             Self::Core(E::Io { .. }) => {
-                "the file could not be read for the reason above; check the path and that the drive or network share holding it is available"
+                "the file could not be read for the reason above; check that the path names a file or directory that exists and that the drive or network share holding it is available"
             }
             Self::Core(E::NoCacheDir { .. }) => {
                 "pass a cache directory with --cache-dir, or set HOME (LOCALAPPDATA on Windows)"

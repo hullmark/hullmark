@@ -232,6 +232,9 @@ fn assert_clean_stderr(output: &Output) {
             || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
     };
     assert!(!err.chars().any(bad), "{err:?}");
+    for line in err.lines() {
+        assert_eq!(hullmark_core::escape_for_terminal(line), line, "{err}");
+    }
     assert!(
         !err.lines().any(|l| l.trim_start().starts_with("::")),
         "{err}"
@@ -250,6 +253,11 @@ fn arguments_cannot_inject_terminal_or_ci_commands() {
         "\u{2029}injected",
         "\u{202e}injected",
         "\u{85}::error::injected",
+        "x ##[error]injected",
+        "##vso[task.setvariable]injected",
+        "##teamcity[message text='injected']",
+        "a\u{200b}injected",
+        "\u{e0041}injected",
     ];
     for payload in payloads {
         let flag = format!("--{payload}");

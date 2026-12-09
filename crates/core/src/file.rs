@@ -27,13 +27,14 @@ pub enum ReadError {
 ///
 /// The type is checked before the file is opened, so that a FIFO cannot
 /// block, and again on the open handle, which must be the file checked
-/// before. The file is opened with [`open_for_reading`], so a FIFO or a
+/// before. The file is opened with `open_for_reading`, so a FIFO or a
 /// symbolic link swapped in between the check and the open neither blocks
 /// nor is followed where the flags are known; elsewhere the second check
 /// still rejects it (a swapped-in FIFO can then block the open).
 ///
-/// At most `max + 1` bytes are read, so that a growing file cannot make us
-/// read without bound.
+/// A file larger than `max` by its metadata is rejected without opening
+/// it; at most `max + 1` bytes are read, so that a growing file cannot make
+/// us read without bound.
 ///
 /// # Errors
 /// A [`ReadError`] saying why the file was not read.
@@ -63,6 +64,9 @@ pub(crate) fn read_limited_with_metadata(
     }
     if !before.is_file() {
         return Err(ReadError::NotRegular);
+    }
+    if before.len() > max {
+        return Err(ReadError::TooLarge);
     }
     let file = open_for_reading(path, follow_symlinks).map_err(|e| {
         // With `O_NOFOLLOW`, a link swapped in makes the open fail.
@@ -101,7 +105,7 @@ pub(crate) fn read_limited_with_metadata(
 /// # Errors
 /// The error of the open call; opening a symbolic link without following
 /// it fails (`ELOOP` on Linux and macOS).
-pub fn open_for_reading(path: &Path, follow_symlinks: bool) -> io::Result<File> {
+pub(crate) fn open_for_reading(path: &Path, follow_symlinks: bool) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]

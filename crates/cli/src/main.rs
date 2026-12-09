@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, ColorChoice, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
-use hullmark_core::{Config, OutputFormat};
+use hullmark_core::{Config, OutputFormat, escape_for_terminal};
 
 use crate::error::{CliError, Exit};
 
@@ -147,29 +147,19 @@ fn main() -> ExitCode {
     }
 }
 
-/// Characters of an argument that clap could echo unescaped in an error
-/// message and that start new lines in a log, drive the terminal or
-/// reorder the text: control characters (C0, DEL, C1), bidirectional
-/// formatting characters, and the line and paragraph separators.
-fn is_unsafe_in_argument(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-        )
-}
-
 /// Longest start of a rejected argument quoted in the error, in characters.
 const MAX_QUOTED_ARGUMENT: usize = 40;
 
-/// Rejects arguments with characters that clap would print unescaped
-/// (see [`is_unsafe_in_argument`]). The program name is not checked:
-/// clap is given a fixed one. Arguments that are not valid UTF-8 are
-/// checked after lossy conversion and left to clap.
+/// Rejects arguments that [`escape_for_terminal`] would change, because
+/// clap prints arguments in its error messages as they are: control,
+/// bidirectional and invisible characters, line and paragraph separators,
+/// and CI service message markers (`##[`, `##vso[`, ...). The program
+/// name is not checked: clap is given a fixed one. Arguments that are not
+/// valid UTF-8 are checked after lossy conversion and left to clap.
 fn check_arguments(args: &[OsString]) -> Result<(), CliError> {
     for (position, arg) in args.iter().enumerate().skip(1) {
         let text = arg.to_string_lossy();
-        if text.chars().any(is_unsafe_in_argument) {
+        if escape_for_terminal(&text) != text {
             let mut start: String = text.chars().take(MAX_QUOTED_ARGUMENT).collect();
             if start.len() < text.len() {
                 start.push_str("...");
@@ -218,7 +208,7 @@ fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<(), CliError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cli, check_arguments};
+    use super::{Cli, check_arguments, escape_for_terminal};
     use crate::error::{CliError, Exit};
     use clap::CommandFactory;
     use std::ffi::OsString;
@@ -243,6 +233,12 @@ mod tests {
             "\u{2066}x\u{2069}",
             "\u{200f}",
             "\u{61c}",
+            "\u{200b}",
+            "\u{e0041}",
+            "\u{fe0f}",
+            "x ##[error]y",
+            "##vso[task.setvariable]",
+            "##TeamCity[x",
         ];
         for arg in unsafe_args {
             for args in [
@@ -254,12 +250,9 @@ mod tests {
                 assert_eq!(err.exit(), Exit::Usage);
                 let report = err.report();
                 assert_eq!(report.lines().count(), 2, "{report:?}");
-                assert!(
-                    !report
-                        .chars()
-                        .any(|c| c != '\n' && super::is_unsafe_in_argument(c)),
-                    "{report:?}"
-                );
+                for line in report.lines() {
+                    assert_eq!(escape_for_terminal(line), line, "{report:?}");
+                }
                 assert!(report.contains(&format!("argument {}", args.len() - 1)));
             }
         }
@@ -275,6 +268,11 @@ mod tests {
             "--format=json",
         ];
         assert!(check(&args).is_ok());
+        // Emoji sequences with a zero width joiner or a variation selector
+        // are invisible characters too, and are rejected.
+        assert!(check(&["hullmark", "\u{1f469}\u{200d}\u{1f4bb}.json"]).is_err());
+        assert!(check(&["hullmark", "\u{2764}\u{fe0f}.json"]).is_err());
+        assert!(check(&["hullmark", "a#[b", "##x", "a::b"]).is_ok());
         // The program name is not checked; clap gets a fixed one.
         assert!(check(&["a\nb", "check"]).is_ok());
     }
