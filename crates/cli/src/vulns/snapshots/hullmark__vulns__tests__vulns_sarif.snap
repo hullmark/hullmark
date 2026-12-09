@@ -19,12 +19,6 @@ expression: out.stdout
             {
               "level": "warning",
               "message": {
-                "text": "1 component not checked: the product this SBOM describes"
-              }
-            },
-            {
-              "level": "warning",
-              "message": {
                 "text": "1 component not checked: no package URL"
               }
             },
@@ -44,7 +38,7 @@ expression: out.stdout
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "vulns.cdx.json"
+                  "uri": "sbom/handwritten/vulns.cdx.json"
                 }
               }
             }
@@ -64,7 +58,7 @@ expression: out.stdout
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "vulns.cdx.json"
+                  "uri": "sbom/handwritten/vulns.cdx.json"
                 }
               }
             }
@@ -84,7 +78,7 @@ expression: out.stdout
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "vulns.cdx.json"
+                  "uri": "sbom/handwritten/vulns.cdx.json"
                 }
               }
             }
@@ -104,7 +98,7 @@ expression: out.stdout
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "vulns.cdx.json"
+                  "uri": "sbom/handwritten/vulns.cdx.json"
                 }
               }
             }
@@ -124,7 +118,7 @@ expression: out.stdout
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "vulns.cdx.json"
+                  "uri": "sbom/handwritten/vulns.cdx.json"
                 }
               }
             }

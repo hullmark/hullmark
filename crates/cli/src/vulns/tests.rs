@@ -472,9 +472,9 @@ fn sarif_snapshot() {
     let out = run(&Fake::new(), &["--format", "sarif"]);
     assert_safe(&out.stdout);
     assert!(out.stdout.contains("\"version\": \"2.1.0\""));
-    // More than two segments: only the file name.
+    // The relative path as passed.
     assert!(
-        out.stdout.contains("\"uri\": \"vulns.cdx.json\""),
+        out.stdout.contains(&format!("\"uri\": \"{SBOM}\"")),
         "{}",
         out.stdout
     );
@@ -490,10 +490,12 @@ fn artifact_uris_are_relative() {
         (PathBuf::from("sbom.json"), "sbom.json"),
         (PathBuf::from("./out/sbom.cdx.json"), "out/sbom.cdx.json"),
         (PathBuf::from("../sbom.json"), "sbom.json"),
-        (PathBuf::from("a/b/c.json"), "c.json"),
+        (PathBuf::from("a/b/c.json"), "a/b/c.json"),
+        (PathBuf::from("a/../b/c.json"), "c.json"),
         (PathBuf::from("a b/#?%.json"), "a%20b/%23%3F%25.json"),
         (PathBuf::from("."), "."),
-        (cwd.join("x/sbom.json"), "x/sbom.json"),
+        // Absolute: only the file name, also below the current directory.
+        (cwd.join("x/sbom.json"), "sbom.json"),
     ] {
         assert_eq!(artifact_uri(&path), uri, "{}", path.display());
     }

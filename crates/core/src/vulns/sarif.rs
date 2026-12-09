@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use super::{KevState, Level, Match, REASONS, VulnReport, reason_text};
+use crate::osv::SkipReason;
 use crate::text::{escape_for_terminal, escape_json_for_terminal};
 
 /// The `$schema` of the log.
@@ -23,8 +24,10 @@ impl VulnReport {
     ///
     /// One rule per OSV ID and one result per row; withdrawn records are
     /// left out. `invocations[0].toolExecutionNotifications` warns about
-    /// components that were not checked and an unavailable KEV catalog. Every result points to `artifact_uri`, the SBOM file (a
-    /// relative URI reference, see section 3.4.3 of the specification).
+    /// components that were not checked (other than the product the SBOM
+    /// describes) and an unavailable KEV catalog. Every result points to
+    /// `artifact_uri`, the SBOM file (a relative URI reference, see section
+    /// 3.4.3 of the specification).
     /// The level is `error` for critical, high and known exploited
     /// records, `warning` for medium and unknown, `note` for low and none.
     /// GitHub's `security-severity` property carries the CVSS v3 score.
@@ -80,13 +83,16 @@ impl VulnReport {
 fn notifications(report: &VulnReport) -> Vec<Value> {
     let t = &report.summary;
     let mut texts = Vec::new();
-    if t.not_checked > 0 || t.checked == 0 {
+    // The product itself is expected not to be checked; alone it is no
+    // reason for a warning.
+    let skipped = (report.not_checked.iter()).any(|n| n.reason != SkipReason::Product);
+    if t.checked == 0 || skipped {
         texts.push(format!(
             "{} of {} components checked",
             t.checked, t.components
         ));
     }
-    for reason in REASONS {
+    for reason in REASONS.into_iter().filter(|r| *r != SkipReason::Product) {
         let n = (report.not_checked.iter())
             .filter(|c| c.reason == reason)
             .count();

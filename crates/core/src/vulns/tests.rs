@@ -371,7 +371,6 @@ fn sarif_invocation_reports_what_was_not_checked() {
         texts,
         [
             "4 of 7 components checked",
-            "1 component not checked: the product this SBOM describes",
             "1 component not checked: no package URL",
             "1 component not checked: distribution packages are not checked yet",
             "CISA KEV flags unavailable: offline",
