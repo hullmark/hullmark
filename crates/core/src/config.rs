@@ -32,6 +32,8 @@ pub enum OutputFormat {
     Json,
     /// Markdown for documents and pull requests.
     Markdown,
+    /// SARIF 2.1.0 for code scanning; only `vulns` supports it.
+    Sarif,
 }
 
 /// Settings read from `hullmark.toml`. Unknown keys are rejected.
@@ -201,7 +203,7 @@ mod tests {
 
     #[test]
     fn rejects_bad_value_and_syntax() {
-        message(parse("format = \"sarif\"").unwrap_err());
+        message(parse("format = \"html\"").unwrap_err());
         message(parse("offline = [").unwrap_err());
     }
 

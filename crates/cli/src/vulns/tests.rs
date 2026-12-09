@@ -319,11 +319,16 @@ fn hostile_sbom_text_is_escaped_in_every_format() {
         components.join(",")
     );
     std::fs::write(&file, doc).unwrap();
-    for format in ["table", "json"] {
+    for format in ["table", "json", "markdown", "sarif"] {
         let argv = ["hullmark", "--format", format, "vulns", "x.json"];
         let out = check_argv(Fake::new(), &argv, &file);
         assert_safe(&out.stdout);
         assert_safe(&out.stderr.join("\n"));
+        if format == "markdown" {
+            for bad in ["<script>", "](javascript:", "f|g"] {
+                assert!(!out.stdout.contains(bad), "{bad}: {}", out.stdout);
+            }
+        }
         if format == "table" {
             assert!(
                 out.stdout.contains("not checked: \\::error::a"),
@@ -416,4 +421,85 @@ fn quiet_keeps_warnings_but_not_notes() {
         out.stderr
     );
     assert!(!out.stderr.is_empty());
+}
+
+#[test]
+fn markdown_snapshot() {
+    let out = run(&Fake::new(), &["--format", "markdown"]);
+    let md = &out.stdout;
+    assert_safe(md);
+    for bad in [
+        "<script>",
+        "<b>",
+        "<i>",
+        "](javascript:",
+        "javascript:alert",
+    ] {
+        assert!(!md.contains(bad), "{bad}: {md}");
+    }
+    // Every table row has exactly the 8 cell separators of 7 columns.
+    for line in md.lines().filter(|l| l.starts_with('|')) {
+        let unescaped = (line.char_indices())
+            .filter(|(i, c)| *c == '|' && !line[..*i].ends_with('\\'))
+            .count();
+        assert_eq!(unescaped, 8, "{line}");
+    }
+    // The only links are to osv.dev.
+    for (start, _) in md.match_indices("](") {
+        assert!(
+            md[start..].starts_with("](https://osv.dev/vulnerability/"),
+            "{md}"
+        );
+    }
+    insta::assert_snapshot!("vulns_markdown", md);
+}
+
+#[test]
+fn markdown_shows_an_unavailable_catalog() {
+    let fake = Fake::new().kev(404, b"");
+    let out = run(&fake, &["--format", "markdown"]);
+    assert!(
+        out.stdout
+            .contains("> **CISA KEV flags unavailable:** www\\.cisa\\.gov answered"),
+        "{}",
+        out.stdout
+    );
+    assert!(out.stdout.contains("| \\? |"), "{}", out.stdout);
+}
+
+#[test]
+fn sarif_snapshot() {
+    let out = run(&Fake::new(), &["--format", "sarif"]);
+    assert_safe(&out.stdout);
+    assert!(out.stdout.contains("\"version\": \"2.1.0\""));
+    // More than two segments: only the file name.
+    assert!(
+        out.stdout.contains("\"uri\": \"vulns.cdx.json\""),
+        "{}",
+        out.stdout
+    );
+    assert!(!out.stdout.contains("TEST-WITHDRAWN-0001"));
+    assert!(out.stderr.iter().any(|l| l.starts_with("summary: ")));
+    insta::assert_snapshot!("vulns_sarif", out.stdout);
+}
+
+#[test]
+fn artifact_uris_are_relative() {
+    let cwd = std::env::current_dir().unwrap();
+    for (path, uri) in [
+        (PathBuf::from("sbom.json"), "sbom.json"),
+        (PathBuf::from("./out/sbom.cdx.json"), "out/sbom.cdx.json"),
+        (PathBuf::from("../sbom.json"), "sbom.json"),
+        (PathBuf::from("a/b/c.json"), "c.json"),
+        (PathBuf::from("a b/#?%.json"), "a%20b/%23%3F%25.json"),
+        (PathBuf::from("."), "."),
+        (cwd.join("x/sbom.json"), "x/sbom.json"),
+    ] {
+        assert_eq!(artifact_uri(&path), uri, "{}", path.display());
+    }
+    // Outside the current directory: only the file name.
+    let outside = std::env::temp_dir().join("elsewhere").join("sbom.json");
+    if !outside.starts_with(&cwd) {
+        assert_eq!(artifact_uri(&outside), "sbom.json");
+    }
 }

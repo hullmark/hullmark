@@ -591,3 +591,15 @@ mod fake_syft {
         }
     }
 }
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn inspect_does_not_support_sarif() {
+    let output = hullmark()
+        .args(["--format", "sarif", "sbom", "inspect"])
+        .arg(fixture("npm.cdx-1.6.json"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("`sbom` does not support --format sarif"));
+}

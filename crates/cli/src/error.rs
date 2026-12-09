@@ -43,6 +43,8 @@ pub enum CliError {
     },
     /// `--no-cache` with offline mode from `hullmark.toml`.
     NoCacheOffline,
+    /// The command does not support the output format.
+    FormatNotSupported(&'static str, &'static str),
     /// `--fail-on kev` was given, but the CISA KEV catalog is unavailable.
     KevUnavailable,
     /// `--fail-on` was given, but no component could be checked.
@@ -95,6 +97,9 @@ impl fmt::Display for CliError {
                 f,
                 "argument {position} contains a control, invisible or bidirectional character, a line separator or a CI log command marker such as `##[`: {start}"
             ),
+            Self::FormatNotSupported(cmd, format) => {
+                write!(f, "`{cmd}` does not support --format {format}")
+            }
             Self::NoCacheOffline => {
                 f.write_str("--no-cache cannot be used in offline mode, which reads only the cache")
             }
@@ -140,6 +145,7 @@ impl CliError {
         match self {
             Self::NotImplemented(_)
             | Self::UnsafeArgument { .. }
+            | Self::FormatNotSupported(..)
             | Self::NothingChecked
             | Self::NoCacheOffline
             | Self::ToolNotFound(_)
@@ -189,6 +195,9 @@ impl CliError {
             }
             Self::UnsafeArgument { .. } => {
                 "remove the character or marker (shown escaped above); for a file whose name contains one, rename the file or pass a link to it with a plain name"
+            }
+            Self::FormatNotSupported(..) => {
+                "use --format table, json or markdown (SARIF is available for `vulns`), or set another `format` in hullmark.toml"
             }
             Self::NoCacheOffline => {
                 "remove --no-cache, or remove `offline = true` from hullmark.toml (or pass another file with --config)"

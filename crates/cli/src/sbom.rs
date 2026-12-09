@@ -69,6 +69,7 @@ fn inspect(args: &InspectArgs, settings: &Settings) -> Result<(), CliError> {
         OutputFormat::Table => table(&summary),
         OutputFormat::Json => summary.to_json(),
         OutputFormat::Markdown => markdown(&summary),
+        OutputFormat::Sarif => return Err(CliError::FormatNotSupported("sbom inspect", "sarif")),
     };
     emit(text.as_bytes())
 }

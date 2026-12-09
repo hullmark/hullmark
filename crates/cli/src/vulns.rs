@@ -2,7 +2,7 @@
 //! from OSV, with CISA KEV flags.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use hullmark_core::kev;
@@ -159,11 +159,12 @@ fn check(
     let stdout = match settings.format {
         OutputFormat::Table => table(&result),
         OutputFormat::Json => result.to_json(),
-        OutputFormat::Markdown => return Err(CliError::NotImplemented("vulns --format markdown")),
+        OutputFormat::Markdown => markdown::markdown(&result),
+        OutputFormat::Sarif => result.to_sarif(&artifact_uri(&args.target)),
     };
     let fail_on: Vec<FailOn> = args.fail_on.iter().map(|f| FailOn::from(*f)).collect();
     if settings.verbosity != Verbosity::Quiet {
-        if settings.format == OutputFormat::Json {
+        if matches!(settings.format, OutputFormat::Json | OutputFormat::Sarif) {
             stderr.push(format!("summary: {}", result.summary_line()));
         }
         let levels = fail_on.iter().any(|f| *f != FailOn::Kev);
@@ -212,6 +213,48 @@ fn not_checked_counts(report: &VulnReport) -> String {
         "none".to_owned()
     } else {
         counts.join(", ")
+    }
+}
+
+/// The SBOM (or scanned directory) as a relative URI reference for SARIF,
+/// without the paths of this machine: a relative path as given, an
+/// absolute path relative to the current directory if it lies below it;
+/// only the last component if the path is outside the current directory,
+/// contains `..` or has more than two segments (with the current directory
+/// `/` or a home directory, more would reveal the machine's layout). Each segment is percent-encoded,
+/// except for unreserved characters (RFC 3986), and joined with `/`.
+fn artifact_uri(path: &Path) -> String {
+    let cwd = std::env::current_dir().ok();
+    let relative = match cwd.as_deref().and_then(|cwd| path.strip_prefix(cwd).ok()) {
+        Some(inside) => inside,
+        None if path.is_absolute() => path.file_name().map_or(Path::new(""), Path::new),
+        None => path,
+    };
+    let segments: Vec<String> = (relative.components())
+        .filter_map(|c| match c {
+            Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+            Component::ParentDir => Some("..".to_owned()),
+            _ => None,
+        })
+        .map(|segment| {
+            let mut out = String::new();
+            for b in segment.bytes() {
+                if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+                    out.push(char::from(b));
+                } else {
+                    let _ = write!(out, "%{b:02X}");
+                }
+            }
+            out
+        })
+        .collect();
+    if segments.iter().any(|s| s == "..") || segments.len() > 2 {
+        return segments.last().cloned().unwrap_or_else(|| ".".to_owned());
+    }
+    if segments.is_empty() {
+        ".".to_owned()
+    } else {
+        segments.join("/")
     }
 }
 
@@ -371,5 +414,6 @@ fn table(report: &VulnReport) -> String {
     out
 }
 
+mod markdown;
 #[cfg(test)]
 mod tests;

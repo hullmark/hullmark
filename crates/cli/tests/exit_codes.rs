@@ -379,3 +379,23 @@ fn vulns_with_nothing_to_check_says_so() {
     assert_eq!(output.status.code(), Some(0));
     assert!(stderr(&output).contains("warning: 0 of 1 components checked"));
 }
+
+#[test]
+fn sarif_is_only_for_vulns() {
+    let dir = TestDir::new();
+    for args in [
+        &["--format", "sarif", "check"][..],
+        &["--format", "sarif", "init", "--dry-run"],
+        &["--format", "sarif", "sbom", "generate", "."],
+    ] {
+        let output = dir.run(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(
+            stderr(&output).contains("does not support --format sarif"),
+            "{args:?}"
+        );
+    }
+    let dir = TestDir::with_config("format = \"sarif\"\n");
+    let output = dir.run(&["init", "--dry-run"]);
+    assert_eq!(output.status.code(), Some(2));
+}
