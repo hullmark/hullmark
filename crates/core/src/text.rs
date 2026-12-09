@@ -74,6 +74,97 @@ pub fn escape_for_markdown(text: &str) -> String {
     out
 }
 
+/// Escapes untrusted prose for Markdown and keeps it readable: ordinary
+/// punctuation such as `.`, `,`, `(` and `:` is left alone.
+///
+/// The text is first escaped with [`escape_for_terminal`], so it stays on
+/// one line and has no invisible characters or CI service messages. Runs
+/// of whitespace become one space. Then, assuming GitHub Flavored Markdown:
+///
+/// - characters that can start code, emphasis, links, images, HTML,
+///   entities, math, table cells or Jekyll tags (`{`) get a backslash, and
+///   so do marks that start a heading, list, rule or `::` command at the
+///   start of the text;
+/// - a word that could become an automatic link, a mention or an issue
+///   reference (with `@`, `://`, `www.`, `#1` or `GH-1`) is put in a code
+///   span, because these are found in the rendered text, where a backslash
+///   no longer helps. Backquotes in such a word become `'`.
+///
+/// Not for table cells: a `|` in a code span would still end the cell. Use
+/// [`escape_for_markdown`] there.
+pub fn escape_for_markdown_prose(text: &str) -> String {
+    let escaped = escape_for_terminal(text);
+    let mut out = String::with_capacity(escaped.len() + escaped.len() / 8);
+    for (n, word) in escaped.split_whitespace().enumerate() {
+        if n > 0 {
+            out.push(' ');
+        }
+        // Punctuation around a link or mention stays outside the code span.
+        let core = word
+            .trim_start_matches(['(', '[', '{', '"', '\''])
+            .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', '\'']);
+        if is_linked_automatically(core) {
+            let start = word.len() - word.trim_start_matches(['(', '[', '{', '"', '\'']).len();
+            let end = start + core.len();
+            escape_word(&word[..start], false, &mut out);
+            out.push('`');
+            out.push_str(&core.replace('`', "'"));
+            out.push('`');
+            escape_word(&word[end..], false, &mut out);
+        } else {
+            escape_word(word, n == 0, &mut out);
+        }
+    }
+    out
+}
+
+/// Whether GitHub may turn a word, or a part of it, into a link: a URL, an
+/// e-mail address, a mention or an issue reference.
+fn is_linked_automatically(word: &str) -> bool {
+    let lower = word.to_ascii_lowercase();
+    let number_after = |mark: &str| {
+        lower
+            .split(mark)
+            .skip(1)
+            .any(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    lower.contains('@')
+        || lower.contains("://")
+        || lower.contains("www.")
+        || number_after("#")
+        || number_after("gh-")
+}
+
+/// Puts backslashes into one word for [`escape_for_markdown_prose`];
+/// `first` if it is at the start of the text.
+fn escape_word(word: &str, first: bool, out: &mut String) {
+    if first {
+        let digits = word.bytes().take_while(u8::is_ascii_digit).count();
+        if word.starts_with(['#', '-', '+', '=']) || word.starts_with("::") {
+            out.push('\\');
+        } else if digits > 0 && matches!(&word[digits..], "." | ")") {
+            out.push_str(&word[..digits]);
+            out.push('\\');
+            out.push_str(&word[digits..]);
+            return;
+        }
+    }
+    let mut chars = word.chars().peekable();
+    while let Some(c) = chars.next() {
+        let next = chars.peek();
+        let special = match c {
+            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '|' | '~' | '$' | '{' => true,
+            '!' => next == Some(&'['),
+            '&' => next.is_some_and(|n| n.is_ascii_alphanumeric() || *n == '#'),
+            _ => false,
+        };
+        if special {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+}
+
 /// Makes valid JSON text safe to print to a terminal or CI log without
 /// changing the value it parses to.
 ///
@@ -158,7 +249,10 @@ pub(crate) fn is_invisible_or_control(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{escape_for_log_line, escape_for_markdown, escape_for_terminal, snippet};
+    use super::{
+        escape_for_log_line, escape_for_markdown, escape_for_markdown_prose, escape_for_terminal,
+        snippet,
+    };
 
     #[test]
     fn old_workflow_commands_are_broken_anywhere() {
@@ -227,6 +321,73 @@ mod tests {
             "x\\\\n\\|y\\\\u\\{1b\\}"
         );
         assert_eq!(escape_for_markdown("caf\u{e9} 1.0"), "caf\u{e9} 1\\.0");
+    }
+
+    #[test]
+    fn prose_stays_readable_in_markdown() {
+        for text in [
+            "Before each release, are the product's components checked (Annex I, Part I(2)(a))?",
+            "Notes: C/2026/6013, 10 years; e-mail \"x\" - 24-hour R & D! 3.5 a} 100% + 1 = 2",
+            "2026-12-23 is a date. caf\u{e9} C# F# #x hdmi-4 a:b a::b",
+        ] {
+            assert_eq!(escape_for_markdown_prose(text), text);
+        }
+        assert_eq!(escape_for_markdown_prose("  a \u{a0} b "), "a b");
+        assert_eq!(escape_for_markdown_prose(""), "");
+    }
+
+    #[test]
+    fn prose_cannot_add_markdown() {
+        for (text, escaped) in [
+            ("[a](javascript:alert(1))", "\\[a\\](javascript:alert(1))"),
+            ("![a][b]", "\\!\\[a\\]\\[b\\]"),
+            ("<img src=x onerror=a>", "\\<img src=x onerror=a\\>"),
+            (
+                "a | b `c` *d* _e_ ~f~",
+                "a \\| b \\`c\\` \\*d\\* \\_e\\_ \\~f\\~",
+            ),
+            ("&lt; &#x3c; R&D AT& T", "\\&lt; \\&#x3c; R\\&D AT& T"),
+            ("$x$ \\", "\\$x\\$ \\\\"),
+            (
+                "{{ site.x }} {% a %} {: b}",
+                "\\{\\{ site.x }} \\{% a %} \\{: b}",
+            ),
+            ("# a # b", "\\# a # b"),
+            ("- a - b", "\\- a - b"),
+            ("+ a", "\\+ a"),
+            ("--- a", "\\--- a"),
+            ("=== a", "\\=== a"),
+            ("> a", "\\> a"),
+            ("1. a 2. b", "1\\. a 2. b"),
+            ("12) a", "12\\) a"),
+            ("  ::error::a", "\\::error::a"),
+            ("a\n# b", "a\\\\n# b"),
+            ("a\u{202e}b", "a\\\\u\\{202e}b"),
+        ] {
+            assert_eq!(escape_for_markdown_prose(text), escaped, "{text}");
+        }
+        for text in ["##[error]a", "a ##vso[b]", "\u{1b}##[c]@d"] {
+            let escaped = escape_for_markdown_prose(text);
+            assert_eq!(escape_for_terminal(&escaped), escaped, "{text}");
+        }
+    }
+
+    #[test]
+    fn prose_cannot_add_automatic_links() {
+        for (text, escaped) in [
+            ("ask @user, now", "ask `@user`, now"),
+            ("(security@example.com)", "(`security@example.com`)"),
+            ("see https://a.example/b_c.", "see `https://a.example/b_c`."),
+            ("HTTP://a WWW.b.example", "`HTTP://a` `WWW.b.example`"),
+            ("fixes #12 o/r#3 gh-4", "fixes `#12` `o/r#3` `gh-4`"),
+            ("[x](https://a)", "\\[`x](https://a`)"),
+            ("``@a` b", "`''@a'` b"),
+            ("\"@a\"@b\"", "\"`@a\"@b`\""),
+            ("::error::@a", "`::error::@a`"),
+            ("@a\u{200b}`<b>", "`@a\\u{200b}'<b>`"),
+        ] {
+            assert_eq!(escape_for_markdown_prose(text), escaped, "{text}");
+        }
     }
 
     #[test]

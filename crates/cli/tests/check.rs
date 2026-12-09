@@ -89,6 +89,25 @@ fn security_txt(days: u64) -> String {
     )
 }
 
+/// The report without backslash escapes and code spans: what is left can
+/// act as Markdown.
+fn active_markdown(report: &str) -> String {
+    let mut out = String::new();
+    let mut chars = report.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '`' => {
+                chars.find(|c| *c == '`');
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn answers(name: &str) -> String {
     fixtures()
         .join("answers")
@@ -116,6 +135,11 @@ fn paid_eu_product_with_a_partly_prepared_project() {
     assert!(terminal.trim_end().ends_with(DISCLAIMER_END));
     assert!(terminal.contains("Score: 5 of 30 applicable rules met (16%)."));
     insta::assert_snapshot!("paid-eu-terminal", terminal);
+    let report = project.read("CRA-READINESS.md");
+    assert!(report.starts_with("# CRA readiness report\n\n> hullmark helps you prepare"));
+    assert!(report.trim_end().ends_with(DISCLAIMER_END));
+    insta::assert_snapshot!("paid-eu-report", report);
+    assert!(stderr(&output).contains("wrote CRA-READINESS.md"));
 }
 
 #[test]
@@ -123,23 +147,38 @@ fn template_answers_keep_every_obligation() {
     let project = Project::new();
     let output = project.run(&["--init-answers", "answers.toml"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    let output = project.run(&["--answers", "answers.toml"]);
+    let output = project.run(&["--answers", "answers.toml", "--no-output"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(!project.path("CRA-READINESS.md").exists());
     let terminal = stdout(&output);
     assert!(terminal.contains("Score: 3 of 30 applicable rules met (10%)."));
     insta::assert_snapshot!("all-unsure-terminal", terminal);
+    let output = project.run(&[
+        "--answers",
+        "answers.toml",
+        "--format",
+        "markdown",
+        "--no-output",
+    ]);
+    insta::assert_snapshot!("all-unsure-report", stdout(&output));
 }
 
 #[test]
 fn web_only_service_is_outside_the_checklist() {
     let project = Project::new();
-    let output = project.run(&["--answers", &answers("saas.toml"), "--fail-under", "100"]);
+    let output = project.run(&[
+        "--answers",
+        &answers("saas.toml"),
+        "--output",
+        "report.md",
+        "--fail-under",
+        "100",
+    ]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert!(
-        stdout(&output)
-            .contains("Score: none of the 30 scored rules apply, based on your answers.")
-    );
     assert!(stdout(&output).contains("\nGaps (0)\n"));
+    let report = project.read("report.md");
+    assert!(report.contains("Score: none of the 30 scored rules apply, based on your answers."));
+    insta::assert_snapshot!("saas-report", report);
 }
 
 #[test]
@@ -147,7 +186,7 @@ fn fail_under_sets_the_exit_code() {
     let project = Project::new();
     let paid = answers("paid-eu-partial.toml");
     for (threshold, code) in [("16", 0), ("17", 1), ("0", 0)] {
-        let output = project.run(&["--answers", &paid, "--fail-under", threshold]);
+        let output = project.run(&["--answers", &paid, "--no-output", "--fail-under", threshold]);
         assert_eq!(output.status.code(), Some(code), "{threshold}");
         assert!(stdout(&output).contains("Score: 5 of 30"));
     }
@@ -165,7 +204,7 @@ fn drafts_from_init_are_gaps() {
         "Reply within [REPLACE: number] days.\n## Support period\n",
     );
     project.write(".well-known/security.txt", &security_txt(400));
-    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
     let terminal = stdout(&output);
     assert!(
         terminal.contains("SECURITY.md: still contains [REPLACE: placeholders"),
@@ -183,7 +222,7 @@ fn missing_text_and_files_say_what_to_write() {
     let project = Project::new();
     project.write("SECURITY.md", "Support period: until 2031-12.\n");
     std::fs::remove_file(project.path(".well-known/security.txt")).unwrap_or_default();
-    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
     let terminal = stdout(&output);
     for text in [
         "SECURITY.md: does not have a Markdown heading that starts with \"Support period\" (for example \"## Support period\")",
@@ -195,7 +234,7 @@ fn missing_text_and_files_say_what_to_write() {
     for name in ["SECURITY.md", "README.md"] {
         std::fs::remove_file(project.path(name)).unwrap_or_default();
     }
-    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
     let terminal = stdout(&output);
     assert!(
         terminal.contains("One of them should have a Markdown heading that starts with"),
@@ -269,6 +308,41 @@ fn files_are_not_replaced_without_force() {
             .read("answers.toml")
             .contains("\"scope.eu-market\" = \"unsure\"")
     );
+
+    project.write("CRA-READINESS.md", "keep\n");
+    let output = project.run(&["--answers", "answers.toml"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("already exists"));
+    assert_eq!(project.read("CRA-READINESS.md"), "keep\n");
+    let output = project.run(&["--answers", "answers.toml", "--force"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        project
+            .read("CRA-READINESS.md")
+            .starts_with("# CRA readiness report")
+    );
+}
+
+#[test]
+fn the_report_never_replaces_the_answers() {
+    let project = Project::new();
+    let output = project.run(&["--init-answers", "answers.toml"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let before = project.read("answers.toml");
+    for path in ["answers.toml", "./.well-known/../answers.toml"] {
+        let args = ["--answers", "answers.toml", "-o", path];
+        for args in [&args[..], &[&args[..], &["--force"]].concat()] {
+            let output = project.run(args);
+            assert_eq!(output.status.code(), Some(2), "{args:?}");
+            let err = stderr(&output);
+            assert!(err.contains("answers.toml is the answers file"), "{err}");
+        }
+    }
+    assert_eq!(project.read("answers.toml"), before);
+    // The template and the report are different runs.
+    let output = project.run(&["--init-answers", "other.toml", "-o", "report.md"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!project.path("other.toml").exists());
 }
 
 #[test]
@@ -293,8 +367,26 @@ fn overrides_are_shown_and_escaped() {
     assert!(terminal.contains("  vuln.sbom replaced by local.toml"));
     assert!(terminal.lines().all(|l| !l.trim_start().starts_with("::")));
     assert!(!terminal.contains("##[group]"));
+    let report = project.read("CRA-READINESS.md");
+    assert!(report.contains("- `vuln.sbom` replaced by `local.toml`"));
+    let active = active_markdown(&report);
+    assert!(active.contains("Title with"), "{active}");
+    for raw in [
+        "<b", "<script", "<img", "[a", "](", "|", "*this", "&lt", "$", "@", "#123", "www.", "- #",
+        "- - ", "- ::",
+    ] {
+        assert!(!active.contains(raw), "{raw}: {active}");
+    }
+    let urls: Vec<&str> = active.lines().filter(|l| l.contains("://")).collect();
+    assert!(
+        urls.iter().all(|l| l.starts_with("- <https://")),
+        "{urls:?}"
+    );
+    // Ordinary punctuation is not escaped.
+    assert!(report.contains("- What the rule asks: An SBOM is kept with each release.\n"));
+    insta::assert_snapshot!("override-report", report);
     // A rules directory in the project is not read without the flag.
-    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
     assert!(!stdout(&output).contains("--rules-dir"));
 }
 

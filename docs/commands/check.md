@@ -5,8 +5,8 @@ Run the CRA readiness checklist for a project: answer the questions about your p
 The checklist helps you prepare and supports self-assessment. It is not legal advice, and the report does not by itself show that a product meets the Regulation. The report says so at the beginning and at the end.
 
 ```text
-hullmark check [DIR] [--answers FILE] [--init-answers FILE] [--force]
-               [--rules-dir DIR] [--fail-under N]
+hullmark check [DIR] [--answers FILE] [--init-answers FILE] [-o FILE | --no-output]
+               [--force] [--rules-dir DIR] [--fail-under N]
 ```
 
 | Option | Meaning |
@@ -14,11 +14,13 @@ hullmark check [DIR] [--answers FILE] [--init-answers FILE] [--force]
 | `DIR` | Project directory whose files are checked (default: the current directory). |
 | `--answers FILE` | Read the answers from a file instead of asking. Use this in CI. |
 | `--init-answers FILE` | Write a template answers file with every question, its answers and `unsure` everywhere, then stop. |
-| `--force` | Replace an existing template file. Without it, an existing file is an error and nothing is written. |
+| `-o, --output FILE` | Write the Markdown report to FILE (default: `CRA-READINESS.md` in the current directory). It must not be the answers file. |
+| `--no-output` | Do not write the Markdown report. |
+| `--force` | Replace existing files (the report or the template). Without it, an existing file is an error and nothing is written. |
 | `--rules-dir DIR` | Add or replace rules with the `*.toml` files in DIR (see [the rule schema](../../rules/schema.md)). Every added or replaced rule is listed in the report with the name of its file in that directory. Rules are never read from the project or from `hullmark.toml`. |
 | `--fail-under N` | Exit with 1 if the score is below N percent (0 to 100). Without it, `check` exits with 0 even when there are gaps. |
 
-The report is printed to standard output as text. `--format json` and `--format markdown` are not supported yet (exit code 2).
+The report is printed to standard output as text, or as Markdown with `--format markdown`. `--format json` is not supported yet (exit code 2).
 
 ## Questions
 
@@ -71,6 +73,6 @@ The update mechanism and the length of the support period cannot be seen in the 
 
 ## Output and exit codes
 
-The report has no date and no absolute paths, so the same answers and files give the same report. Text from rules is escaped for the terminal and CI logs, because rules from `--rules-dir` are untrusted.
+The report has no date and no absolute paths, so the same answers and files give the same report. Text from rules is escaped for the terminal, CI logs and Markdown, because rules from `--rules-dir` are untrusted. In the Markdown report, URLs, e-mail addresses, `@` mentions and issue numbers in rule text appear as code, so that GitHub does not turn them into links. The Markdown report lists the sources of the rules.
 
-Exit codes: 0 when the report was produced (also with gaps); 1 only with `--fail-under` and a lower score; 2 for usage errors (invalid answers file, no answers without a terminal, an existing template file without `--force`, invalid rules, a project directory that does not exist); 3 when a file cannot be read or written. See [exit codes](../exit-codes.md).
+Exit codes: 0 when the report was produced (also with gaps); 1 only with `--fail-under` and a lower score; 2 for usage errors (invalid answers file, no answers without a terminal, an existing report without `--force`, invalid rules, a project directory that does not exist); 3 when a file cannot be read or written. See [exit codes](../exit-codes.md).

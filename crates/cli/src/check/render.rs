@@ -1,14 +1,15 @@
-//! The readiness report as terminal text.
+//! The readiness report as terminal text and as Markdown.
 //!
 //! Rule text can come from override files and is untrusted: it is escaped
-//! for the terminal (and CI logs). The report has no date
+//! for the terminal (and CI logs) or for Markdown. The report has no date
 //! or absolute path, so that the same inputs give the same report.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use hullmark_core::readiness::{FileProblem, Item, ProblemKind, Report, Status};
 use hullmark_core::rules::{Check, CraRef, Rule, RuleOrigin, Severity};
-use hullmark_core::{RuleSet, escape_for_log_line, escape_for_terminal};
+use hullmark_core::{RuleSet, escape_for_log_line, escape_for_markdown_prose, escape_for_terminal};
 
 const DISCLAIMER: &str = "hullmark helps you prepare for the EU Cyber Resilience Act \
 (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. \
@@ -19,19 +20,24 @@ that a product meets the Regulation.";
 #[derive(Clone, Copy)]
 enum Style {
     Terminal,
+    Markdown,
 }
 
 impl Style {
     fn esc(self, text: &str) -> String {
         match self {
             Self::Terminal => escape_for_terminal(text),
+            Self::Markdown => escape_for_markdown_prose(text),
         }
     }
 
-    /// An id, path or other short token.
+    /// An id, path or other short token. Markdown code spans show their
+    /// content literally, so only line breaks (by escaping) and backquotes
+    /// (which would end the span) are replaced.
     fn code(self, text: &str) -> String {
         match self {
             Self::Terminal => escape_for_terminal(text),
+            Self::Markdown => format!("`{}`", escape_for_terminal(text).replace('`', "'")),
         }
     }
 
@@ -39,6 +45,7 @@ impl Style {
     fn quoted(self, text: &str) -> String {
         match self {
             Self::Terminal => format!("\"{}\"", escape_for_terminal(text)),
+            Self::Markdown => self.code(text),
         }
     }
 }
@@ -99,6 +106,89 @@ pub fn terminal(rules: &RuleSet, report: &Report) -> String {
         );
     }
     let _ = writeln!(out, "\n{DISCLAIMER}");
+    out
+}
+
+/// The report as a Markdown document (`CRA-READINESS.md`).
+pub fn markdown(rules: &RuleSet, report: &Report) -> String {
+    let s = Style::Markdown;
+    let mut out = format!(
+        "# CRA readiness report\n\n> {DISCLAIMER}\n\n## Summary\n\n{}\n",
+        score(report)
+    );
+    overrides(&mut out, rules, s, "- ");
+    out.push_str("\n## Gaps\n\n");
+    out.push_str(if report.gaps.is_empty() {
+        "No gaps among the rules that apply.\n\n"
+    } else {
+        "High severity first.\n\n"
+    });
+    for item in &report.gaps {
+        let rule = item.rule;
+        let _ = writeln!(
+            out,
+            "### {} ({}, {} severity)\n",
+            s.esc(&rule.title),
+            s.code(&rule.id),
+            severity(rule)
+        );
+        for line in gap_lines(rules, item, s) {
+            let _ = writeln!(out, "- {line}");
+        }
+        let _ = writeln!(out, "- What the rule asks: {}", s.esc(&rule.summary));
+        if !rule.evidence.is_empty() {
+            let evidence: Vec<String> = rule.evidence.iter().map(|e| s.esc(e)).collect();
+            let _ = writeln!(out, "- Evidence to keep: {}", evidence.join(" "));
+        }
+        if let Some(notes) = &rule.notes {
+            let _ = writeln!(out, "- Notes: {}", s.esc(notes));
+        }
+        let _ = writeln!(out, "- {}\n", references(rule));
+    }
+    let _ = writeln!(out, "## Met\n");
+    if report.met.is_empty() {
+        out.push_str("None yet.\n");
+    }
+    for item in &report.met {
+        let _ = writeln!(
+            out,
+            "- {} ({}): {}",
+            s.esc(&item.rule.title),
+            s.code(&item.rule.id),
+            met_how(item, s)
+        );
+        for warning in warnings(item, s) {
+            let _ = writeln!(out, "  - Warning: {warning}");
+        }
+    }
+    if !report.unknown.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n## May apply\n\nThese rules depend on questions that are not answered yet.\n"
+        );
+        for rule in &report.unknown {
+            let _ = writeln!(out, "- {} ({})", s.esc(&rule.title), s.code(&rule.id));
+        }
+    }
+    let _ = writeln!(out, "\n## Answers that decide which rules apply\n");
+    for c in &report.context {
+        let _ = writeln!(
+            out,
+            "- {}: {}",
+            s.esc(&c.rule.title),
+            answer_label(c.rule, c.answer, s)
+        );
+    }
+    let _ = writeln!(out, "\n## Sources\n");
+    let sources: BTreeSet<(&str, &str)> = rules
+        .rules()
+        .iter()
+        .map(|r| (r.source.url.as_str(), r.source.retrieved.as_str()))
+        .collect();
+    for (url, retrieved) in sources {
+        let _ = writeln!(out, "- {} (retrieved {})", link(url), s.esc(retrieved));
+    }
+    let _ = writeln!(out, "\n> {DISCLAIMER}");
     out
 }
 
@@ -361,6 +451,19 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
         ProblemKind::Unreadable(kind) => format!("cannot be read ({kind})"),
     };
     format!("{}: {}", s.code(&p.path), s.esc(&what))
+}
+
+/// A source URL as a Markdown link if it is plain, else as escaped text.
+/// Rule validation allows only `https` URLs in printable ASCII.
+fn link(url: &str) -> String {
+    let plain = url
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"-._~:/?#@!$&'()*+,;=%".contains(&b));
+    if plain {
+        format!("<{url}>")
+    } else {
+        escape_for_markdown_prose(url)
+    }
 }
 
 #[cfg(test)]

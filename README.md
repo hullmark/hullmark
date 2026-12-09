@@ -5,7 +5,7 @@ Hullmark is an open-source command-line tool that helps small software and devic
 - [`hullmark sbom`](docs/commands/sbom.md) generates an SBOM (a list of the components in your product) with [Syft](https://github.com/anchore/syft), or summarises a CycloneDX or SPDX JSON file you already have.
 - [`hullmark vulns`](docs/commands/vulns.md) checks those components for known vulnerabilities in [OSV](https://osv.dev) and flags the ones in the [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog.
 - [`hullmark init`](docs/commands/init.md) drafts `SECURITY.md` and `security.txt`.
-- [`hullmark check`](docs/commands/check.md) runs a readiness checklist that supports self-assessment: it asks about your product, checks a few files, and lists the gaps with a reference to the Regulation for each.
+- [`hullmark check`](docs/commands/check.md) runs a readiness checklist that supports self-assessment: it asks about your product, checks a few files, and lists the gaps with a reference to the Regulation for each. The report is also written to `CRA-READINESS.md`.
 
 **Status:** early development. There is no release yet, and the command-line interface will change.
 

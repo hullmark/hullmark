@@ -2,7 +2,7 @@
 source: crates/cli/src/main.rs
 expression: err.to_string()
 ---
-Run the CRA readiness checklist for a project
+Run the CRA readiness checklist for a project and write CRA-READINESS.md
 
 Usage: hullmark check [OPTIONS] [DIR]
 
@@ -12,6 +12,8 @@ Arguments:
 Options:
       --answers <FILE>       Read the answers from FILE instead of asking (for CI)
       --init-answers <FILE>  Write a template answers file with every question to FILE, and stop
+  -o, --output <FILE>        Write the Markdown report to FILE [default: CRA-READINESS.md]
+      --no-output            Do not write the Markdown report
       --force                Replace existing files
       --rules-dir <DIR>      Add or replace rules with the *.toml files in DIR (shown in the report)
       --fail-under <N>       Exit with 1 if the score is below N percent

@@ -30,8 +30,16 @@ pub struct CheckArgs {
     answers: Option<PathBuf>,
 
     /// Write a template answers file with every question to FILE, and stop
-    #[arg(long, value_name = "FILE", conflicts_with_all = ["answers", "fail_under"])]
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["answers", "fail_under", "output", "no_output"])]
     init_answers: Option<PathBuf>,
+
+    /// Write the Markdown report to FILE
+    #[arg(short, long, value_name = "FILE", default_value = "CRA-READINESS.md")]
+    output: PathBuf,
+
+    /// Do not write the Markdown report
+    #[arg(long, conflicts_with = "output")]
+    no_output: bool,
 
     /// Replace existing files
     #[arg(long)]
@@ -66,15 +74,23 @@ pub fn run(args: &CheckArgs, settings: &Settings) -> Result<Exit, CliError> {
         }
         return Ok(Exit::Ok);
     }
-    match settings.format {
+    let render = match settings.format {
+        OutputFormat::Table => render::terminal,
+        OutputFormat::Markdown => render::markdown,
         OutputFormat::Json => return Err(CliError::FormatNotSupported("check", "json")),
-        OutputFormat::Markdown => {
-            return Err(CliError::FormatNotSupported("check", "markdown"));
-        }
         OutputFormat::Sarif => return Err(CliError::FormatNotSupported("check", "sarif")),
-        OutputFormat::Table => {}
-    }
+    };
     let repo = Repo::open(&args.dir)?;
+    let output = (!args.no_output).then_some(args.output.as_path());
+    // Checked before the questions, so that no answers are lost.
+    if let Some(path) = output {
+        if let Some(answers) = &args.answers
+            && same_file(answers, path)
+        {
+            return Err(CliError::ReportOverAnswers(path.to_path_buf()));
+        }
+        check_output(path, args.force)?;
+    }
     let answers = match &args.answers {
         Some(path) => readiness::load_answers(path, &rules)?,
         None if std::io::stdin().is_terminal() => {
@@ -83,11 +99,26 @@ pub fn run(args: &CheckArgs, settings: &Settings) -> Result<Exit, CliError> {
         None => return Err(CliError::NoAnswers),
     };
     let report = readiness::evaluate(&rules, &answers, &repo, SystemTime::now());
-    emit(render::terminal(&rules, &report).as_bytes())?;
+    if let Some(path) = output {
+        write_atomic(
+            path,
+            render::markdown(&rules, &report).as_bytes(),
+            args.force,
+        )?;
+    }
+    emit(render(&rules, &report).as_bytes())?;
+    if let Some(path) = output.filter(|_| !quiet) {
+        eprintln!("wrote {}", shown(path));
+    }
     Ok(match args.fail_under {
         Some(n) if report.percent() < n => Exit::Findings,
         _ => Exit::Ok,
     })
+}
+
+/// Whether two paths name the same existing file, links resolved.
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 fn shown(path: &Path) -> String {

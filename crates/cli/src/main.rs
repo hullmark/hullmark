@@ -44,7 +44,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Run the CRA readiness checklist for a project
+    /// Run the CRA readiness checklist for a project and write CRA-READINESS.md
     Check(check::CheckArgs),
     /// Generate or inspect a software bill of materials (SBOM)
     #[command(subcommand)]
