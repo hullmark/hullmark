@@ -109,11 +109,8 @@ pub fn query(client: &Client, sbom: &Sbom, options: &Options) -> Result<Report> 
     let mut notes = Notes::new(options.offline);
     let mut purls: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (index, component) in sbom.components.iter().enumerate() {
-        if let Some(purl) = other_package_with_product_ref(sbom, component) {
-            notes.warn(format!(
-                "component {} has the product's bom-ref but a different package URL; not checked",
-                quote(&purl.to_string())
-            ));
+        if let Some(warning) = product_ref_warning(sbom, component) {
+            notes.warn(warning);
         }
         let product = component.is_product
             || (sbom.product.as_ref()).is_some_and(|product| product.matches(component));
@@ -363,20 +360,29 @@ fn fetch_one(client: &Client, id: &str, retained: &AtomicUsize) -> Result<Fetch>
     ))
 }
 
-/// The package URL of `component` if the SBOM marks it as the product
-/// ([`Component::is_product`]) but its type, namespace or name differ from
-/// the product's package URL: it is skipped as the product all the same,
-/// and the caller warns about it.
-fn other_package_with_product_ref<'a>(
-    sbom: &Sbom,
-    component: &'a Component,
-) -> Option<&'a crate::purl::Purl> {
-    let product = sbom.product.as_ref()?.purl.as_ref()?;
+/// A warning for a component with a package URL that the SBOM marks as
+/// the product ([`Component::is_product`]) when the SBOM cannot confirm
+/// it: the product has no valid package URL, or one with another type,
+/// namespace or name. The component is skipped as the product all the
+/// same. Another version of the product's package gives no warning: the
+/// `bom-ref` names the product, and its version may differ in the
+/// component list.
+fn product_ref_warning(sbom: &Sbom, component: &Component) -> Option<String> {
     let purl = component.purl.as_ref().filter(|_| component.is_product)?;
+    let quoted = quote(&purl.to_string());
+    let Some(product) = sbom.product.as_ref().and_then(|p| p.purl.as_ref()) else {
+        return Some(format!(
+            "component {quoted} has the product's bom-ref; the product has no package URL; not checked"
+        ));
+    };
     let same = purl.ty() == product.ty()
         && purl.namespace() == product.namespace()
         && purl.name() == product.name();
-    (!same).then_some(purl)
+    (!same).then(|| {
+        format!(
+            "component {quoted} has the product's bom-ref but a different package URL; not checked"
+        )
+    })
 }
 
 /// Collects [`Report::warnings`]: dropped values, cache problems and, in
