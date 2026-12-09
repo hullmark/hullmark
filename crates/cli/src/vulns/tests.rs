@@ -1,0 +1,395 @@
+//! `vulns` over a fake transport that serves recorded OSV responses and a
+//! KEV catalog built from the fixture.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use clap::Parser;
+use hullmark_core::Config;
+use hullmark_core::kev::KEV_URL;
+use hullmark_core::net::{Cache, CacheLocation, Request, Response, Transport, TransportError};
+use hullmark_core::osv::{QUERYBATCH_URL, VULNS_URL};
+use hullmark_core::sbom::Limits;
+
+use super::*;
+use crate::settings::resolve;
+use crate::{Cli, Command};
+
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures");
+const SBOM: &str = "sbom/handwritten/vulns.cdx.json";
+
+fn fixture(path: &str) -> Vec<u8> {
+    std::fs::read(Path::new(ROOT).join(path)).unwrap()
+}
+
+/// The KEV fixture with enough extra entries to pass the lower limit.
+fn kev_catalog() -> Vec<u8> {
+    let text = String::from_utf8(fixture("http/kev/catalog.json")).unwrap();
+    let extra: Vec<String> = (0..1100)
+        .map(|i| format!(
+                r#"{{"cveID":"CVE-2020-{}","dateAdded":"2020-01-01","knownRansomwareCampaignUse":"Unknown"}}"#,
+                10_000 + i
+            ))
+        .collect();
+    text.replace("\"count\": 3", "\"count\": 1103")
+        .replacen(
+            "\"vulnerabilities\": [",
+            &format!("\"vulnerabilities\": [{},", extra.join(",")),
+            1,
+        )
+        .into_bytes()
+}
+
+/// Serves the recorded responses; the KEV reply can be replaced. Counts
+/// requests; with `none`, any request fails the test.
+type Replies = BTreeMap<String, (u16, Vec<u8>)>;
+
+#[derive(Clone)]
+struct Fake {
+    replies: Arc<Mutex<Replies>>,
+    sent: Arc<AtomicUsize>,
+    none: bool,
+}
+
+impl Fake {
+    fn new() -> Self {
+        let mut replies = BTreeMap::new();
+        replies.insert(
+            QUERYBATCH_URL.to_owned(),
+            (200, fixture("http/osv/vulns/querybatch.json")),
+        );
+        for id in [
+            "GHSA-jfh8-c2jp-5v3q",
+            "TEST-V4-0001",
+            "TEST-WITHDRAWN-0001",
+            "TEST-HOSTILE-0001",
+        ] {
+            let body = fixture(&format!("http/osv/vulns/{id}.json"));
+            replies.insert(format!("{VULNS_URL}{id}"), (200, body));
+        }
+        for id in ["GHSA-35jh-r3h4-6jhm", "GHSA-29mw-wpgm-hmr9"] {
+            let body = fixture(&format!("http/osv/{id}.json"));
+            replies.insert(format!("{VULNS_URL}{id}"), (200, body));
+        }
+        replies.insert(KEV_URL.to_owned(), (200, kev_catalog()));
+        Self {
+            replies: Arc::new(Mutex::new(replies)),
+            sent: Arc::new(AtomicUsize::new(0)),
+            none: false,
+        }
+    }
+
+    fn kev(self, status: u16, body: &[u8]) -> Self {
+        (self.replies.lock().unwrap()).insert(KEV_URL.to_owned(), (status, body.to_vec()));
+        self
+    }
+}
+
+#[allow(clippy::panic)] // a request in a test without network must fail it
+impl Transport for Fake {
+    fn send(&self, request: &Request, _: Duration) -> Result<Response, TransportError> {
+        assert!(!self.none, "unexpected request to {}", request.url);
+        self.sent.fetch_add(1, Ordering::SeqCst);
+        let replies = self.replies.lock().unwrap();
+        let Some((status, body)) = replies.get(&request.url) else {
+            panic!("unexpected request to {}", request.url);
+        };
+        Ok(Response {
+            status: *status,
+            headers: Vec::new(),
+            body: body.clone(),
+        })
+    }
+}
+
+/// A fresh directory, removed on drop.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("hullmark-cli-vulns-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Runs `hullmark <argv> vulns <SBOM>` against `fake`, with the cache in
+/// `cache` if given.
+#[allow(clippy::panic)] // test helper
+fn run_with(fake: &Fake, argv: &[&str], cache: Option<&Path>) -> Output {
+    let args = ["hullmark"]
+        .into_iter()
+        .chain(argv.iter().copied())
+        .chain(["vulns", SBOM]);
+    let cli = Cli::try_parse_from(args).unwrap();
+    let Command::Vulns(vulns) = &cli.command else {
+        panic!("not vulns");
+    };
+    let settings = resolve(&cli.global, &Config::default(), None).unwrap();
+    let mut client =
+        Client::with_transport(Box::new(fake.clone()), settings.offline).with_sleep(|_| {});
+    if let Some(dir) = cache {
+        client = client.with_cache(Cache::new(CacheLocation::Flag(dir.to_path_buf())));
+    }
+    let path = Path::new(ROOT).join(SBOM);
+    let (sbom, _) = Sbom::read_file(&path, &Limits::default()).unwrap();
+    check(&client, &sbom, vulns, &settings).unwrap()
+}
+
+fn run(fake: &Fake, argv: &[&str]) -> Output {
+    run_with(fake, argv, None)
+}
+
+fn exit(output: &Output) -> Exit {
+    match &output.exit {
+        Ok(exit) => *exit,
+        Err(err) => err.exit(),
+    }
+}
+
+/// Checks that nothing in `text` can reach a terminal or CI log as a
+/// control sequence or workflow command.
+fn assert_safe(text: &str) {
+    assert!(!text.contains('\u{1b}'), "{text}");
+    assert!(!text.contains("##["), "{text}");
+    assert!(
+        !text.lines().any(|l| l.trim_start().starts_with("::")),
+        "{text}"
+    );
+}
+
+#[test]
+fn table_snapshot() {
+    let out = run(&Fake::new(), &[]);
+    assert_safe(&out.stdout);
+    insta::assert_snapshot!("vulns_table", out.stdout);
+    insta::assert_snapshot!("vulns_table_stderr", out.stderr.join("\n"));
+    assert_eq!(exit(&out), Exit::Ok);
+}
+
+#[test]
+fn json_snapshot() {
+    let out = run(&Fake::new(), &["--format", "json"]);
+    assert_safe(&out.stdout);
+    insta::assert_snapshot!("vulns_json", out.stdout);
+    assert!(out.stdout.starts_with("{\n  \"schema_version\": 1,"));
+    // The hostile text keeps its value in JSON, escaped.
+    assert!(out.stdout.contains("\\u001b[31mred"), "{}", out.stdout);
+    assert!(
+        out.stderr
+            .iter()
+            .any(|l| l.starts_with("summary: 5 OSV records"))
+    );
+}
+
+#[test]
+fn output_is_deterministic() {
+    let a = run(&Fake::new(), &["--format", "json"]);
+    let b = run(&Fake::new(), &["--format", "json"]);
+    assert_eq!(a.stdout, b.stdout);
+}
+
+#[test]
+#[allow(clippy::panic)] // a parse failure must fail the test
+fn fail_on_thresholds() {
+    for (flags, code) in [
+        (&["--fail-on", "critical"][..], Exit::Findings),
+        (&["--fail-on", "kev"], Exit::Findings),
+        (&["--fail-on", "medium"], Exit::Findings),
+    ] {
+        let fake = Fake::new();
+        let args = ["hullmark", "vulns", SBOM]
+            .into_iter()
+            .chain(flags.iter().copied());
+        let cli = Cli::try_parse_from(args).unwrap();
+        let Command::Vulns(vulns) = &cli.command else {
+            panic!("not vulns");
+        };
+        let settings = resolve(&cli.global, &Config::default(), None).unwrap();
+        let client = Client::with_transport(Box::new(fake), false).with_sleep(|_| {});
+        let (sbom, _) = Sbom::read_file(&Path::new(ROOT).join(SBOM), &Limits::default()).unwrap();
+        let out = check(&client, &sbom, vulns, &settings).unwrap();
+        assert_eq!(exit(&out), code, "{flags:?}");
+        if flags[1] != "kev" {
+            assert!(
+                (out.stderr.iter()).any(|l| l.starts_with("note: 1 OSV record with unknown")),
+                "{:?}",
+                out.stderr
+            );
+        }
+    }
+}
+
+#[test]
+fn kev_failure_keeps_the_osv_results() {
+    let fake = Fake::new().kev(404, b"");
+    let out = run(&fake, &[]);
+    let stderr = out.stderr.join("\n");
+    assert!(
+        stderr
+            .contains("warning: KEV flags unavailable: www.cisa.gov answered with HTTP status 404"),
+        "{stderr}"
+    );
+    assert!(out.stdout.contains("GHSA-jfh8-c2jp-5v3q"), "{}", out.stdout);
+    assert!(
+        out.stdout.contains("CISA KEV unavailable"),
+        "{}",
+        out.stdout
+    );
+    assert_eq!(exit(&out), Exit::Ok);
+
+    // A damaged catalog is the same.
+    let damaged = Fake::new().kev(200, b"[]");
+    let out = run(&damaged, &["--format", "json"]);
+    assert!(out.stderr.join("\n").contains("invalid CISA KEV catalog"));
+    assert!(out.stdout.contains("\"status\": \"unknown\""));
+}
+
+#[test]
+fn fail_on_kev_without_the_catalog() {
+    let sbom = Path::new(ROOT).join(SBOM);
+    // Alone: the result is not known, so 3.
+    let argv = ["hullmark", "vulns", SBOM, "--fail-on", "kev"];
+    let out = check_argv(Fake::new().kev(404, b""), &argv, &sbom);
+    assert!(!out.stdout.is_empty());
+    let err = out.exit.unwrap_err();
+    assert!(matches!(err, CliError::KevUnavailable), "{err}");
+    assert_eq!(err.exit(), Exit::Io);
+    assert!(err.report().contains("hint: "));
+    // With another threshold that is reached: 1, with a warning.
+    let argv = [
+        "hullmark",
+        "vulns",
+        SBOM,
+        "--fail-on",
+        "kev",
+        "--fail-on",
+        "high",
+    ];
+    let out = check_argv(Fake::new().kev(404, b""), &argv, &sbom);
+    assert_eq!(exit(&out), Exit::Findings);
+    assert!(
+        (out.stderr.iter()).any(|l| l.starts_with("warning: --fail-on kev could not be checked")),
+        "{:?}",
+        out.stderr
+    );
+}
+
+/// Runs `argv` (with `vulns`) on the SBOM file `sbom` against `fake`.
+#[allow(clippy::panic)] // test helper
+fn check_argv(fake: Fake, argv: &[&str], sbom: &Path) -> Output {
+    let cli = Cli::try_parse_from(argv).unwrap();
+    let Command::Vulns(vulns) = &cli.command else {
+        panic!("not vulns");
+    };
+    let settings = resolve(&cli.global, &Config::default(), None).unwrap();
+    let client = Client::with_transport(Box::new(fake), settings.offline).with_sleep(|_| {});
+    let (sbom, _) = Sbom::read_file(sbom, &Limits::default()).unwrap();
+    check(&client, &sbom, vulns, &settings).unwrap()
+}
+
+#[test]
+fn hostile_sbom_text_is_escaped_in_every_format() {
+    let dir = TempDir::new();
+    let file = dir.0.join("hostile.cdx.json");
+    let names = [
+        "::error::a",
+        "b\\u001b[31mc",
+        "d\\n::warning::e",
+        "f|g <script>h</script> [i](javascript:j) ##[error]k",
+    ];
+    let components: Vec<String> = (names.iter())
+        .map(|n| format!(r#"{{"type":"library","name":"{n}","version":"{n}"}}"#))
+        .collect();
+    let doc = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{}]}}"#,
+        components.join(",")
+    );
+    std::fs::write(&file, doc).unwrap();
+    for format in ["table", "json"] {
+        let argv = ["hullmark", "--format", format, "vulns", "x.json"];
+        let out = check_argv(Fake::new(), &argv, &file);
+        assert_safe(&out.stdout);
+        assert_safe(&out.stderr.join("\n"));
+        if format == "table" {
+            assert!(
+                out.stdout.contains("not checked: \\::error::a"),
+                "{}",
+                out.stdout
+            );
+        }
+        // Nothing was checked: always a warning, exit 0 without --fail-on.
+        assert!(
+            (out.stderr.iter()).any(|l| l.starts_with("warning: 0 of 4 components checked")),
+            "{:?}",
+            out.stderr
+        );
+        assert_eq!(exit(&out), Exit::Ok);
+    }
+    let argv = [
+        "hullmark",
+        "--quiet",
+        "vulns",
+        "x.json",
+        "--fail-on",
+        "high",
+    ];
+    let out = check_argv(Fake::new(), &argv, &file);
+    assert!(out.stderr.iter().any(|l| l.starts_with("warning: 0 of 4")));
+    let err = out.exit.unwrap_err();
+    assert!(matches!(err, CliError::NothingChecked), "{err}");
+    assert_eq!(err.exit(), Exit::Usage);
+}
+
+#[test]
+fn offline_uses_the_cache_of_an_earlier_run() {
+    let dir = TempDir::new();
+    let online = Fake::new();
+    let cache = dir.0.join("cache");
+    let first = run_with(&online, &["--format", "json"], Some(&cache));
+    let requests = online.sent.load(Ordering::SeqCst);
+    assert_eq!(requests, 8, "1 batch, 6 records, 1 catalog");
+
+    let offline = Fake {
+        none: true,
+        ..Fake::new()
+    };
+    let flags = ["--format", "json", "--offline"];
+    let second = run_with(&offline, &flags, Some(&cache));
+    // The same results; only the warnings about cached data differ.
+    let results = |out: &Output| out.stdout.split("\"warnings\"").next().unwrap().to_owned();
+    assert_eq!(results(&first), results(&second));
+    assert!(second.stdout.contains("using cached data from api.osv.dev"));
+    let stderr = second.stderr.join("\n");
+    for host in ["api.osv.dev", "www.cisa.gov"] {
+        assert!(
+            stderr.contains(&format!("warning: using cached data from {host}")),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn quiet_keeps_warnings_but_not_notes() {
+    let fake = Fake::new().kev(404, b"");
+    let out = run(&fake, &["--format", "json", "--quiet"]);
+    assert!(
+        out.stderr.iter().all(|l| l.starts_with("warning: ")),
+        "{:?}",
+        out.stderr
+    );
+    assert!(!out.stderr.is_empty());
+}

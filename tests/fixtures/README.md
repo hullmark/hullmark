@@ -105,6 +105,19 @@ Synthetic parts that test the parser and are not in the real records:
 - `GHSA-29mw-wpgm-hmr9.json`: the repeated alias `CVE-2020-28500` (aliases
   are deduplicated).
 
+### `http/osv/vulns/`
+
+Responses for `sbom/handwritten/vulns.cdx.json`, used by the tests of
+`hullmark vulns`, together with the two lodash records above.
+
+| File | Response to |
+|---|---|
+| `querybatch.json` | `POST /v1/querybatch` for `pkg:cargo/serde@1.0.200`, `pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1`, `pkg:npm/evil@1.0.0`, `pkg:npm/lodash@4.17.20` and `pkg:pypi/jinja2@2.11.2`, in that order |
+| `GHSA-jfh8-c2jp-5v3q.json` | the Log4j record (CVE-2021-44228, in the KEV fixture), reduced |
+| `TEST-V4-0001.json` | a synthetic record with only a CVSS v4 vector and an upstream CVE that is in the KEV fixture |
+| `TEST-WITHDRAWN-0001.json` | a synthetic withdrawn record |
+| `TEST-HOSTILE-0001.json` | a synthetic record with HTML, Markdown links, CI workflow commands, escape sequences and line breaks in its summary, severity, fixed version and references |
+
 ## `http/osv/golden/`
 
 Responses of the live OSV API, recorded verbatim by

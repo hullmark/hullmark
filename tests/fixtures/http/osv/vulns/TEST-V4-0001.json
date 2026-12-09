@@ -1,0 +1,16 @@
+{
+  "id": "TEST-V4-0001",
+  "modified": "2024-01-01T00:00:00Z",
+  "upstream": ["CVE-2021-45046"],
+  "summary": "A synthetic record with only a CVSS v4 vector",
+  "severity": [
+    {"type": "CVSS_V4", "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"},
+    {"type": "Ubuntu", "score": "high"}
+  ],
+  "affected": [
+    {
+      "package": {"ecosystem": "PyPI", "name": "jinja2", "purl": "pkg:pypi/jinja2"},
+      "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.11.3"}]}]
+    }
+  ]
+}

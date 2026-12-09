@@ -1,0 +1,24 @@
+---
+source: crates/cli/src/vulns/tests.rs
+expression: out.stdout
+---
+Component                            Version  Vulnerability                    Aliases         Severity            KEV  Fixed in
+org.apache.logging.log4j/log4j-core  2.14.1   GHSA-jfh8-c2jp-5v3q              CVE-2021-44228  critical 10.0       yes  2.15.0, 2.3.1
+evil                                 1.0.0    TEST-WITHDRAWN-0001 (withdrawn)  -               critical 9.8        no   -
+lodash                               4.17.20  GHSA-35jh-r3h4-6jhm              CVE-2021-23337  high 7.2            no   4.17.21
+lodash                               4.17.20  GHSA-29mw-wpgm-hmr9              CVE-2020-28500  medium 5.3          no   4.17.21
+evil                                 1.0.0    TEST-HOSTILE-0001                -               medium 5.4          no   \::error::1.0.1\n|<i>
+jinja2                               2.11.2   TEST-V4-0001                     -               unknown (CVSS 4.0)  yes  2.11.3
+
+GHSA-29mw-wpgm-hmr9: Regular Expression Denial of Service (ReDoS) in lodash
+GHSA-35jh-r3h4-6jhm: Command Injection in lodash
+GHSA-jfh8-c2jp-5v3q: Remote code injection in Log4j
+TEST-HOSTILE-0001: <script>alert(1)</script> [x](javascript:alert(1)) ##\[error]a ::error::b \u{1b}[31mred | `c` *d* _e_\n::warning::f
+TEST-V4-0001: A synthetic record with only a CVSS v4 vector
+TEST-WITHDRAWN-0001: A synthetic withdrawn record
+
+not checked: pkg:npm/app@1.0.0 - the product this SBOM describes
+not checked: vendored-lib 0.3 - no package URL
+not checked: pkg:deb/debian/curl@7.88.1?distro=debian-12 - distribution packages are not checked yet
+
+Summary: 5 OSV records (aliases not merged) affect 4 of 5 checked components: 1 critical, 1 high, 2 medium, 0 low, 0 none, 1 unknown severity; 2 known exploited (CISA KEV). 3 components not checked. 1 withdrawn record shown but not counted.

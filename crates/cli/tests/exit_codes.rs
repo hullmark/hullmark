@@ -76,7 +76,7 @@ fn version_exits_with_0_and_shows_commit_and_date() {
 fn usage_errors_exit_with_2() {
     hullmark().arg("--no-such-flag").assert().code(2);
     hullmark()
-        .args(["check", "--format", "sarif"])
+        .args(["check", "--format", "html"])
         .assert()
         .code(2);
     hullmark().args(["check", "-q", "-v"]).assert().code(2);
@@ -88,16 +88,11 @@ fn usage_errors_exit_with_2() {
 #[test]
 fn stubs_exit_with_2_and_a_hint() {
     let dir = TestDir::new();
-    for name in ["check", "vulns"] {
-        let output = dir.run(&[name, "--offline", "--no-color", "--format", "json"]);
-        assert_eq!(output.status.code(), Some(2));
-        let err = stderr(&output);
-        assert!(
-            err.contains(&format!("`{name}` is not implemented yet")),
-            "{err}"
-        );
-        assert!(err.contains("hint: "), "{err}");
-    }
+    let output = dir.run(&["check", "--offline", "--no-color", "--format", "json"]);
+    assert_eq!(output.status.code(), Some(2));
+    let err = stderr(&output);
+    assert!(err.contains("`check` is not implemented yet"), "{err}");
+    assert!(err.contains("hint: "), "{err}");
 }
 
 #[test]
@@ -124,7 +119,7 @@ fn broken_config_file_exits_with_2() {
 #[test]
 fn unknown_config_key_exits_with_2() {
     let dir = TestDir::with_config("colour = true\n");
-    let output = dir.run(&["vulns"]);
+    let output = dir.run(&["vulns", "sbom.json"]);
     assert_eq!(output.status.code(), Some(2));
     let err = stderr(&output);
     assert!(err.contains("hullmark.toml"), "{err}");
@@ -134,7 +129,7 @@ fn unknown_config_key_exits_with_2() {
 #[test]
 fn cache_dir_in_the_config_file_exits_with_2() {
     let dir = TestDir::with_config("cache_dir = \".hm\"\n");
-    let output = dir.run(&["vulns"]);
+    let output = dir.run(&["vulns", "sbom.json"]);
     assert_eq!(output.status.code(), Some(2));
     let err = stderr(&output);
     assert!(
@@ -147,13 +142,13 @@ fn cache_dir_in_the_config_file_exits_with_2() {
 #[test]
 fn no_cache_conflicts_with_offline_mode() {
     let dir = TestDir::new();
-    let output = dir.run(&["vulns", "--no-cache", "--offline"]);
+    let output = dir.run(&["vulns", "sbom.json", "--no-cache", "--offline"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("--offline"));
-    let output = dir.run(&["vulns", "--no-cache", "--cache-dir", "c"]);
+    let output = dir.run(&["vulns", "sbom.json", "--no-cache", "--cache-dir", "c"]);
     assert_eq!(output.status.code(), Some(2));
     let dir = TestDir::with_config("offline = true\n");
-    let output = dir.run(&["vulns", "--no-cache"]);
+    let output = dir.run(&["vulns", "sbom.json", "--no-cache"]);
     assert_eq!(output.status.code(), Some(2));
     let err = stderr(&output);
     assert!(
@@ -330,4 +325,57 @@ fn fifo_config_does_not_block() {
         assert_eq!(output.status.code(), Some(2));
         assert!(stderr(&output).contains("not a regular file"));
     }
+}
+
+#[test]
+fn vulns_without_an_sbom_exits_with_2() {
+    let dir = TestDir::new();
+    let output = dir.run(&["vulns", "missing.json", "--offline", "--cache-dir", "c"]);
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(stderr(&output).contains("missing.json"));
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn vulns_offline_without_cached_data_exits_with_3() {
+    let dir = TestDir::new();
+    let sbom = r#"{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [
+        {"type": "library", "name": "lodash", "version": "4.17.20", "purl": "pkg:npm/lodash@4.17.20"}]}"#;
+    std::fs::write(dir.0.join("sbom.json"), sbom).unwrap();
+    let output = dir.run(&["vulns", "sbom.json", "--offline", "--cache-dir", "c"]);
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+    assert!(stderr(&output).contains("no cached data from api.osv.dev"));
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn vulns_with_nothing_to_check_says_so() {
+    let dir = TestDir::new();
+    let sbom = r#"{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [
+        {"type": "library", "name": "vendored", "version": "1.0"}]}"#;
+    std::fs::write(dir.0.join("sbom.json"), sbom).unwrap();
+    let output = dir.run(&["vulns", "sbom.json", "--offline", "--cache-dir", "c"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("not checked: vendored 1.0 - no package URL"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("0 of 1 components checked"), "{stdout}");
+    // No KEV catalog in the cache: a warning, not an error.
+    assert!(stderr(&output).contains("warning: KEV flags unavailable"));
+    let output = dir.run(&[
+        "vulns",
+        "sbom.json",
+        "--offline",
+        "--cache-dir",
+        "c",
+        "--fail-on",
+        "kev",
+    ]);
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(stderr(&output).contains("nothing could be checked"));
+    let output = dir.run(&["vulns", "sbom.json", "--offline", "--cache-dir", "c", "-q"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(stderr(&output).contains("warning: 0 of 1 components checked"));
 }

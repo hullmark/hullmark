@@ -1,0 +1,5 @@
+---
+source: crates/cli/src/vulns/tests.rs
+expression: "out.stderr.join(\"\\n\")"
+---
+warning: 5 of 8 components checked; not checked: 1 (the product this SBOM describes), 1 (no package URL), 1 (distribution packages are not checked yet)

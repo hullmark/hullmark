@@ -8,6 +8,7 @@ mod net;
 mod sbom;
 mod settings;
 mod syft;
+mod vulns;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -47,8 +48,8 @@ enum Command {
     /// Generate or inspect a software bill of materials (SBOM)
     #[command(subcommand)]
     Sbom(sbom::SbomCommand),
-    /// Check SBOM components for known vulnerabilities (not implemented yet)
-    Vulns,
+    /// Check SBOM components for known vulnerabilities (OSV, with CISA KEV flags)
+    Vulns(vulns::VulnsArgs),
     /// Create draft SECURITY.md and .well-known/security.txt files
     Init(init::InitArgs),
 }
@@ -58,7 +59,7 @@ impl Command {
         match self {
             Self::Check => "check",
             Self::Sbom(_) => "sbom",
-            Self::Vulns => "vulns",
+            Self::Vulns(_) => "vulns",
             Self::Init(_) => "init",
         }
     }
@@ -127,7 +128,7 @@ fn main() -> ExitCode {
     let no_color_env = std::env::var_os("NO_COLOR");
     match parse(args, no_color_env.as_deref()) {
         Ok(cli) => match run(&cli, no_color_env.as_deref()) {
-            Ok(()) => Exit::Ok.into(),
+            Ok(exit) => exit.into(),
             Err(err) => {
                 eprint!("{}", err.report());
                 err.exit().into()
@@ -192,7 +193,7 @@ fn parse(args: Vec<OsString>, no_color_env: Option<&OsStr>) -> Result<Cli, clap:
     Cli::from_arg_matches(&matches)
 }
 
-fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<(), CliError> {
+fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<Exit, CliError> {
     let file = match &cli.global.config {
         Some(path) => Config::load(path)?,
         // An empty path means the current directory.
@@ -200,8 +201,9 @@ fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<(), CliError> {
     };
     let settings = settings::resolve(&cli.global, &file, no_color_env)?;
     match &cli.command {
-        Command::Sbom(command) => sbom::run(command, &settings),
-        Command::Init(args) => init::run(args, &settings),
+        Command::Sbom(command) => sbom::run(command, &settings).map(|()| Exit::Ok),
+        Command::Init(args) => init::run(args, &settings).map(|()| Exit::Ok),
+        Command::Vulns(args) => vulns::run(args, &settings),
         other => Err(CliError::NotImplemented(other.name())),
     }
 }

@@ -1,0 +1,264 @@
+---
+source: crates/cli/src/vulns/tests.rs
+expression: out.stdout
+---
+{
+  "schema_version": 1,
+  "summary": {
+    "components": 8,
+    "checked": 5,
+    "not_checked": 3,
+    "records": 5,
+    "affected_components": 4,
+    "critical": 1,
+    "high": 1,
+    "medium": 2,
+    "low": 0,
+    "none": 0,
+    "unknown": 1,
+    "known_exploited": 2,
+    "withdrawn": 1
+  },
+  "kev": {
+    "available": true,
+    "catalog_version": "2026.12.01",
+    "error": null
+  },
+  "findings": [
+    {
+      "id": "GHSA-jfh8-c2jp-5v3q",
+      "aliases": [
+        "CVE-2021-44228"
+      ],
+      "summary": "Remote code injection in Log4j",
+      "severity": {
+        "level": "critical",
+        "score": 10.0,
+        "cvss_version": "3.1",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"
+      },
+      "known_exploited": {
+        "status": "listed",
+        "cve_ids": [
+          "CVE-2021-44228"
+        ],
+        "date_added": "2021-12-10",
+        "ransomware": "known"
+      },
+      "fixed_versions": [
+        "2.15.0",
+        "2.3.1"
+      ],
+      "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+      "components": [
+        {
+          "name": "org.apache.logging.log4j/log4j-core",
+          "version": "2.14.1"
+        }
+      ],
+      "withdrawn": null,
+      "references": [
+        {
+          "type": "ADVISORY",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-44228"
+        }
+      ]
+    },
+    {
+      "id": "TEST-WITHDRAWN-0001",
+      "aliases": [],
+      "summary": "A synthetic withdrawn record",
+      "severity": {
+        "level": "critical",
+        "score": 9.8,
+        "cvss_version": "3.1",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+      },
+      "known_exploited": {
+        "status": "not_listed",
+        "cve_ids": [],
+        "date_added": null,
+        "ransomware": null
+      },
+      "fixed_versions": [],
+      "purl": "pkg:npm/evil@1.0.0",
+      "components": [
+        {
+          "name": "evil",
+          "version": "1.0.0"
+        }
+      ],
+      "withdrawn": "2024-01-02T00:00:00Z",
+      "references": []
+    },
+    {
+      "id": "GHSA-35jh-r3h4-6jhm",
+      "aliases": [
+        "CVE-2021-23337"
+      ],
+      "summary": "Command Injection in lodash",
+      "severity": {
+        "level": "high",
+        "score": 7.2,
+        "cvss_version": "3.1",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H"
+      },
+      "known_exploited": {
+        "status": "not_listed",
+        "cve_ids": [],
+        "date_added": null,
+        "ransomware": null
+      },
+      "fixed_versions": [
+        "4.17.21"
+      ],
+      "purl": "pkg:npm/lodash@4.17.20",
+      "components": [
+        {
+          "name": "lodash",
+          "version": "4.17.20"
+        }
+      ],
+      "withdrawn": null,
+      "references": [
+        {
+          "type": "ADVISORY",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-23337"
+        },
+        {
+          "type": "PACKAGE",
+          "url": "https://github.com/lodash/lodash"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-29mw-wpgm-hmr9",
+      "aliases": [
+        "CVE-2020-28500"
+      ],
+      "summary": "Regular Expression Denial of Service (ReDoS) in lodash",
+      "severity": {
+        "level": "medium",
+        "score": 5.3,
+        "cvss_version": "3.1",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"
+      },
+      "known_exploited": {
+        "status": "not_listed",
+        "cve_ids": [],
+        "date_added": null,
+        "ransomware": null
+      },
+      "fixed_versions": [
+        "4.17.21"
+      ],
+      "purl": "pkg:npm/lodash@4.17.20",
+      "components": [
+        {
+          "name": "lodash",
+          "version": "4.17.20"
+        }
+      ],
+      "withdrawn": null,
+      "references": [
+        {
+          "type": "ADVISORY",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2020-28500"
+        },
+        {
+          "type": "FIX",
+          "url": "https://github.com/lodash/lodash/pull/5065"
+        }
+      ]
+    },
+    {
+      "id": "TEST-HOSTILE-0001",
+      "aliases": [],
+      "summary": "<script>alert(1)</script> [x](javascript:alert(1)) ##\u005berror]a ::error::b \u001b[31mred | `c` *d* _e_\n::warning::f",
+      "severity": {
+        "level": "medium",
+        "score": 5.4,
+        "cvss_version": "3.1",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N"
+      },
+      "known_exploited": {
+        "status": "not_listed",
+        "cve_ids": [],
+        "date_added": null,
+        "ransomware": null
+      },
+      "fixed_versions": [
+        "::error::1.0.1\n|<i>"
+      ],
+      "purl": "pkg:npm/evil@1.0.0",
+      "components": [
+        {
+          "name": "evil",
+          "version": "1.0.0"
+        }
+      ],
+      "withdrawn": null,
+      "references": [
+        {
+          "type": "WEB",
+          "url": "https://example.com/a)](javascript:alert(1)"
+        }
+      ]
+    },
+    {
+      "id": "TEST-V4-0001",
+      "aliases": [],
+      "summary": "A synthetic record with only a CVSS v4 vector",
+      "severity": {
+        "level": "unknown",
+        "score": null,
+        "cvss_version": "4.0",
+        "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
+      },
+      "known_exploited": {
+        "status": "listed",
+        "cve_ids": [
+          "CVE-2021-45046"
+        ],
+        "date_added": "2023-05-01",
+        "ransomware": "unknown"
+      },
+      "fixed_versions": [
+        "2.11.3"
+      ],
+      "purl": "pkg:pypi/jinja2@2.11.2",
+      "components": [
+        {
+          "name": "jinja2",
+          "version": "2.11.2"
+        }
+      ],
+      "withdrawn": null,
+      "references": []
+    }
+  ],
+  "not_checked": [
+    {
+      "name": "app",
+      "version": "1.0.0",
+      "purl": "pkg:npm/app@1.0.0",
+      "reason": "product",
+      "message": "the product this SBOM describes"
+    },
+    {
+      "name": "curl",
+      "version": "7.88.1",
+      "purl": "pkg:deb/debian/curl@7.88.1?distro=debian-12",
+      "reason": "distro_not_supported_yet",
+      "message": "distribution packages are not checked yet"
+    },
+    {
+      "name": "vendored-lib",
+      "version": "0.3",
+      "purl": null,
+      "reason": "no_purl",
+      "message": "no package URL"
+    }
+  ],
+  "warnings": []
+}
