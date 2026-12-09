@@ -1,0 +1,24 @@
+{
+  "queries": [
+    {
+      "package": {
+        "purl": "pkg:golang/github.com/gin-gonic/gin@v1.6.3"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:golang/github.com/google/uuid@v1.6.0"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:golang/golang.org/x/crypto@v0.0.0-20200622213623-75b288015ac9"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:golang/golang.org/x/text@v0.3.5"
+      }
+    }
+  ]
+}

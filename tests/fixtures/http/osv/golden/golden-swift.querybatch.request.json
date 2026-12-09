@@ -1,0 +1,14 @@
+{
+  "queries": [
+    {
+      "package": {
+        "purl": "pkg:swift/github.com/apple/swift-nio-http2@1.19.1"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:swift/github.com/apple/swift-nio@2.29.0"
+      }
+    }
+  ]
+}

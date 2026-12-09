@@ -1,0 +1,44 @@
+{
+  "queries": [
+    {
+      "package": {
+        "purl": "pkg:maven/com.fasterxml.jackson.core/jackson-annotations@2.13.2"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:maven/com.fasterxml.jackson.core/jackson-core@2.13.2"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.2"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:maven/org.apache.commons/commons-lang3@3.11"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:maven/org.apache.commons/commons-text@1.9"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:maven/org.apache.logging.log4j/log4j-api@2.14.1"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:maven/org.yaml/snakeyaml@1.33"
+      }
+    }
+  ]
+}

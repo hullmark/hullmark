@@ -1,0 +1,90 @@
+{
+  "project": "golden-go",
+  "packages": [
+    {
+      "ecosystem": "Go",
+      "name": "github.com/gin-gonic/gin",
+      "version": "1.6.3",
+      "ids": [
+        "GHSA-2c4m-59x9-fr2g",
+        "GHSA-3vp4-m3rf-835h",
+        "GHSA-h395-qcrw-5vmq",
+        "GO-2021-0052",
+        "GO-2023-1737"
+      ]
+    },
+    {
+      "ecosystem": "Go",
+      "name": "github.com/google/uuid",
+      "version": "1.6.0",
+      "ids": []
+    },
+    {
+      "ecosystem": "Go",
+      "name": "golang.org/x/crypto",
+      "version": "0.0.0-20200622213623-75b288015ac9",
+      "ids": [
+        "GHSA-3vm4-22fp-5rfm",
+        "GHSA-45gg-vh54-h5m9",
+        "GHSA-45x7-px36-x8w8",
+        "GHSA-5cgq-3rg8-m6cv",
+        "GHSA-78mq-xcr3-xm33",
+        "GHSA-89gr-r52h-f8rx",
+        "GHSA-8c26-wmh5-6g9v",
+        "GHSA-9m57-25v3-79x9",
+        "GHSA-f5wc-c3c7-36mc",
+        "GHSA-f6x5-jh6r-wrfv",
+        "GHSA-gwc9-m7rh-j2ww",
+        "GHSA-hcg3-q754-cr77",
+        "GHSA-j5w8-q4qc-rx2x",
+        "GHSA-jppx-rxg9-jmrx",
+        "GHSA-q4h4-gmj2-qvw2",
+        "GHSA-qpw4-5x99-6vjp",
+        "GHSA-rm3j-f69w-wqmq",
+        "GHSA-v778-237x-gjrc",
+        "GHSA-vgwf-h737-ff37",
+        "GHSA-w879-237q-wc7r",
+        "GHSA-x527-x647-q7gg",
+        "GO-2021-0227",
+        "GO-2021-0356",
+        "GO-2022-0968",
+        "GO-2023-2402",
+        "GO-2024-2961",
+        "GO-2024-3321",
+        "GO-2025-3487",
+        "GO-2025-4116",
+        "GO-2025-4134",
+        "GO-2025-4135",
+        "GO-2026-5005",
+        "GO-2026-5006",
+        "GO-2026-5013",
+        "GO-2026-5014",
+        "GO-2026-5015",
+        "GO-2026-5016",
+        "GO-2026-5017",
+        "GO-2026-5018",
+        "GO-2026-5019",
+        "GO-2026-5020",
+        "GO-2026-5021",
+        "GO-2026-5033",
+        "GO-2026-5932",
+        "GO-2026-6303",
+        "GO-2026-6354",
+        "GO-2026-6355"
+      ]
+    },
+    {
+      "ecosystem": "Go",
+      "name": "golang.org/x/text",
+      "version": "0.3.5",
+      "ids": [
+        "GHSA-69ch-w2m2-3vjp",
+        "GHSA-ppp9-7jff-5vj2",
+        "GO-2021-0113",
+        "GO-2022-1059",
+        "GO-2026-5970",
+        "GO-2026-6629"
+      ]
+    }
+  ]
+}
