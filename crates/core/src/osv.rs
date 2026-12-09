@@ -37,7 +37,7 @@ use serde::Deserialize;
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 
 use crate::error::{Error, Result};
-use crate::text::snippet;
+use crate::text::{is_invisible_or_control, snippet};
 
 /// Most queries in one `querybatch` request. OSV documents a limit of
 /// 1000 queries per batch: <https://google.github.io/osv.dev/post-v1-querybatch/>.
@@ -292,7 +292,8 @@ pub struct Reference {
     /// `ADVISORY`, `FIX`, `REPORT`, `WEB`, ...
     #[serde(rename = "type")]
     pub kind: String,
-    /// The URL; only `https://` and `http://` URLs are kept.
+    /// The URL; only `https://` and `http://` URLs without whitespace,
+    /// control or invisible characters, `<`, `>` and `"` are kept.
     pub url: String,
 }
 
@@ -489,8 +490,9 @@ pub fn parse_batch(body: &[u8], queries: usize) -> Result<Vec<BatchResult>> {
 /// Aliases and upstream IDs are sorted and deduplicated; invalid ones
 /// (see [`is_valid_id`]) are dropped with a warning, and so are CVSS
 /// entries that do not follow the CVSS grammar (see [`cvss_version`]).
-/// References other than `https://` and `http://` URLs are dropped
-/// without a warning.
+/// References other than `https://` and `http://` URLs, and URLs with
+/// whitespace, control or invisible characters, `<`, `>` or `"`, are
+/// dropped without a warning.
 ///
 /// # Errors
 /// [`Error::OsvResponse`] if the body is not an OSV record, has another
@@ -533,7 +535,10 @@ pub fn parse_vulnerability(body: &[u8], id: &str) -> Result<Parsed> {
     });
     vuln.references.retain(|r| {
         let lower = r.url.get(..8).unwrap_or_default().to_ascii_lowercase();
-        lower.starts_with("https://") || lower.starts_with("http://")
+        (lower.starts_with("https://") || lower.starts_with("http://"))
+            && !(r.url.chars()).any(|c| {
+                c.is_whitespace() || is_invisible_or_control(c) || matches!(c, '<' | '>' | '"')
+            })
     });
     Ok(Parsed {
         vulnerability: vuln,

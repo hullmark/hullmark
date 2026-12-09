@@ -66,6 +66,27 @@ fn parses_a_record_and_ignores_unknown_fields() {
 }
 
 #[test]
+fn references_with_unsafe_characters_are_dropped() {
+    let refs: Vec<String> = [
+        "https://ok.example/a?b=c#d",
+        "https://x.example/a b",
+        "https://x.example/a\\tb",
+        "https://x.example/\\u001b[2J",
+        "https://x.example/\\u202e",
+        "https://x.example/<script>",
+        "https://x.example/a\\\"b",
+        "HTTP://ok.example/",
+    ]
+    .iter()
+    .map(|u| format!(r#"{{"type":"WEB","url":"{u}"}}"#))
+    .collect();
+    let body = format!(r#"{{"id":"X-1","references":[{}]}}"#, refs.join(","));
+    let vuln = parse(body.as_bytes(), "X-1");
+    let urls: Vec<&str> = vuln.references.iter().map(|r| r.url.as_str()).collect();
+    assert_eq!(urls, ["https://ok.example/a?b=c#d", "HTTP://ok.example/"]);
+}
+
+#[test]
 fn aliases_are_sorted_and_deduplicated() {
     let vuln = parse(LODASH_REDOS, "GHSA-29mw-wpgm-hmr9");
     assert_eq!(vuln.aliases, ["CVE-2020-28500"]);
