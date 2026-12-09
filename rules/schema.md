@@ -165,8 +165,13 @@ A declarative description of an automatic check of the repository. The
 `file_contains` matches case-sensitively unless `ignore_case = true`, which
 matches ASCII letters in any case (`text = "Contact:"` then also finds the
 equally valid `contact:` in `security.txt`). With `heading = true` the text
-counts only in a Markdown heading line, a line that starts with `#` after
-leading spaces (such as `## Support period`).
+counts only at the start of a Markdown heading: a line that starts with `#`
+after leading spaces, whose text after the `#` marks, spaces and an optional
+number such as `2.` begins with `text` (`## Support period` and
+`### 2. Support period` count, `## No support period yet` does not). Lines
+inside fenced code blocks (```` ``` ```` or `~~~`) are not headings. The
+check only finds the heading; it does not check what the section says, for
+example whether it gives a month and year.
 
 When checks run, for both types a file will only count if it is a regular file of at most 1 MiB
 inside the repository and does not contain the placeholder `[REPLACE:` left

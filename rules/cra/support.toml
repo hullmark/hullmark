@@ -28,7 +28,7 @@ evidence = ["The product or shop page that shows the end date.", "The user infor
 severity = "high"
 cra_ref = [{ article = 13, paragraph = 19 }, { annex = "II", paragraph = 7 }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "The check only finds a 'Support period' section in the repository, which shows that an end date is defined. The regulation requires the date at the time of purchase and with the product; the check cannot see a shop page or app store listing. Each substantially modified version that is placed on the market needs its own support period."
+notes = "The check only finds a heading that starts with 'Support period' in the repository; it does not check that the section states an end date with month and year. The regulation requires the date at the time of purchase and with the product; the check cannot see a shop page or app store listing. Each substantially modified version that is placed on the market needs its own support period."
 
 [[rule]]
 id = "support.period-length"

@@ -47,12 +47,24 @@ pub(super) fn rule(r: &Rule, user_file: bool) -> Result<(), String> {
                     ));
                 }
                 ident("met_by_requires.question", &condition.question)?;
+                if condition.question == r.id {
+                    return Err("`met_by_requires` refers to the question itself".to_owned());
+                }
                 count("met_by_requires.in", condition.answers.len(), 1)?;
+                let mut listed = BTreeSet::new();
                 for answer in &condition.answers {
                     ident("met_by_requires.in", answer)?;
+                    if !listed.insert(answer.as_str()) {
+                        return Err(format!("`met_by_requires.in`: `{answer}` is listed twice"));
+                    }
                 }
             }
+            let mut listed = BTreeSet::new();
             for answer in &r.met_by {
+                if !listed.insert(answer.as_str()) {
+                    let answer = snippet(answer, MAX_ID);
+                    return Err(format!("`met_by`: `{answer}` is listed twice"));
+                }
                 if !seen.contains(answer.as_str()) {
                     let answer = snippet(answer, MAX_ID);
                     return Err(format!("`met_by`: the question has no answer `{answer}`"));

@@ -250,6 +250,25 @@ fn checks_met_by() {
     );
     let msg = error(&[&question("q", &requires("r", "maybe")), &question("r", "")]);
     assert!(msg.contains("has no answer `maybe`"), "{msg}");
+    let msg = error(&[&question("q", &requires("q", "yes"))]);
+    assert!(msg.contains("refers to the question itself"), "{msg}");
+    let twice = "met_by = [\"yes\", \"yes\"]";
+    assert!(error(&[&question("q", twice)]).contains("`yes` is listed twice"));
+    let twice_in = "met_by = [\"yes\"]\nmet_by_requires = { yes = { question = \"r\", in = [\"no\", \"no\"] } }";
+    let msg = error(&[&question("q", twice_in), &question("r", "")]);
+    assert!(msg.contains("`no` is listed twice"), "{msg}");
+    let empty_in = "met_by = [\"yes\"]\nmet_by_requires = { yes = { question = \"r\", in = [] } }";
+    let msg = error(&[&question("q", empty_in), &question("r", "")]);
+    assert!(msg.contains("at least 1"), "{msg}");
+    let on_check = check(
+        "c",
+        "met_by_requires = { yes = { question = \"r\", in = [\"yes\"] } }",
+    );
+    let msg = error(&[&on_check, &question("r", "")]);
+    assert!(
+        msg.contains("only allowed when `kind` is \"question\""),
+        "{msg}"
+    );
     let not_met =
         "met_by = [\"yes\"]\nmet_by_requires = { no = { question = \"r\", in = [\"yes\"] } }";
     let msg = error(&[&question("q", not_met), &question("r", "")]);
