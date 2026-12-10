@@ -1,0 +1,274 @@
+use super::*;
+use crate::osv::{Finding, LookedUp, Skipped, parse_vulnerability};
+use crate::purl::Purl;
+use crate::sbom::Component;
+
+const KEV: &str = include_str!("../../../../tests/fixtures/http/kev/catalog.json");
+
+fn record(json: &str) -> Vulnerability {
+    let id = serde_json::from_str::<serde_json::Value>(json).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    parse_vulnerability(json.as_bytes(), &id)
+        .unwrap()
+        .vulnerability
+}
+
+fn component(purl: &str) -> Component {
+    Component::from_purl(Purl::parse(purl).unwrap())
+}
+
+/// Components: 0 log4j, 1 lodash 4.17.20, 2 lodash again, 3 the product,
+/// 4 a deb package, 5 without purl, 6 jinja2.
+fn sbom() -> Sbom {
+    let mut product = component("pkg:npm/app@1.0.0");
+    product.is_product = true;
+    Sbom {
+        components: vec![
+            component("pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"),
+            component("pkg:npm/lodash@4.17.20"),
+            component("pkg:npm/lodash@4.17.20?repository_url=https://r.example"),
+            product,
+            component("pkg:deb/debian/curl@7.88.1"),
+            Component::new("vendored"),
+            component("pkg:pypi/jinja2@2.11.2"),
+        ],
+        ..Sbom::default()
+    }
+}
+
+fn report() -> osv::Report {
+    let log4j = record(
+        r#"{"id":"GHSA-jfh8-c2jp-5v3q","aliases":["CVE-2021-44228"],
+        "summary":"Remote code injection in Log4j",
+        "severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"}],
+        "affected":[{"package":{"ecosystem":"Maven","name":"org.apache.logging.log4j:log4j-core",
+          "purl":"pkg:maven/org.apache.logging.log4j/log4j-core"},
+          "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"2.13.0"},{"fixed":"2.15.0"}]}]},
+          {"package":{"ecosystem":"Maven","name":"other","purl":"pkg:maven/x/other"},
+          "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"9.9"}]}]}]}"#,
+    );
+    let lodash = record(
+        r#"{"id":"GHSA-35jh-r3h4-6jhm","aliases":["CVE-2021-23337"],
+        "severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H"}],
+        "affected":[{"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"4.17.21"}]}]}]}"#,
+    );
+    let v4 = record(
+        r#"{"id":"PYSEC-2021-66","upstream":["CVE-2021-45046"],
+        "severity":[{"type":"CVSS_V4","score":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"},
+          {"type":"Ubuntu","score":"high"}],
+        "affected":[{"package":{"ecosystem":"PyPI","name":"Jinja2"},
+          "ranges":[{"type":"GIT","repo":"https://github.com/pallets/jinja",
+            "events":[{"introduced":"0"},{"fixed":"91a404073ba1c8a4a3e2ec4a1a4dc1e2d2b1c7d0"}]},
+            {"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.11.3"},
+            {"introduced":"3.0.0"},{"fixed":"3.0.1"},{"fixed":"2.11.3"}]}]},
+          {"package":{"ecosystem":"PyPI","name":"other"},
+          "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"9"}]}]}]}"#,
+    );
+    let withdrawn = record(
+        r#"{"id":"GHSA-wwww-wwww-wwww","withdrawn":"2024-01-01T00:00:00Z",
+        "severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"}]}"#,
+    );
+    let finding = |vulnerability, packages: Vec<usize>| Finding {
+        vulnerability,
+        packages,
+    };
+    osv::Report {
+        packages: vec![
+            LookedUp {
+                purl: "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1".to_owned(),
+                components: vec![0],
+            },
+            LookedUp {
+                purl: "pkg:npm/lodash@4.17.20".to_owned(),
+                components: vec![1, 2],
+            },
+            LookedUp {
+                purl: "pkg:pypi/jinja2@2.11.2".to_owned(),
+                components: vec![6],
+            },
+        ],
+        findings: vec![
+            finding(lodash, vec![1]),
+            finding(withdrawn, vec![1]),
+            finding(v4, vec![2]),
+            finding(log4j, vec![0]),
+        ],
+        skipped: vec![
+            Skipped {
+                component: 3,
+                reason: SkipReason::Product,
+            },
+            Skipped {
+                component: 4,
+                reason: SkipReason::DistroNotSupportedYet,
+            },
+            Skipped {
+                component: 5,
+                reason: SkipReason::NoPurl,
+            },
+        ],
+        checked: 4,
+        warnings: vec!["a warning".to_owned()],
+    }
+}
+
+fn catalog() -> KevCatalog {
+    KevCatalog::from_json_bytes(KEV.as_bytes()).unwrap()
+}
+
+#[test]
+fn rows_are_sorted_and_flagged() {
+    let catalog = catalog();
+    let r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog));
+    let rows: Vec<(&str, Level, KevState)> = (r.findings.iter())
+        .map(|m| (m.id.as_str(), m.severity.level, m.known_exploited.status))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("GHSA-jfh8-c2jp-5v3q", Level::Critical, KevState::Listed),
+            ("GHSA-wwww-wwww-wwww", Level::Critical, KevState::NotListed),
+            ("GHSA-35jh-r3h4-6jhm", Level::High, KevState::NotListed),
+            // Upstream IDs are matched too.
+            ("PYSEC-2021-66", Level::Unknown, KevState::Listed),
+        ]
+    );
+    let log4j = &r.findings[0];
+    assert_eq!(log4j.severity.score_text().as_deref(), Some("10.0"));
+    assert_eq!(log4j.known_exploited.cve_ids, ["CVE-2021-44228"]);
+    // Only the range of this package.
+    assert_eq!(log4j.fixed_versions, ["2.15.0"]);
+    // No range names the package: none.
+    assert!(r.findings[2].fixed_versions.is_empty());
+    // Matched by ecosystem and normalised name; GIT commits are left out;
+    // the record's order, without duplicates.
+    assert_eq!(r.findings[3].fixed_versions, ["2.11.3", "3.0.1"]);
+    assert_eq!(r.findings[2].components.len(), 2);
+    let v4 = &r.findings[3].severity;
+    assert_eq!((v4.cvss_version, v4.score), (Some("4.0"), None));
+    assert!(v4.vector.as_deref().unwrap().starts_with("CVSS:4.0/"));
+}
+
+#[test]
+fn totals_count_records_and_skip_withdrawn() {
+    let catalog = catalog();
+    let r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog));
+    let t = &r.summary;
+    assert_eq!((t.components, t.checked, t.not_checked), (7, 4, 3));
+    assert_eq!((t.records, t.withdrawn, t.affected_components), (3, 1, 4));
+    assert_eq!((t.critical, t.high, t.unknown), (1, 1, 1));
+    assert_eq!(t.known_exploited, Some(2));
+    assert_eq!(
+        r.summary_line(),
+        "3 OSV records (aliases not merged) affect 4 of 4 checked components: 1 critical, 1 high, 0 medium, 0 low, 0 none, 1 unknown severity; 2 known exploited (CISA KEV). 3 components not checked. 1 withdrawn record shown but not counted."
+    );
+    let reasons: Vec<(String, &str)> = (r.not_checked.iter())
+        .map(|n| (n.label(), n.message))
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            (
+                "pkg:npm/app@1.0.0".to_owned(),
+                "the product this SBOM describes"
+            ),
+            (
+                "pkg:deb/debian/curl@7.88.1".to_owned(),
+                "distribution packages are not checked yet"
+            ),
+            ("vendored".to_owned(), "no package URL"),
+        ]
+    );
+}
+
+#[test]
+fn verdicts() {
+    let catalog = catalog();
+    let r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog));
+    assert_eq!(r.verdict(&[]), Verdict::Pass);
+    assert_eq!(r.verdict(&[FailOn::Critical]), Verdict::Fail);
+    assert_eq!(r.verdict(&[FailOn::Kev]), Verdict::Fail);
+
+    // Without log4j: the critical record left is withdrawn, the unknown
+    // one counts for no level.
+    let mut osv = report();
+    osv.findings.pop();
+    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog));
+    assert_eq!(r.verdict(&[FailOn::Critical]), Verdict::Pass);
+    assert_eq!(r.verdict(&[FailOn::High]), Verdict::Fail);
+    // PYSEC is listed through its upstream CVE.
+    assert_eq!(r.verdict(&[FailOn::Kev]), Verdict::Fail);
+    osv.findings
+        .retain(|f| f.vulnerability.id != "PYSEC-2021-66");
+    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog));
+    assert_eq!(r.verdict(&[FailOn::Kev]), Verdict::Pass);
+    assert_eq!(r.verdict(&[FailOn::Medium, FailOn::Kev]), Verdict::Fail);
+}
+
+#[test]
+fn kev_unavailable_keeps_the_osv_results() {
+    let r = VulnReport::build(&sbom(), &report(), Kev::Unavailable("offline"));
+    assert_eq!(r.findings.len(), 4);
+    assert!((r.findings.iter()).all(|m| m.known_exploited.status == KevState::Unknown));
+    assert_eq!(r.summary.known_exploited, None);
+    assert_eq!(r.kev.error.as_deref(), Some("offline"));
+    assert!(r.summary_line().contains("CISA KEV unavailable"));
+    assert_eq!(r.verdict(&[FailOn::Kev]), Verdict::KevUnavailable);
+    assert_eq!(
+        r.verdict(&[FailOn::Critical, FailOn::Kev]),
+        Verdict::Fail,
+        "another threshold is reached"
+    );
+    assert_eq!(r.verdict(&[FailOn::Critical]), Verdict::Fail);
+}
+
+#[test]
+fn nothing_checked_is_not_no_vulnerabilities() {
+    let osv = osv::Report {
+        skipped: vec![Skipped {
+            component: 5,
+            reason: SkipReason::NoPurl,
+        }],
+        ..osv::Report::default()
+    };
+    let r = VulnReport::build(&sbom(), &osv, Kev::Unavailable("x"));
+    assert!(
+        r.summary_line().starts_with("0 of 7 components checked"),
+        "{}",
+        r.summary_line()
+    );
+}
+
+#[test]
+fn json_has_a_schema_version_and_escapes_text() {
+    let mut osv = report();
+    osv.findings[0].vulnerability.summary = Some("x\u{1b}[2J ##[error]y".to_owned());
+    let catalog = catalog();
+    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog));
+    let json = r.to_json();
+    assert!(!json.contains('\u{1b}') && !json.contains("##["), "{json}");
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(value["schema_version"], 1);
+    assert_eq!(value["findings"][0]["severity"]["score"], 10.0);
+    assert_eq!(value["findings"][0]["known_exploited"]["status"], "listed");
+    assert_eq!(value["not_checked"][0]["reason"], "product");
+    let lodash = &value["findings"][2];
+    assert_eq!(lodash["summary"], "x\u{1b}[2J ##[error]y");
+}
+
+#[test]
+fn several_v3_vectors_take_the_highest_score() {
+    let v = record(
+        r#"{"id":"X-1","severity":[
+        {"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"},
+        {"type":"CVSS_V4","score":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"},
+        {"type":"CVSS_V3","score":"CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]}"#,
+    );
+    let s = Severity::of(&v);
+    assert_eq!(
+        (s.level, s.score, s.cvss_version),
+        (Level::Critical, Some(98), Some("3.0"))
+    );
+}
