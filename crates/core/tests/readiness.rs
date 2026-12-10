@@ -286,6 +286,66 @@ fn links_are_followed_only_inside_the_repository() {
     assert!(result.passed.is_some());
 }
 
+/// Rules where `basis` applies only if `gate` is "yes", and the answer
+/// "na" to `duty` counts only with `basis` = "yes".
+const GATED_RULES: &str = r#"
+[[rule]]
+id = "gate"
+title = "Gate"
+summary = "Decides whether basis applies."
+kind = "question"
+question = "Gate?"
+answers = [{ id = "yes", label = "Yes" }, { id = "no", label = "No" }]
+severity = "low"
+cra_ref = [{ article = 13 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }
+
+[[rule]]
+id = "basis"
+title = "Basis"
+summary = "The justification."
+kind = "question"
+question = "Basis?"
+answers = [{ id = "yes", label = "Yes" }, { id = "no", label = "No" }]
+applies_if = { all = [{ question = "gate", in = ["yes"] }] }
+met_by = ["yes"]
+severity = "low"
+cra_ref = [{ article = 13 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }
+
+[[rule]]
+id = "duty"
+title = "Duty"
+summary = "An obligation."
+kind = "question"
+question = "Duty?"
+answers = [{ id = "yes", label = "Yes" }, { id = "na", label = "Not applicable" }]
+met_by = ["yes", "na"]
+met_by_requires = { na = { question = "basis", in = ["yes"] } }
+severity = "low"
+cra_ref = [{ article = 13 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }
+"#;
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn met_by_requires_needs_a_question_that_applies() {
+    let dir = TestDir::new();
+    let rules_dir = dir.0.join("rules");
+    std::fs::create_dir_all(&rules_dir).unwrap();
+    std::fs::write(rules_dir.join("gated.toml"), GATED_RULES).unwrap();
+    let rules = RuleSet::load_dir(&rules_dir).unwrap();
+    let repo = Repo::open(&dir.repo()).unwrap();
+    let duty_met = |gate: &str| {
+        let given = answers(&[("gate", gate), ("basis", "yes"), ("duty", "na")]);
+        let report = readiness::evaluate(&rules, &given, &repo, now());
+        report.met.iter().any(|i| i.rule.id == "duty")
+    };
+    assert!(duty_met("yes"));
+    // `basis` is answered "yes" but does not apply: the condition fails.
+    assert!(!duty_met("no"));
+}
+
 #[test]
 fn the_repository_must_be_a_directory() {
     let dir = TestDir::new();

@@ -167,10 +167,15 @@ pub fn evaluate<'a>(
                     (None, None) => Status::NotAnswered,
                     (None, Some(answer)) if rule.met_by.iter().any(|m| m == answer) => {
                         match rule.met_by_requires.get(answer) {
+                            // As in `applies_if`: the question applies and
+                            // has one of the answers.
                             Some(c)
-                                if answers
+                                if !(rules
                                     .get(&c.question)
-                                    .is_none_or(|a| !c.answers.contains(a)) =>
+                                    .is_some_and(|q| applies(q) == Applicability::Applies)
+                                    && answers
+                                        .get(&c.question)
+                                        .is_some_and(|a| c.answers.contains(a))) =>
                             {
                                 Status::GapRequires {
                                     answer: answer.to_owned(),

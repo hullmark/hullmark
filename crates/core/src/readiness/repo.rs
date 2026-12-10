@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::error::{Error, Result};
-use crate::file::{ReadError, read_limited};
+use crate::file::{ReadError, read_limited_verified};
 use crate::policy::PLACEHOLDER;
 use crate::rules::Check;
 use crate::security_txt;
@@ -178,15 +178,25 @@ impl Repo {
         if !real.starts_with(&self.root) {
             return Err(ProblemKind::OutsideRepository);
         }
-        // `real` has no links left; one swapped in now is refused, and the
-        // path is resolved again after reading, in case a directory on it
-        // was replaced by a link in between.
-        match read_limited(&real, MAX_CHECKED_FILE_SIZE, false) {
-            Ok(bytes) => match std::fs::canonicalize(&real) {
+        // `real` has no links left; a final link swapped in now is refused.
+        // A directory on the path can still be swapped for a link between
+        // the check and the open: on Linux the opened file's own path
+        // (from /proc) must be inside the repository; elsewhere the path
+        // is resolved again after reading, which is only best effort.
+        let outside = std::cell::Cell::new(false);
+        let verify = |file: &std::fs::File| {
+            let inside = opened_inside(file, &self.root);
+            outside.set(!inside);
+            inside
+        };
+        match read_limited_verified(&real, MAX_CHECKED_FILE_SIZE, false, verify) {
+            Ok(_) if outside.get() => Err(ProblemKind::OutsideRepository),
+            Ok((bytes, _)) => match std::fs::canonicalize(&real) {
                 Ok(again) if again == real && again.starts_with(&self.root) => Ok(Some(bytes)),
                 Ok(_) => Err(ProblemKind::OutsideRepository),
                 Err(e) => Err(ProblemKind::Unreadable(e.kind())),
             },
+            Err(ReadError::Changed) if outside.get() => Err(ProblemKind::OutsideRepository),
             Err(ReadError::NotFound) => Ok(None),
             Err(ReadError::NotRegular) => Err(ProblemKind::NotRegular),
             Err(ReadError::TooLarge) => Err(ProblemKind::TooLarge),
@@ -196,6 +206,23 @@ impl Repo {
             Err(ReadError::Io(e)) => Err(ProblemKind::Unreadable(e.kind())),
         }
     }
+}
+
+/// Whether the opened file lies inside `root`, by the path the kernel has
+/// for the open file. Without `/proc` (or on other systems) this cannot
+/// be checked and the caller's checks of the path name have to do.
+#[cfg(target_os = "linux")]
+fn opened_inside(file: &std::fs::File, root: &Path) -> bool {
+    use std::os::fd::AsRawFd;
+    match std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())) {
+        Ok(path) => path.starts_with(root),
+        Err(_) => true,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn opened_inside(_file: &std::fs::File, _root: &Path) -> bool {
+    true
 }
 
 /// Whether an error means that a path does not exist: a missing file or a
