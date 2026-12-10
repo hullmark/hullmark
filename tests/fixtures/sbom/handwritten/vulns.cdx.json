@@ -1,0 +1,24 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "app",
+      "name": "app",
+      "version": "1.0.0",
+      "purl": "pkg:npm/app@1.0.0"
+    }
+  },
+  "components": [
+    {"type": "application", "bom-ref": "app", "name": "app", "version": "1.0.0", "purl": "pkg:npm/app@1.0.0"},
+    {"type": "library", "name": "lodash", "version": "4.17.20", "purl": "pkg:npm/lodash@4.17.20"},
+    {"type": "library", "group": "org.apache.logging.log4j", "name": "log4j-core", "version": "2.14.1", "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"},
+    {"type": "library", "name": "jinja2", "version": "2.11.2", "purl": "pkg:pypi/jinja2@2.11.2"},
+    {"type": "library", "name": "evil", "version": "1.0.0", "purl": "pkg:npm/evil@1.0.0"},
+    {"type": "library", "name": "curl", "version": "7.88.1", "purl": "pkg:deb/debian/curl@7.88.1?distro=debian-12"},
+    {"type": "library", "name": "vendored-lib", "version": "0.3"},
+    {"type": "library", "name": "serde", "version": "1.0.200", "purl": "pkg:cargo/serde@1.0.200"}
+  ]
+}

@@ -1,0 +1,86 @@
+# `hullmark vulns`
+
+Check the components of an SBOM for known vulnerabilities in the [OSV](https://osv.dev) database, and flag those that the [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog lists as exploited.
+
+```text
+hullmark vulns PATH [--fail-on LEVEL]... [--max-size MIB] [--format table|json]
+```
+
+`PATH` is a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM file, or a directory. For a directory, an SBOM is generated with Syft first, exactly as [`sbom generate`](sbom.md#sbom-generate) does (Syft must be installed; it is never downloaded).
+
+What is sent over the network, and what never is, is described in [privacy](../privacy.md): the package URLs of the components go to OSV, and the KEV catalog is downloaded as a whole. Both go through the cache, so `--offline` works with the data of an earlier run of the same SBOM.
+
+## Output
+
+A table on standard output (`--format table`, the default), one row per OSV record and package:
+
+```console
+$ hullmark vulns sbom.json
+Component                            Version  Vulnerability                    Aliases         Severity            KEV  Fixed in
+org.apache.logging.log4j/log4j-core  2.14.1   GHSA-jfh8-c2jp-5v3q              CVE-2021-44228  critical 10.0       yes  2.15.0, 2.3.1
+evil                                 1.0.0    TEST-WITHDRAWN-0001 (withdrawn)  -               critical 9.8        no   -
+lodash                               4.17.20  GHSA-35jh-r3h4-6jhm              CVE-2021-23337  high 7.2            no   4.17.21
+lodash                               4.17.20  GHSA-29mw-wpgm-hmr9              CVE-2020-28500  medium 5.3          no   4.17.21
+jinja2                               2.11.2   TEST-V4-0001                     -               unknown (CVSS 4.0)  yes  2.11.3
+
+GHSA-29mw-wpgm-hmr9: Regular Expression Denial of Service (ReDoS) in lodash
+GHSA-35jh-r3h4-6jhm: Command Injection in lodash
+GHSA-jfh8-c2jp-5v3q: Remote code injection in Log4j
+TEST-V4-0001: A synthetic record with only a CVSS v4 vector
+TEST-WITHDRAWN-0001: A synthetic withdrawn record
+
+not checked: pkg:npm/app@1.0.0 - the product this SBOM describes
+not checked: vendored-lib 0.3 - no package URL
+not checked: pkg:deb/debian/curl@7.88.1?distro=debian-12 - distribution packages are not checked yet
+
+Summary: 5 OSV records (aliases not merged) affect 4 of 5 checked components: 1 critical, 1 high, 2 medium, 0 low, 0 none, 1 unknown severity; 2 known exploited (CISA KEV). 3 components not checked. 1 withdrawn record shown but not counted.
+```
+
+The example is the output for the test SBOM `tests/fixtures/sbom/handwritten/vulns.cdx.json` with recorded OSV responses (see `crates/cli/src/vulns/snapshots/`). One row and its summary line, for a synthetic record with hostile text that the tests use, are left out here; the summary line still counts it. `TEST-*` records are synthetic.
+
+- **Rows** are sorted by severity (critical first, `unknown` last), then by vulnerability ID and package URL, so the same data always gives the same output.
+- **Aliases** are other IDs of the same record, such as CVE IDs. Records that are aliases of each other (for example a GitHub and a PyPI advisory for one CVE) are not merged yet: each is its own row and is counted on its own, and the summary says "OSV records", not vulnerabilities.
+- **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name. `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
+- **Not checked** lists every component that was not looked up, with the reason: the product the SBOM describes, no package URL, no version in the package URL, Linux distribution packages (`deb`, `rpm`, `apk`, not supported yet), or a package type OSV does not cover. The product is always listed; for the other reasons the first 20 components are listed with a count of the rest, and `--format json` lists all. "0 checked" is not "no vulnerabilities": if nothing was looked up, the summary says so, and a warning on standard error (also with `--quiet`) gives the counts; with `--fail-on`, `vulns` then exits with 2, because no threshold can be decided.
+- **Summary**: the last line. Counts are per OSV record, not per row.
+
+`--format json` prints the same data as one JSON object with `"schema_version": 1` (the version changes when fields are removed or change meaning; new fields may be added). It has `summary` (the counts), `kev` (whether the catalog was available, its version, or the error), `findings` (one entry per row, with `severity` as `level`, `score`, `cvss_version` and `vector`, `known_exploited` as `status` `listed`, `not_listed` or `unknown` with the matching CVE IDs, date added and known ransomware use, `fixed_versions`, `purl`, `components`, `withdrawn` and the `references` from OSV), `not_checked` (every component, with `reason` and `message`) and `warnings`.
+
+Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted. In the table it is printed with control and invisible characters escaped and CI service messages broken up, as described in [exit codes](../exit-codes.md). In JSON it keeps its value, with control characters and the `[` of CI service messages written as `\u` escapes. With `--format json` the summary line goes to standard error, unless `--quiet`.
+
+## Severity
+
+The level comes from the CVSS v3.0 or v3.1 base score, which hullmark computes from the vector with the formulas of the [CVSS v3.1 specification](https://www.first.org/cvss/v3.1/specification-document): critical 9.0 to 10.0, high 7.0 to 8.9, medium 4.0 to 6.9, low 0.1 to 3.9, none 0.0. If a record has several v3 vectors, the highest score counts. CVSS 3.0 vectors are computed with the rounding of CVSS 3.1, which can differ by 0.1 from a CVSS 3.0 calculator in rare cases.
+
+Records with only a CVSS v2 or v4 vector, or none, have the level `unknown`; the table shows the CVSS version and JSON the vector. CVSS v4 scores are not computed yet. Other severity entries in OSV records (such as Ubuntu's) are not used.
+
+## Known exploited (KEV)
+
+A record is flagged when its ID, one of its aliases or one of its upstream IDs is a CVE in the KEV catalog. The `KEV` column shows `yes`, `no`, or `?` when the catalog is unavailable.
+
+If the catalog cannot be downloaded or read (network error, offline without a cached copy, a damaged or implausibly short catalog), the OSV results are still printed, without KEV flags, and a warning on standard error says so: `warning: KEV flags unavailable: ...`. The summary then says "known exploitation unknown (CISA KEV unavailable)".
+
+## Withdrawn records
+
+OSV keeps records that were withdrawn (for example because the report was wrong). They are shown, marked `(withdrawn)`, so that you can see why a scanner might have reported them, but they are not counted in the summary and never fail `--fail-on`.
+
+## `--fail-on` and exit codes
+
+Without `--fail-on`, `vulns` exits with 0 when the lookup finished, whatever it found. With `--fail-on`, it exits with 1 if a record that is not withdrawn reaches a threshold:
+
+| `--fail-on` | Fails on |
+|---|---|
+| `critical` | a critical record |
+| `high` | a critical or high record |
+| `medium` | a critical, high or medium record |
+| `kev` | a record in the KEV catalog |
+
+The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails. Records with the level `unknown` reach no level threshold; when there are such records, a note on standard error gives their number, so that you can review them.
+
+`--fail-on kev` needs the catalog. If it is unavailable and another threshold is reached, `vulns` exits with 1 and a warning says that KEV could not be checked. If no other threshold is reached, hullmark cannot say that no record is known to be exploited, so it prints the results and then exits with 3 (network or I/O error).
+
+Other errors: an SBOM that cannot be read exits with 2; a failed OSV lookup (network error, an error status, a response that cannot be parsed or exceeds a limit, data missing from the cache in offline mode) exits with 3, and nothing is printed on standard output. See [exit codes](../exit-codes.md).
+
+## Warnings
+
+Warnings go to standard error, also with `--quiet`: components that were not checked (`warning: N of M components checked; not checked: ...`, with the count per reason; not for the product the SBOM describes alone, which is expected not to be checked), values OSV sent that were dropped, the age of cached data in offline mode, cache problems, problems in the KEV catalog, and an unavailable catalog. Except the first, they are also in the `warnings` of the JSON output. Problems found while reading the SBOM are printed unless `--quiet`.

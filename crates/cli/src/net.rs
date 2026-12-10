@@ -11,10 +11,6 @@ use crate::settings::Settings;
 
 /// A client that follows offline mode and uses the cache from the settings
 /// (none with `--no-cache`).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by `vulns` and `check` once they exist")
-)]
 pub fn client(settings: &Settings) -> Client {
     let client = Client::new(settings.offline);
     match &settings.cache {
@@ -28,7 +24,7 @@ pub fn client(settings: &Settings) -> Client {
 /// standard error, also with `--quiet`.
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "used by `vulns` and `check` once they exist")
+    expect(dead_code, reason = "used by `check` once it exists")
 )]
 pub fn fetch(
     client: &Client,
@@ -41,7 +37,7 @@ pub fn fetch(
 /// [`fetch`] with the warnings written to `out`.
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "used by `vulns` and `check` once they exist")
+    expect(dead_code, reason = "used by `check` once it exists")
 )]
 fn fetch_to(
     client: &Client,

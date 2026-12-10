@@ -12,8 +12,6 @@ pub enum Exit {
     /// Success.
     Ok = 0,
     /// Findings above the threshold.
-    // Not returned yet: `check` and `vulns` will use it once implemented.
-    #[allow(dead_code)]
     Findings = 1,
     /// Usage or configuration error.
     Usage = 2,
@@ -45,6 +43,10 @@ pub enum CliError {
     },
     /// `--no-cache` with offline mode from `hullmark.toml`.
     NoCacheOffline,
+    /// `--fail-on kev` was given, but the CISA KEV catalog is unavailable.
+    KevUnavailable,
+    /// `--fail-on` was given, but no component could be checked.
+    NothingChecked,
     /// A program the command needs is not in `PATH`.
     ToolNotFound(&'static str),
     /// An external program could not be run, failed or timed out.
@@ -96,6 +98,12 @@ impl fmt::Display for CliError {
             Self::NoCacheOffline => {
                 f.write_str("--no-cache cannot be used in offline mode, which reads only the cache")
             }
+            Self::NothingChecked => f.write_str(
+                "nothing could be checked: no component of the SBOM was looked up (see the warning above), so --fail-on cannot be decided",
+            ),
+            Self::KevUnavailable => f.write_str(
+                "--fail-on kev cannot be checked: the CISA KEV catalog is unavailable (see the warning above), and no other threshold is reached",
+            ),
             Self::ToolNotFound(tool) => write!(f, "`{tool}` was not found in PATH"),
             Self::ToolFailed { message, .. } => f.write_str(message),
             Self::ToolWorkdir(source) => write!(
@@ -132,6 +140,7 @@ impl CliError {
         match self {
             Self::NotImplemented(_)
             | Self::UnsafeArgument { .. }
+            | Self::NothingChecked
             | Self::NoCacheOffline
             | Self::ToolNotFound(_)
             | Self::NotADirectory(_)
@@ -155,6 +164,7 @@ impl CliError {
             | Self::Core(E::RulesInvalid { .. })
             | Self::Core(E::RuleInvalid { .. }) => Exit::Usage,
             Self::ToolFailed { .. }
+            | Self::KevUnavailable
             | Self::ToolWorkdir(_)
             | Self::Write { .. }
             | Self::Core(E::Io { .. })
@@ -182,6 +192,12 @@ impl CliError {
             }
             Self::NoCacheOffline => {
                 "remove --no-cache, or remove `offline = true` from hullmark.toml (or pass another file with --config)"
+            }
+            Self::NothingChecked => {
+                "components need a package URL with a version of an ecosystem OSV covers; regenerate the SBOM (for example with `hullmark sbom generate`) or check the SBOM you meant"
+            }
+            Self::KevUnavailable => {
+                "the results above have no KEV flags; try again when www.cisa.gov can be reached (in offline mode, run once without --offline to cache the catalog)"
             }
             Self::ToolNotFound(_) => {
                 "install Syft (https://github.com/anchore/syft#installation) and make sure it is in PATH, or create the SBOM with another tool and run `hullmark sbom inspect` on it"

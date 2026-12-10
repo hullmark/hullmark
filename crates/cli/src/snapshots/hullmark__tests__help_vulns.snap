@@ -2,12 +2,17 @@
 source: crates/cli/src/main.rs
 expression: err.to_string()
 ---
-Check SBOM components for known vulnerabilities (not implemented yet)
+Check SBOM components for known vulnerabilities (OSV, with CISA KEV flags)
 
-Usage: hullmark vulns [OPTIONS]
+Usage: hullmark vulns [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>  SBOM file (CycloneDX or SPDX JSON), or a directory to scan with Syft
 
 Options:
-  -h, --help  Print help
+      --fail-on <LEVEL>  Exit with 1 if a vulnerability is at least this severe, or is known to be exploited (CISA KEV); may be repeated [possible values: critical, high, medium, kev]
+      --max-size <MIB>   Largest SBOM to read, in MiB [default: 50]
+  -h, --help             Print help
 
 Global options:
       --format <FORMAT>   Output format [default: table] [possible values: table, json, markdown]

@@ -1,0 +1,9 @@
+{
+  "results": [
+    {},
+    {"vulns": [{"id": "GHSA-jfh8-c2jp-5v3q"}]},
+    {"vulns": [{"id": "TEST-HOSTILE-0001"}, {"id": "TEST-WITHDRAWN-0001"}]},
+    {"vulns": [{"id": "GHSA-35jh-r3h4-6jhm"}, {"id": "GHSA-29mw-wpgm-hmr9"}]},
+    {"vulns": [{"id": "TEST-V4-0001"}]}
+  ]
+}

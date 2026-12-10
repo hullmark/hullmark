@@ -1,0 +1,19 @@
+{
+  "id": "TEST-HOSTILE-0001",
+  "modified": "2024-01-01T00:00:00Z",
+  "summary": "<script>alert(1)</script> [x](javascript:alert(1)) ##[error]a ::error::b \u001b[31mred | `c` *d* _e_\n::warning::f",
+  "severity": [
+    {"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N"},
+    {"type": "Ubuntu", "score": "<b>high</b>\u001b]8;;x"}
+  ],
+  "affected": [
+    {
+      "package": {"ecosystem": "npm", "name": "evil", "purl": "pkg:npm/evil"},
+      "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "::error::1.0.1\n|<i>"}]}]
+    }
+  ],
+  "references": [
+    {"type": "WEB", "url": "https://example.com/a)](javascript:alert(1)"},
+    {"type": "WEB", "url": "javascript:alert(1)"}
+  ]
+}
