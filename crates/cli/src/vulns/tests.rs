@@ -1,7 +1,7 @@
 //! `vulns` over a fake transport that serves recorded OSV responses and a
 //! KEV catalog built from the fixture.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,6 +12,7 @@ use hullmark_core::Config;
 use hullmark_core::kev::KEV_URL;
 use hullmark_core::net::{Cache, CacheLocation, Request, Response, Transport, TransportError};
 use hullmark_core::osv::{QUERYBATCH_URL, VULNS_URL};
+use hullmark_core::purl::Purl;
 use hullmark_core::sbom::Limits;
 
 use super::*;
@@ -503,5 +504,146 @@ fn artifact_uris_are_relative() {
     let outside = std::env::temp_dir().join("elsewhere").join("sbom.json");
     if !outside.starts_with(&cwd) {
         assert_eq!(artifact_uri(&outside), "sbom.json");
+    }
+}
+
+/// Serves the OSV responses recorded for a golden project (see
+/// `tests/golden/README.md`): each `querybatch` result by its package URL,
+/// whatever the order of the queries, the records from `vulns/` and the
+/// KEV catalog.
+struct Golden {
+    results: BTreeMap<String, String>,
+    vulns: PathBuf,
+}
+
+/// The package URLs in a `querybatch` request, in order.
+fn purls_in(json: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = json;
+    while let Some(i) = rest.find("\"purl\"") {
+        rest = &rest[i + 6..];
+        let start = rest.find('"').unwrap() + 1;
+        let end = start + rest[start..].find('"').unwrap();
+        out.push(rest[start..end].to_owned());
+        rest = &rest[end..];
+    }
+    out
+}
+
+/// The objects of the `results` array of a `querybatch` response, as text.
+fn results_in(json: &str) -> Vec<String> {
+    let start = json.find("\"results\"").unwrap();
+    let array = start + json[start..].find('[').unwrap() + 1;
+    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    let mut out = Vec::new();
+    let mut begin = 0;
+    for (i, c) in json[array..].char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if in_string => escaped = true,
+            '"' => in_string = !in_string,
+            _ if in_string => {}
+            '{' => {
+                if depth == 0 {
+                    begin = array + i;
+                }
+                depth += 1;
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    out.push(json[begin..=array + i].to_owned());
+                }
+            }
+            ']' if depth == 0 => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+impl Golden {
+    fn load(project: &str) -> Self {
+        let dir = Path::new(ROOT).join("http/osv/golden");
+        let read =
+            |name: String| String::from_utf8(fixture(&format!("http/osv/golden/{name}"))).unwrap();
+        let purls = purls_in(&read(format!("{project}.querybatch.request.json")));
+        let results = results_in(&read(format!("{project}.querybatch.response.json")));
+        assert_eq!(purls.len(), results.len(), "{project}: recording");
+        let results = (purls.into_iter().zip(results))
+            .map(|(purl, result)| (Purl::parse(&purl).unwrap().to_string(), result))
+            .collect();
+        Self {
+            results,
+            vulns: dir.join("vulns"),
+        }
+    }
+}
+
+#[allow(clippy::panic)] // a request without a recording must fail the test
+impl Transport for Golden {
+    fn send(&self, request: &Request, _: Duration) -> Result<Response, TransportError> {
+        let (status, body) = if request.url == QUERYBATCH_URL {
+            let body = String::from_utf8(request.body.clone()).unwrap();
+            let results: Vec<&str> = (purls_in(&body).iter())
+                .map(|p| {
+                    (self.results.get(p).map(String::as_str))
+                        .unwrap_or_else(|| panic!("no recording for {p}"))
+                })
+                .collect();
+            (
+                200,
+                format!("{{\"results\":[{}]}}", results.join(",")).into_bytes(),
+            )
+        } else if let Some(id) = request.url.strip_prefix(VULNS_URL) {
+            match std::fs::read(self.vulns.join(format!("{id}.json"))) {
+                Ok(body) => (200, body),
+                Err(_) => (404, Vec::new()),
+            }
+        } else if request.url == KEV_URL {
+            (200, kev_catalog())
+        } else {
+            panic!("unexpected request to {}", request.url);
+        };
+        Ok(Response {
+            status,
+            headers: Vec::new(),
+            body,
+        })
+    }
+}
+
+/// `hullmark vulns --format json` on the golden SBOMs lists exactly the
+/// OSV records that `osv::query` finds for them, which
+/// `crates/core/tests/golden.rs` compares with osv-scanner.
+#[test]
+#[allow(clippy::panic)] // a parse failure must fail the test
+fn golden_projects_match_the_lookup() {
+    for project in [
+        "golden-cargo",
+        "golden-go",
+        "golden-gradle",
+        "golden-npm",
+        "golden-pypi",
+        "golden-swift",
+    ] {
+        let file = Path::new(ROOT).join(format!("sbom/{project}.cdx-1.6.json"));
+        let cli = Cli::try_parse_from(["hullmark", "--format", "json", "vulns", "x.json"]).unwrap();
+        let Command::Vulns(vulns) = &cli.command else {
+            panic!("not vulns");
+        };
+        let settings = resolve(&cli.global, &Config::default(), None).unwrap();
+        let client = Client::with_transport(Box::new(Golden::load(project)), false);
+        let (sbom, _) = Sbom::read_file(&file, &Limits::default()).unwrap();
+        let out = check(&client, &sbom, vulns, &settings).unwrap();
+        let shown: BTreeSet<&str> = (out.stdout.lines())
+            .filter_map(|l| l.strip_prefix("      \"id\": \"")?.strip_suffix("\","))
+            .collect();
+        let report = osv::query(&client, &sbom, &Options::default()).unwrap();
+        let found: BTreeSet<&str> = (report.findings.iter())
+            .map(|f| f.vulnerability.id.as_str())
+            .collect();
+        assert!(!found.is_empty(), "{project}");
+        assert_eq!(shown, found, "{project}");
     }
 }

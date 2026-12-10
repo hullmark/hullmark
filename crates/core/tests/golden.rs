@@ -12,10 +12,9 @@
 //! osv-scanner itself never runs here: `tests/golden/update.py` refreshes
 //! the saved result and the recorded responses by hand.
 //!
-//! TODO: once the `vulns` command lands (issue #10), add a CLI test
-//! that runs `hullmark vulns` on the same SBOMs and recorded responses
-//! (through the offline cache or a test transport) and checks the same
-//! sets, so the comparison also covers the command's own filtering.
+//! `golden_projects_match_the_lookup` in `crates/cli/src/vulns/tests.rs`
+//! runs `hullmark vulns --format json` on the same SBOMs and recorded
+//! responses and checks that it lists the same records as `osv::query`.
 #![cfg(feature = "net")]
 
 use std::collections::{BTreeMap, BTreeSet};
