@@ -2,8 +2,9 @@
 
 Usage, from the repository root (syft must be in PATH):
 
-    python3 -I tests/fixtures/generate_sboms.py
+    python3 -I tests/fixtures/generate_sboms.py [project ...]
 
+Without arguments, all projects are scanned.
 Each project in tests/fixtures/projects is copied to a temporary
 directory, with the `.fixture` suffix removed from the file names, and
 scanned there with `syft scan dir:.`, so no path of this machine ends up in
@@ -41,6 +42,26 @@ FORMATS = {
     "go": [("cyclonedx-json@1.6", "cdx-1.6.json"), ("spdx-json", "spdx.json")],
     "npm": [("cyclonedx-json@1.6", "cdx-1.6.json"), ("spdx-json", "spdx.json")],
     "pypi": [("cyclonedx-json@1.6", "cdx-1.6.json"), ("spdx-json", "spdx.json")],
+    # Projects with known vulnerabilities for the comparison with
+    # osv-scanner; see tests/golden/README.md.
+    **{
+        f"golden-{name}": [("cyclonedx-json@1.6", "cdx-1.6.json")]
+        for name in ("cargo", "go", "gradle", "npm", "pypi", "swift")
+    },
+}
+
+# The same settings as `hullmark sbom generate --offline`: no update
+# check, no network, and no Go tool run in the project.
+SYFT_ENV = {
+    "SYFT_CHECK_FOR_APP_UPDATE": "false",
+    "SYFT_GOLANG_USE_PACKAGES_LIB": "false",
+    "SYFT_CPP_VCPKG_ALLOW_GIT_CLONE": "false",
+    "SYFT_ENRICH": "",
+    "SYFT_GOLANG_SEARCH_REMOTE_LICENSES": "false",
+    "SYFT_JAVA_USE_NETWORK": "false",
+    "SYFT_JAVA_RESOLVE_TRANSITIVE_DEPENDENCIES": "false",
+    "SYFT_JAVASCRIPT_SEARCH_REMOTE_LICENSES": "false",
+    "SYFT_PYTHON_SEARCH_REMOTE_LICENSES": "false",
 }
 
 
@@ -79,8 +100,13 @@ def scrub(path, forbidden):
 
 
 def main():
-    env = dict(os.environ, SYFT_CHECK_FOR_APP_UPDATE="false")
-    for project, formats in sorted(FORMATS.items()):
+    env = dict(os.environ, **SYFT_ENV)
+    selected = sys.argv[1:] or sorted(FORMATS)
+    unknown = [p for p in selected if p not in FORMATS]
+    if unknown:
+        sys.exit(f"unknown project(s): {', '.join(unknown)}")
+    for project in selected:
+        formats = FORMATS[project]
         source = os.path.join(PROJECTS, project)
         tmp = tempfile.mkdtemp(prefix="hullmark-fixture-")
         out_dir = None

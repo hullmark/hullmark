@@ -1,0 +1,31 @@
+{
+  "project": "golden-swift",
+  "packages": [
+    {
+      "ecosystem": "SwiftURL",
+      "name": "github.com/apple/swift-nio",
+      "version": "2.29.0",
+      "ids": [
+        "GHSA-7fj7-39wj-c64f",
+        "GHSA-cq87-8r7h-962v",
+        "GHSA-r3rc-9hpw-54v9",
+        "GHSA-rj37-6j9x-74q6"
+      ]
+    },
+    {
+      "ecosystem": "SwiftURL",
+      "name": "github.com/apple/swift-nio-http2",
+      "version": "1.19.1",
+      "ids": [
+        "GHSA-4px2-pw77-vc85",
+        "GHSA-ccw9-q5h2-8c2w",
+        "GHSA-pgfx-g6rc-8cjv",
+        "GHSA-q36x-r5x4-h4q6",
+        "GHSA-q3g2-m552-3r9c",
+        "GHSA-qppj-fm5r-hxr3",
+        "GHSA-w3f6-pc54-gfw7",
+        "GHSA-xvr7-p2c6-j83w"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,137 @@
+{
+  "project": "golden-cargo",
+  "packages": [
+    {
+      "ecosystem": "crates.io",
+      "name": "aho-corasick",
+      "version": "0.7.18",
+      "ids": []
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "bitflags",
+      "version": "1.3.2",
+      "ids": []
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "cfg-if",
+      "version": "1.0.0",
+      "ids": []
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "foreign-types",
+      "version": "0.3.2",
+      "ids": []
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "foreign-types-shared",
+      "version": "0.1.1",
+      "ids": []
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "golden-cargo",
+      "version": "0.1.0",
+      "ids": []
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "libc",
+      "version": "0.2.112",
+      "ids": []
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "memchr",
+      "version": "2.4.1",
+      "ids": []
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "once_cell",
+      "version": "1.9.0",
+      "ids": []
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "openssl",
+      "version": "0.10.38",
+      "ids": [
+        "GHSA-3gxf-9r58-2ghg",
+        "GHSA-6hcf-g6gr-hhcr",
+        "GHSA-8c75-8mhr-p7r9",
+        "GHSA-9qwg-crg9-m2vc",
+        "GHSA-hppc-g8h3-xhp3",
+        "GHSA-pqf5-4pqq-29f5",
+        "GHSA-q445-7m23-qrmw",
+        "GHSA-rpmj-rpgj-qmpm",
+        "GHSA-xcf7-rvmh-g6q4",
+        "GHSA-xmgf-hq76-4vx2",
+        "GHSA-xp3w-r5p5-63rr",
+        "GHSA-xphf-cx8h-7q9g",
+        "GHSA-xv59-967r-8726",
+        "RUSTSEC-2023-0022",
+        "RUSTSEC-2023-0023",
+        "RUSTSEC-2023-0024",
+        "RUSTSEC-2023-0044",
+        "RUSTSEC-2023-0072",
+        "RUSTSEC-2024-0357",
+        "RUSTSEC-2025-0004",
+        "RUSTSEC-2026-0463",
+        "RUSTSEC-2026-0473",
+        "RUSTSEC-2026-0474",
+        "RUSTSEC-2026-0476",
+        "RUSTSEC-2026-0478",
+        "RUSTSEC-2026-0479"
+      ]
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "openssl-sys",
+      "version": "0.9.72",
+      "ids": []
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "regex",
+      "version": "1.5.4",
+      "ids": [
+        "GHSA-m5pq-gvj9-9vr8",
+        "RUSTSEC-2022-0013"
+      ]
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "regex-syntax",
+      "version": "0.6.25",
+      "ids": []
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "smallvec",
+      "version": "1.6.0",
+      "ids": [
+        "GHSA-43w2-9j62-hq99",
+        "RUSTSEC-2021-0003"
+      ]
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "time",
+      "version": "0.1.44",
+      "ids": [
+        "GHSA-wcg3-cvx6-7396",
+        "RUSTSEC-2020-0071"
+      ]
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "winapi",
+      "version": "0.3.9",
+      "ids": []
+    }
+  ]
+}

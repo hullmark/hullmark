@@ -20,6 +20,14 @@ dependencies of this repository (dependency graph, Dependabot alerts).
 | `pypi` | `requirements.txt` | `requests`, `urllib3`, `Jinja2` (pinned) |
 | `go` | `go.mod`, `go.sum` | `github.com/google/uuid`, `golang.org/x/text`, `github.com/pkg/errors` (indirect) |
 
+The `golden-*` projects (`golden-cargo`, `golden-go`, `golden-gradle`,
+`golden-npm`, `golden-pypi`, `golden-swift`) hold old versions with known
+vulnerabilities (lodash 4.17.20, log4j-core 2.14.1, requests 2.19.1, ...)
+for the comparison with osv-scanner; see `tests/golden/README.md`. They
+are written by hand as well; their lockfiles have no checksums or
+integrity values, and the revisions in `Package.resolved` are
+placeholders.
+
 ## `sbom/`
 
 SBOMs generated with [syft](https://github.com/anchore/syft) 1.57.2 from the
@@ -35,7 +43,10 @@ original file names, runs `syft scan dir:.` there with update checks off
 (syft reads the lockfiles only and needs no network access), and then
 replaces timestamps with `2026-01-01T00:00:00Z`, the CycloneDX
 `serialNumber` and the UUID in the SPDX `documentNamespace` with the nil
-UUID, and pretty-prints the JSON. It fails if the output contains a home or
+UUID, and pretty-prints the JSON. It sets the same Syft environment as
+`hullmark sbom generate --offline` (no update check, no network, no Go
+tool run in the project). Pass project names to regenerate only those;
+the `golden-*` projects get CycloneDX 1.6 only. It fails if the output contains a home or
 temporary directory path, the current user name or the host name.
 
 ## `sbom/handwritten/`
@@ -93,3 +104,14 @@ Synthetic parts that test the parser and are not in the real records:
   unknown field), and the `javascript:alert(1)` reference (dropped).
 - `GHSA-29mw-wpgm-hmr9.json`: the repeated alias `CVE-2020-28500` (aliases
   are deduplicated).
+
+## `http/osv/golden/`
+
+Responses of the live OSV API, recorded verbatim by
+`tests/golden/update.py` for the golden SBOMs (see
+`tests/golden/README.md` for the date):
+
+- `<project>.querybatch.request.json`: the package URLs sent;
+- `<project>.querybatch.response.json`: the response, one result per query
+  in the same order;
+- `vulns/<id>.json`: `GET /v1/vulns/<id>` for every ID in the responses.

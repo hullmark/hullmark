@@ -1,0 +1,12 @@
+{
+  "name": "golden-npm",
+  "version": "1.0.0",
+  "license": "MIT",
+  "private": true,
+  "dependencies": {
+    "@babel/traverse": "7.22.0",
+    "axios": "0.21.0",
+    "lodash": "4.17.20",
+    "minimist": "1.2.5"
+  }
+}

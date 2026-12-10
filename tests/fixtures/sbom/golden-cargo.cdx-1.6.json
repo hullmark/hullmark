@@ -1,0 +1,930 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:00000000-0000-0000-0000-000000000000",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-01-01T00:00:00Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "author": "anchore",
+          "name": "syft",
+          "version": "1.57.2"
+        }
+      ]
+    },
+    "component": {
+      "bom-ref": "af63bd4c8601b7f1",
+      "type": "file",
+      "name": "."
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "pkg:cargo/aho-corasick@0.7.18?package-id=fffcd3b5ee9aa58c",
+      "type": "library",
+      "name": "aho-corasick",
+      "version": "0.7.18",
+      "cpe": "cpe:2.3:a:aho-corasick_project:aho-corasick:0.7.18:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/aho-corasick@0.7.18",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:aho-corasick_project:aho_corasick:0.7.18:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:aho-corasick:aho-corasick:0.7.18:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:aho-corasick:aho_corasick:0.7.18:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:aho_corasick:aho-corasick:0.7.18:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:aho_corasick:aho_corasick:0.7.18:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:aho:aho-corasick:0.7.18:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:aho:aho_corasick:0.7.18:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/bitflags@1.3.2?package-id=5eaa8fe9276b33f9",
+      "type": "library",
+      "name": "bitflags",
+      "version": "1.3.2",
+      "cpe": "cpe:2.3:a:bitflags_project:bitflags:1.3.2:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/bitflags@1.3.2",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:bitflags:bitflags:1.3.2:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/cfg-if@1.0.0?package-id=c394aba66e08d076",
+      "type": "library",
+      "name": "cfg-if",
+      "version": "1.0.0",
+      "cpe": "cpe:2.3:a:cfg-if_project:cfg-if:1.0.0:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/cfg-if@1.0.0",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:cfg-if_project:cfg_if:1.0.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:cfg-if:cfg-if:1.0.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:cfg-if:cfg_if:1.0.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:cfg_if:cfg-if:1.0.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:cfg_if:cfg_if:1.0.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:cfg:cfg-if:1.0.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:cfg:cfg_if:1.0.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/foreign-types@0.3.2?package-id=57b2b57f57656a66",
+      "type": "library",
+      "name": "foreign-types",
+      "version": "0.3.2",
+      "cpe": "cpe:2.3:a:foreign-types_project:foreign-types:0.3.2:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/foreign-types@0.3.2",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign-types_project:foreign_types:0.3.2:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign-types:foreign-types:0.3.2:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign-types:foreign_types:0.3.2:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign_types:foreign-types:0.3.2:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign_types:foreign_types:0.3.2:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign:foreign-types:0.3.2:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign:foreign_types:0.3.2:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/foreign-types-shared@0.1.1?package-id=fc6eebfe78d640ab",
+      "type": "library",
+      "name": "foreign-types-shared",
+      "version": "0.1.1",
+      "cpe": "cpe:2.3:a:foreign-types-shared_project:foreign-types-shared:0.1.1:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/foreign-types-shared@0.1.1",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign-types-shared_project:foreign_types_shared:0.1.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign-types-shared:foreign-types-shared:0.1.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign-types-shared:foreign_types_shared:0.1.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign_types_shared:foreign-types-shared:0.1.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign_types_shared:foreign_types_shared:0.1.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign-types:foreign-types-shared:0.1.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign-types:foreign_types_shared:0.1.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign_types:foreign-types-shared:0.1.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign_types:foreign_types_shared:0.1.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign:foreign-types-shared:0.1.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:foreign:foreign_types_shared:0.1.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "69fc86bbfa229ae5",
+      "type": "library",
+      "name": "golden-cargo",
+      "version": "0.1.0",
+      "cpe": "cpe:2.3:a:golden-cargo_project:golden-cargo:0.1.0:*:*:*:*:rust:*:*",
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:golden-cargo_project:golden_cargo:0.1.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:golden-cargo:golden-cargo:0.1.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:golden-cargo:golden_cargo:0.1.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:golden_cargo:golden-cargo:0.1.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:golden_cargo:golden_cargo:0.1.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:golden:golden-cargo:0.1.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:golden:golden_cargo:0.1.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/libc@0.2.112?package-id=3778dd5a5fbc8575",
+      "type": "library",
+      "name": "libc",
+      "version": "0.2.112",
+      "cpe": "cpe:2.3:a:libc_project:libc:0.2.112:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/libc@0.2.112",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:libc:libc:0.2.112:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/memchr@2.4.1?package-id=f732fc193a2ac462",
+      "type": "library",
+      "name": "memchr",
+      "version": "2.4.1",
+      "cpe": "cpe:2.3:a:memchr_project:memchr:2.4.1:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/memchr@2.4.1",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:memchr:memchr:2.4.1:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/once_cell@1.9.0?package-id=079489cca229f0e5",
+      "type": "library",
+      "name": "once_cell",
+      "version": "1.9.0",
+      "cpe": "cpe:2.3:a:once_cell_project:once-cell:1.9.0:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/once_cell@1.9.0",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:once_cell_project:once_cell:1.9.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:once-cell:once-cell:1.9.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:once-cell:once_cell:1.9.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:once_cell:once-cell:1.9.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:once_cell:once_cell:1.9.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:once:once-cell:1.9.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:once:once_cell:1.9.0:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/openssl@0.10.38?package-id=ae46cd88e33ca63b",
+      "type": "library",
+      "name": "openssl",
+      "version": "0.10.38",
+      "cpe": "cpe:2.3:a:sfackler:openssl:0.10.38:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/openssl@0.10.38",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/openssl-sys@0.9.72?package-id=e1056418f3c2ee27",
+      "type": "library",
+      "name": "openssl-sys",
+      "version": "0.9.72",
+      "cpe": "cpe:2.3:a:openssl-sys_project:openssl-sys:0.9.72:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/openssl-sys@0.9.72",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:openssl-sys_project:openssl_sys:0.9.72:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:openssl-sys:openssl-sys:0.9.72:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:openssl-sys:openssl_sys:0.9.72:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:openssl_sys:openssl-sys:0.9.72:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:openssl_sys:openssl_sys:0.9.72:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:openssl:openssl-sys:0.9.72:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:openssl:openssl_sys:0.9.72:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/regex@1.5.4?package-id=476bf7fa619906af",
+      "type": "library",
+      "name": "regex",
+      "version": "1.5.4",
+      "cpe": "cpe:2.3:a:regex_project:regex:1.5.4:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/regex@1.5.4",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:regex:regex:1.5.4:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/regex-syntax@0.6.25?package-id=117a2b1ba9a44736",
+      "type": "library",
+      "name": "regex-syntax",
+      "version": "0.6.25",
+      "cpe": "cpe:2.3:a:regex-syntax_project:regex-syntax:0.6.25:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/regex-syntax@0.6.25",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:regex-syntax_project:regex_syntax:0.6.25:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:regex-syntax:regex-syntax:0.6.25:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:regex-syntax:regex_syntax:0.6.25:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:regex_syntax:regex-syntax:0.6.25:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:regex_syntax:regex_syntax:0.6.25:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:regex:regex-syntax:0.6.25:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:regex:regex_syntax:0.6.25:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/smallvec@1.6.0?package-id=cb7a026522276a48",
+      "type": "library",
+      "name": "smallvec",
+      "version": "1.6.0",
+      "cpe": "cpe:2.3:a:servo:smallvec:1.6.0:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/smallvec@1.6.0",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/time@0.1.44?package-id=419bdcc838626104",
+      "type": "library",
+      "name": "time",
+      "version": "0.1.44",
+      "cpe": "cpe:2.3:a:time_project:time:0.1.44:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/time@0.1.44",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:time:time:0.1.44:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:cargo/winapi@0.3.9?package-id=523a6d8762a13498",
+      "type": "library",
+      "name": "winapi",
+      "version": "0.3.9",
+      "cpe": "cpe:2.3:a:winapi_project:winapi:0.3.9:*:*:*:*:rust:*:*",
+      "purl": "pkg:cargo/winapi@0.3.9",
+      "externalReferences": [
+        {
+          "url": "registry+https://github.com/rust-lang/crates.io-index",
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "rust-cargo-lock-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "rust"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "rust-crate"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "rust-cargo-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:winapi:winapi:0.3.9:*:*:*:*:rust:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Cargo.lock"
+        }
+      ]
+    },
+    {
+      "bom-ref": "c6bea2c24af05bc1",
+      "type": "file",
+      "name": "/Cargo.lock",
+      "hashes": [
+        {
+          "alg": "SHA-1",
+          "content": "c1383abe6c747fbf0f2dfeabce344623b269e2f6"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "2729b0d266a29c0f43ee77d679a6f76c61669818706558fc5126a24f3507e6c9"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "69fc86bbfa229ae5",
+      "dependsOn": [
+        "pkg:cargo/openssl@0.10.38?package-id=ae46cd88e33ca63b",
+        "pkg:cargo/regex@1.5.4?package-id=476bf7fa619906af",
+        "pkg:cargo/smallvec@1.6.0?package-id=cb7a026522276a48",
+        "pkg:cargo/time@0.1.44?package-id=419bdcc838626104"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/aho-corasick@0.7.18?package-id=fffcd3b5ee9aa58c",
+      "dependsOn": [
+        "pkg:cargo/memchr@2.4.1?package-id=f732fc193a2ac462"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/foreign-types@0.3.2?package-id=57b2b57f57656a66",
+      "dependsOn": [
+        "pkg:cargo/foreign-types-shared@0.1.1?package-id=fc6eebfe78d640ab"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/openssl-sys@0.9.72?package-id=e1056418f3c2ee27",
+      "dependsOn": [
+        "pkg:cargo/libc@0.2.112?package-id=3778dd5a5fbc8575"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/openssl@0.10.38?package-id=ae46cd88e33ca63b",
+      "dependsOn": [
+        "pkg:cargo/bitflags@1.3.2?package-id=5eaa8fe9276b33f9",
+        "pkg:cargo/cfg-if@1.0.0?package-id=c394aba66e08d076",
+        "pkg:cargo/foreign-types@0.3.2?package-id=57b2b57f57656a66",
+        "pkg:cargo/libc@0.2.112?package-id=3778dd5a5fbc8575",
+        "pkg:cargo/once_cell@1.9.0?package-id=079489cca229f0e5",
+        "pkg:cargo/openssl-sys@0.9.72?package-id=e1056418f3c2ee27"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/regex@1.5.4?package-id=476bf7fa619906af",
+      "dependsOn": [
+        "pkg:cargo/aho-corasick@0.7.18?package-id=fffcd3b5ee9aa58c",
+        "pkg:cargo/memchr@2.4.1?package-id=f732fc193a2ac462",
+        "pkg:cargo/regex-syntax@0.6.25?package-id=117a2b1ba9a44736"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/time@0.1.44?package-id=419bdcc838626104",
+      "dependsOn": [
+        "pkg:cargo/libc@0.2.112?package-id=3778dd5a5fbc8575",
+        "pkg:cargo/winapi@0.3.9?package-id=523a6d8762a13498"
+      ]
+    }
+  ]
+}

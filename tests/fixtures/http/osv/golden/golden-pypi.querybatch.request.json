@@ -1,0 +1,44 @@
+{
+  "queries": [
+    {
+      "package": {
+        "purl": "pkg:pypi/certifi@2018.8.24"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:pypi/chardet@3.0.4"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:pypi/idna@2.7"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:pypi/jinja2@2.10"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:pypi/markupsafe@1.1.1"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:pypi/pyyaml@5.3"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:pypi/requests@2.19.1"
+      }
+    },
+    {
+      "package": {
+        "purl": "pkg:pypi/urllib3@1.23"
+      }
+    }
+  ]
+}

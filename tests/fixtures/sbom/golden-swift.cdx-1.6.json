@@ -1,0 +1,158 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:00000000-0000-0000-0000-000000000000",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-01-01T00:00:00Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "author": "anchore",
+          "name": "syft",
+          "version": "1.57.2"
+        }
+      ]
+    },
+    "component": {
+      "bom-ref": "af63bd4c8601b7f1",
+      "type": "file",
+      "name": "."
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "pkg:swift/github.com/apple/swift-nio@2.29.0?package-id=4107d1bd4636351b",
+      "type": "library",
+      "name": "swift-nio",
+      "version": "2.29.0",
+      "cpe": "cpe:2.3:a:swift-nio:swift-nio:2.29.0:*:*:*:*:*:*:*",
+      "purl": "pkg:swift/github.com/apple/swift-nio@2.29.0",
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "swift-package-manager-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "swift"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "swift"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "swift-package-manager-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift-nio:swift_nio:2.29.0:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift_nio:swift-nio:2.29.0:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift_nio:swift_nio:2.29.0:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift:swift-nio:2.29.0:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift:swift_nio:2.29.0:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Package.resolved"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:swift/github.com/apple/swift-nio-http2@1.19.1?package-id=3095db49d1b0e456",
+      "type": "library",
+      "name": "swift-nio-http2",
+      "version": "1.19.1",
+      "cpe": "cpe:2.3:a:swift-nio-http2:swift-nio-http2:1.19.1:*:*:*:*:*:*:*",
+      "purl": "pkg:swift/github.com/apple/swift-nio-http2@1.19.1",
+      "properties": [
+        {
+          "name": "syft:package:foundBy",
+          "value": "swift-package-manager-cataloger"
+        },
+        {
+          "name": "syft:package:language",
+          "value": "swift"
+        },
+        {
+          "name": "syft:package:type",
+          "value": "swift"
+        },
+        {
+          "name": "syft:package:metadataType",
+          "value": "swift-package-manager-lock-entry"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift-nio-http2:swift_nio_http2:1.19.1:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift_nio_http2:swift-nio-http2:1.19.1:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift_nio_http2:swift_nio_http2:1.19.1:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift-nio:swift-nio-http2:1.19.1:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift-nio:swift_nio_http2:1.19.1:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift_nio:swift-nio-http2:1.19.1:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift_nio:swift_nio_http2:1.19.1:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift:swift-nio-http2:1.19.1:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:swift:swift_nio_http2:1.19.1:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:location:0:path",
+          "value": "/Package.resolved"
+        }
+      ]
+    },
+    {
+      "bom-ref": "422be40057ad28e9",
+      "type": "file",
+      "name": "/Package.resolved",
+      "hashes": [
+        {
+          "alg": "SHA-1",
+          "content": "194108ef65df2f827031597d60a2095a7bdd9b30"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "9d6c7b45575a42c9ba568a9da3919b97ad266340e23ba96060b6c0f6319a632a"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+[package]
+name = "golden-cargo"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+openssl = "=0.10.38"
+regex = "=1.5.4"
+smallvec = "=1.6.0"
+time = "=0.1.44"
+
+[workspace]
