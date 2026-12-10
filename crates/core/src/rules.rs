@@ -47,7 +47,8 @@ pub struct Rule {
     #[serde(default)]
     pub met_by: Vec<String>,
     /// Answers from `met_by` that count as met only if a condition on
-    /// another question holds: answer id to condition (at most 16).
+    /// another question holds (it applies and has one of the answers):
+    /// answer id to condition (at most 16).
     #[serde(default)]
     pub met_by_requires: BTreeMap<String, Condition>,
     /// When the rule applies; without it the rule always applies.

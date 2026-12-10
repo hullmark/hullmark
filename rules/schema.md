@@ -98,8 +98,9 @@ answers but not scored.
 
 `met_by_requires` maps an answer from `met_by` to one condition in the form
 of `applies_if` (`{ question = "Q", in = ["A", ...] }`, up to 16 entries).
-The answer counts as met only if question `Q` is answered with one of the
-listed answers; otherwise it is a gap that names the condition. For example,
+The answer counts as met only if the condition holds as in `applies_if`:
+question `Q` applies and is answered with one of the listed answers;
+otherwise it is a gap that names the condition. For example,
 "Not applicable" counts only with a documented risk assessment:
 
 ```toml
