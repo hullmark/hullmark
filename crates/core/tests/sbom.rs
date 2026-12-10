@@ -1617,3 +1617,27 @@ fn metadata_component_is_read_strictly() {
         assert!(matches!(err, Error::SbomInvalid { .. }), "{root}: {err}");
     }
 }
+
+#[test]
+fn version_case_follows_the_purl_type() {
+    let doc = cdx(&[
+        "{\"name\": \"django\", \"version\": \"1.0RC1\", \"purl\": \"pkg:pypi/django@1.0RC1\"}",
+        "{\"name\": \"flask\", \"version\": \"2.0RC1\", \"purl\": \"pkg:pypi/flask@2.0rc2\"}",
+        "{\"name\": \"foo\", \"version\": \"1.0RC1\", \"purl\": \"pkg:npm/foo@1.0rc1\"}",
+    ]);
+    let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+    let versions: Vec<_> = sbom
+        .components
+        .iter()
+        .map(|c| c.version.as_deref())
+        .collect();
+    assert_eq!(versions, [Some("1.0RC1"), Some("2.0RC1"), Some("1.0RC1")]);
+    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
+    assert_eq!(
+        messages,
+        [
+            "component `flask`: version `2.0RC1` differs from the package URL version `2.0rc2`",
+            "component `foo`: version `1.0RC1` differs from the package URL version `1.0rc1`",
+        ]
+    );
+}

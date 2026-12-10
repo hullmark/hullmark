@@ -361,6 +361,10 @@ impl Purl {
         }
         let is_dot = |s: &str| s.split('/').any(|seg| seg == "." || seg == "..");
         let (mut namespace, mut name) = if ty == "git" {
+            // A host alone is not a name.
+            if clean_segments(name, false).is_empty() {
+                return Err(PurlErrorKind::MissingName);
+            }
             // The namespace is the host and the name is the rest of the path.
             let path = clean_segments(&[namespace.unwrap_or_default(), name].join("/"), false);
             match path.split_once('/') {
@@ -378,16 +382,7 @@ impl Purl {
             return Err(PurlErrorKind::InvalidSegment);
         }
         let mut version = version.filter(|v| !v.is_empty()).map(str::to_owned);
-        let (lower_ns, lower_name, lower_version) = match ty.as_str() {
-            "alpm" | "apk" | "bitbucket" | "brew" | "composer" | "deb" | "github" | "hex"
-            | "luarocks" => (true, true, false),
-            "vscode-extension" => (true, true, true),
-            "bitnami" | "chrome-extension" | "oci" | "otp" | "pub" => (false, true, false),
-            "pypi" => (false, true, true),
-            "qpkg" | "rpm" | "yocto" => (true, false, false),
-            "huggingface" => (false, false, true),
-            _ => (false, false, false),
-        };
+        let (lower_ns, lower_name, lower_version) = case_rules(&ty);
         if lower_ns && let Some(ns) = namespace.as_mut() {
             ns.make_ascii_lowercase();
         }
@@ -491,16 +486,37 @@ impl Purl {
         self.subpath.as_deref()
     }
 
+    /// Whether `version` (from another field, such as an SBOM component's
+    /// version) is this package URL's version after the type's
+    /// normalisation: pypi, huggingface and vscode-extension versions are
+    /// compared case-insensitively, others exactly. `false` if this package
+    /// URL has no version.
+    pub fn same_version(&self, version: &str) -> bool {
+        self.version.as_deref().is_some_and(|own| {
+            if case_rules(&self.ty).2 {
+                own.eq_ignore_ascii_case(version)
+            } else {
+                own == version
+            }
+        })
+    }
+
     /// Rules of the type's definition that this package URL breaks: a
-    /// missing or prohibited namespace, or a missing required qualifier.
-    /// Empty for valid package URLs and for types without such rules.
+    /// missing or prohibited namespace, a missing required qualifier, or a
+    /// name or version of the wrong form (a `cpan` name with `::`, a
+    /// `chrome-extension` ID or version). Empty for valid package URLs and
+    /// for types without such rules. `pkg:golang/stdlib`, which Syft writes
+    /// for the Go standard library, gets no namespace warning.
     pub fn type_warnings(&self) -> Vec<TypeWarning> {
         let Some(&(ty, namespace, qualifier)) = TYPE_RULES.iter().find(|r| r.0 == self.ty) else {
             return Vec::new();
         };
         let mut warnings = Vec::new();
+        let go_stdlib = ty == "golang" && self.name == "stdlib";
         match (namespace, self.namespace.is_some()) {
-            (Namespace::Required, false) => warnings.push(TypeWarning::MissingNamespace(ty)),
+            (Namespace::Required, false) if !go_stdlib => {
+                warnings.push(TypeWarning::MissingNamespace(ty));
+            }
             (Namespace::Prohibited, true) => warnings.push(TypeWarning::ProhibitedNamespace(ty)),
             _ => {}
         }
@@ -571,6 +587,20 @@ impl fmt::Display for Purl {
             }
         }
         Ok(())
+    }
+}
+
+/// Which components of a type are lowercased: `(namespace, name, version)`.
+fn case_rules(ty: &str) -> (bool, bool, bool) {
+    match ty {
+        "alpm" | "apk" | "bitbucket" | "brew" | "composer" | "deb" | "github" | "hex"
+        | "luarocks" => (true, true, false),
+        "vscode-extension" => (true, true, true),
+        "bitnami" | "chrome-extension" | "oci" | "otp" | "pub" => (false, true, false),
+        "pypi" => (false, true, true),
+        "qpkg" | "rpm" | "yocto" => (true, false, false),
+        "huggingface" => (false, false, true),
+        _ => (false, false, false),
     }
 }
 
@@ -867,7 +897,19 @@ mod tests {
 
 #[cfg(test)]
 mod type_tests {
-    use super::{Purl, TypeWarning};
+    use super::{Purl, PurlErrorKind, TypeWarning};
+
+    #[test]
+    fn versions_compare_by_type() {
+        let pypi = Purl::parse("pkg:pypi/django@1.0RC1").ok();
+        let npm = Purl::parse("pkg:npm/foo@1.0RC1").ok();
+        let none = Purl::parse("pkg:pypi/django").ok();
+        let same = |p: &Option<Purl>, v: &str| p.as_ref().is_some_and(|p| p.same_version(v));
+        assert!(same(&pypi, "1.0RC1") && same(&pypi, "1.0rc1"));
+        assert!(!same(&pypi, "1.0rc2"));
+        assert!(same(&npm, "1.0RC1") && !same(&npm, "1.0rc1"));
+        assert!(!same(&none, "1.0"));
+    }
 
     #[test]
     fn git_namespace_is_the_host() {
@@ -890,6 +932,10 @@ mod type_tests {
             assert_eq!(purl.map(Purl::name), Some("forgejo/forgejo"));
         }
         assert_eq!(built, from_name);
+        for name in ["", "/"] {
+            let empty = Purl::new("git", Some("h"), name, None, [], None);
+            assert_eq!(empty.map_err(|e| e.kind()), Err(PurlErrorKind::MissingName));
+        }
         let host_only = Purl::parse("pkg:git/codeberg.org").ok();
         assert_eq!(host_only.as_ref().and_then(Purl::namespace), None);
         assert_eq!(
@@ -900,7 +946,12 @@ mod type_tests {
 
     #[test]
     fn type_rules_are_warnings() {
-        let cases: [(&str, &[TypeWarning]); 12] = [
+        let cases: [(&str, &[TypeWarning]); 14] = [
+            ("pkg:golang/stdlib@1.22.1", &[]),
+            (
+                "pkg:golang/uuid@1.0",
+                &[TypeWarning::MissingNamespace("golang")],
+            ),
             (
                 "pkg:swift/Alamofire@5.4.3",
                 &[TypeWarning::MissingNamespace("swift")],
