@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use super::{KEV_REMOVAL_GRACE, KevCatalog, MAX_KEV_ENTRIES, merge, normalize_cve_id};
+use super::{KEV_REMOVAL_GRACE, KevCatalog, MAX_KEV_ENTRIES, merge_repeated, normalize_cve_id};
 use crate::error::Result;
 use crate::net::cache::sha256_hex;
 use crate::net::{Cache, format_age};
@@ -187,47 +187,18 @@ pub(super) fn compare(
 /// Entries with the same CVE ID are merged like repeated ones in a single
 /// catalog.
 ///
-/// The result has at most `max` entries. If there are more, the smaller
-/// catalog is kept whole and the last entries that only the larger one has
-/// are dropped, with a warning: a catalog padded with made-up entries
-/// cannot push out those of the other one.
-pub(super) fn combine(old: KevCatalog, new: KevCatalog, max: usize) -> KevCatalog {
-    let mut warnings = old.warnings;
+/// Nothing is dropped, so the result can have up to twice
+/// [`MAX_KEV_ENTRIES`] entries: with any cut, made-up entries in both
+/// catalogs could push out real ones.
+pub(super) fn combine(mut old: KevCatalog, new: KevCatalog) -> KevCatalog {
     for warning in new.warnings {
-        if !warnings.contains(&warning) {
-            warnings.push(warning);
+        if !old.warnings.contains(&warning) {
+            old.warnings.push(warning);
         }
     }
-    let (mut entries, larger) = if old.entries.len() <= new.entries.len() {
-        (old.entries, new.entries)
-    } else {
-        (new.entries, old.entries)
-    };
-    let mut others = Vec::new();
-    for mut entry in larger {
-        let same = entries.binary_search_by(|e| e.cve_id.cmp(&entry.cve_id));
-        match same.ok().and_then(|i| entries.get_mut(i)) {
-            Some(kept) => merge(kept, &mut entry),
-            None => others.push(entry),
-        }
-    }
-    let room = max.saturating_sub(entries.len());
-    if others.len() > room {
-        warnings.push(format!(
-            "KEV catalog: the download and the cached copy together have more than {max} entries; \
-             {} were dropped",
-            others.len() - room
-        ));
-        others.truncate(room);
-    }
-    entries.extend(others);
-    entries.sort_unstable_by(|a, b| a.cve_id.cmp(&b.cve_id));
-    KevCatalog {
-        catalog_version: old.catalog_version,
-        date_released: old.date_released,
-        warnings,
-        entries,
-    }
+    old.entries.extend(new.entries);
+    merge_repeated(&mut old.entries);
+    old
 }
 
 impl Decision {
@@ -379,7 +350,7 @@ mod tests {
             ([first, known], [early, last]),
             ([first, early], [known, last]),
         ] {
-            let both = combine(catalog("old", &a), catalog("new", &b), 10);
+            let both = combine(catalog("old", &a), catalog("new", &b));
             assert_eq!(both.catalog_version.as_deref(), Some("old"));
             assert_eq!(
                 ids(&both),
@@ -394,40 +365,17 @@ mod tests {
             );
         }
     }
-
     #[test]
-    fn combined_catalogs_over_the_limit_keep_the_smaller_one_whole() {
-        let entry = |id: &str| format!(r#"{{"cveID":"{id}","dateAdded":"2021-01-01"}}"#);
-        let small = ["CVE-2020-0005", "CVE-2020-0009"].map(entry);
-        let large = [
-            "CVE-2020-0001",
-            "CVE-2020-0002",
-            "CVE-2020-0003",
-            "CVE-2020-0005",
-        ]
-        .map(entry);
-        let small = catalog("1", &small.each_ref().map(String::as_str));
-        let large = catalog("1", &large.each_ref().map(String::as_str));
-        for (old, new) in [(&small, &large), (&large, &small)] {
-            let both = combine(old.clone(), new.clone(), 5);
-            assert_eq!(ids(&both).len(), 5);
-            assert!(both.warnings.is_empty());
-            let both = combine(old.clone(), new.clone(), 4);
-            assert_eq!(
-                ids(&both),
-                [
-                    "CVE-2020-0001",
-                    "CVE-2020-0002",
-                    "CVE-2020-0005",
-                    "CVE-2020-0009"
-                ]
-            );
-            assert_eq!(
-                both.warnings,
-                [
-                    "KEV catalog: the download and the cached copy together have more than 4 entries; 1 were dropped"
-                ]
-            );
-        }
+    fn a_warning_of_both_combined_catalogs_is_given_once() {
+        let soon = r#"{"cveID":"CVE-2020-0001","dateAdded":"2021-01-01","dueDate":"soon"}"#;
+        let undated = r#"{"cveID":"CVE-2020-0002"}"#;
+        let both = combine(catalog("1", &[soon]), catalog("1", &[soon, undated]));
+        assert_eq!(
+            both.warnings,
+            [
+                "KEV catalog: 1 entries have an invalid dueDate",
+                "KEV catalog: 1 entries have no valid dateAdded"
+            ]
+        );
     }
 }

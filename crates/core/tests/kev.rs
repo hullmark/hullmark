@@ -647,6 +647,35 @@ fn made_up_entries_do_not_raise_the_limit() {
 }
 
 #[test]
+fn two_inflated_catalogs_do_not_push_out_real_ids() {
+    // Real entries, and 48,500 made-up ones that sort before them.
+    let inflated = |year: u16, real: std::ops::Range<usize>| {
+        let made_up: String = (10_000..58_500)
+            .map(|n| format!(r#"{{"cveID":"CVE-{year}-{n}","dateAdded":"2020-01-01"}},"#))
+            .collect();
+        with_ids("2026.12.02", real).replacen(
+            "\"vulnerabilities\": [",
+            &format!("\"vulnerabilities\": [{made_up}"),
+            1,
+        )
+    };
+    let parse = |body: &str| ids(&KevCatalog::from_json_bytes(body.as_bytes()).unwrap());
+    let s = Setup::new();
+    s.cached();
+    let first = inflated(1999, 0..1497);
+    s.reply(status(200, &first));
+    assert_eq!(s.fetch(false).unwrap().1.origin, Origin::Network);
+    s.advance(DAY);
+    // Other made-up entries, and 242 real ones are gone.
+    let second = inflated(1998, 242..1497);
+    s.reply(status(200, &second));
+    let (catalog, fetched) = s.fetch(false).unwrap();
+    assert!(matches!(fetched.origin, Origin::Cache { .. }));
+    assert_eq!(ids(&catalog), &parse(&first) | &parse(&second));
+    assert!(ids(&catalog).is_superset(&ids(&expected())));
+}
+
+#[test]
 fn a_changed_download_does_not_hide_ids_of_the_next_real_one() {
     let s = Setup::new();
     s.cached();

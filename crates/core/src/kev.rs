@@ -168,15 +168,8 @@ impl KevCatalog {
             )),
             _ => warnings.push("KEV catalog: count is missing or invalid".to_owned()),
         }
-        entries.sort_unstable_by(|a, b| a.cve_id.cmp(&b.cve_id));
         let before = entries.len();
-        entries.dedup_by(|later, kept| {
-            let same = later.cve_id == kept.cve_id;
-            if same {
-                merge(kept, later);
-            }
-            same
-        });
+        merge_repeated(&mut entries);
         if entries.len() < before {
             warnings.push(format!(
                 "KEV catalog: {} entries repeat a CVE ID; they were merged",
@@ -276,9 +269,8 @@ pub fn normalize_cve_id(id: &str) -> Option<String> {
 /// - Over the limit, the download is held back: not stored, and returned
 ///   together with the entries of the cached copy (as
 ///   [`crate::net::Origin::Cache`]). Entries with the same ID are merged
-///   like repeated ones. Over [`MAX_KEV_ENTRIES`], the smaller catalog is
-///   kept whole and entries that only the larger one has are dropped, with
-///   a warning.
+///   like repeated ones and none is dropped, so there can be up to twice
+///   [`MAX_KEV_ENTRIES`].
 ///
 /// The wait ends with a download that is within the limit again, or with
 /// one at least [`KEV_REMOVAL_GRACE`] after the first held one that lacks
@@ -317,7 +309,7 @@ pub fn fetch(client: &crate::net::Client) -> Result<(KevCatalog, crate::net::Fet
             };
             let decision = removals::compare(&catalog, &old, &previous.body, note.as_ref());
             Ok(if decision.holds() {
-                let both = removals::combine(old, catalog, MAX_KEV_ENTRIES);
+                let both = removals::combine(old, catalog);
                 Checked::KeepCached((both, Some(decision)))
             } else {
                 Checked::Store((catalog, Some(decision)))
@@ -432,6 +424,18 @@ fn is_timestamp(text: &str) -> bool {
         Some(offset) => offset.len() == 5 && clock(offset),
         None => rest == "Z",
     }
+}
+
+/// Sorts `entries` by CVE ID and merges those with the same one.
+fn merge_repeated(entries: &mut Vec<KevEntry>) {
+    entries.sort_unstable_by(|a, b| a.cve_id.cmp(&b.cve_id));
+    entries.dedup_by(|later, kept| {
+        let same = later.cve_id == kept.cve_id;
+        if same {
+            merge(kept, later);
+        }
+        same
+    });
 }
 
 /// Merges `other` into `kept`, an entry with the same CVE ID, so that the
