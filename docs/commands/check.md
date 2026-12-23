@@ -70,7 +70,7 @@ A file counts only if:
 - a `security.txt` passes the format checks of RFC 9116. An `Expires` more than a year ahead and an OpenPGP signature (not checked) are only warnings.
 - an SBOM can be read by [`sbom inspect`](sbom.md) (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3) and lists at least one component. The check does not tell whether the list is complete or up to date.
 
-Hullmark does not read CycloneDX XML and SPDX tag-value. An SBOM in one of these formats counts, and the report says so: "found bom.xml, content not checked". Other formats and versions are gaps. If there are several SBOM files, one that counts is enough; if none does, the report gives the reason for the file that is closest to counting.
+An SBOM in a format that hullmark recognises but does not read also counts: CycloneDX XML, CycloneDX JSON of other versions, SPDX tag-value and SPDX 3 JSON-LD. The report then says "content not checked" and names a format to export it to if you want it checked. Such an SBOM can be empty without the check noticing. If there are several SBOM files, one that counts is enough; if none does, the report gives the reason for the file that is closest to counting.
 
 The update mechanism and the length of the support period cannot be seen in the files; they are questions.
 

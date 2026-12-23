@@ -187,9 +187,10 @@ more than a year ahead and a signed file only give warnings).
 
 `sbom` reads a file of at most 50 MiB like `hullmark sbom inspect`
 (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3), and the file must list
-at least one component. A CycloneDX XML or SPDX tag-value file also passes,
-but hullmark does not read these formats, and the report says that the
-content was not checked. If several files exist, one that passes is enough,
+at least one component. An SBOM in a format that hullmark recognises but does
+not read also passes, and the report says that its content was not checked:
+CycloneDX XML, CycloneDX JSON of other versions (by `bomFormat` and
+`specVersion`), SPDX tag-value, and SPDX 3 JSON-LD (by `@context`). If several files exist, one that passes is enough,
 and a file that was read is preferred. If none passes, the report names only
 the problem of the file that is closest to passing. Use `sbom` rather than
 `file_exists` for SBOMs: `file_exists` does not look at the content and has

@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hullmark_core::RuleSet;
-use hullmark_core::readiness::{self, CheckResult, FileProblem, ProblemKind, Repo, Status};
+use hullmark_core::readiness::{
+    self, CheckResult, FileProblem, ProblemKind, Repo, Status, UnreadFormat,
+};
 use hullmark_core::rules::{Answers, Check};
 use hullmark_core::security_txt::Problem;
 
@@ -305,18 +307,61 @@ fn formats_that_are_not_read_count_as_unchecked() {
     dir.write("sbom.spdx", TAG_VALUE_SBOM);
     let result = dir.run(&check);
     assert_eq!(result.passed.as_deref(), Some("sbom.spdx"));
-    assert_eq!(result.unchecked, Some("SPDX tag-value"));
+    assert_eq!(result.unchecked, Some(UnreadFormat::SpdxTagValue));
     dir.write("bom.xml", &format!("\u{feff}{XML_SBOM}"));
     dir.write("sbom.json", "hi");
     let result = dir.run(&check);
     assert_eq!(result.passed.as_deref(), Some("bom.xml"));
-    assert_eq!(result.unchecked, Some("CycloneDX XML"));
+    assert_eq!(result.unchecked, Some(UnreadFormat::CycloneDxXml));
     assert!(result.problems.is_empty());
     // A file whose content was checked is preferred.
     dir.write("sbom.json", GOOD_SBOM);
     let result = dir.run(&check);
     assert_eq!(result.passed.as_deref(), Some("sbom.json"));
     assert_eq!(result.unchecked, None);
+}
+
+const SPDX_3: &str = r#"{"@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+"@graph":[{"type":"software_Package","name":"a"}]}"#;
+
+#[test]
+fn json_sboms_of_other_versions_count_as_unchecked() {
+    let dir = TestDir::new();
+    let check = sbom(&["sbom.json"]);
+    let cyclonedx = |version: &str| GOOD_SBOM.replace("1.6", version);
+    for (text, format) in [
+        (cyclonedx("1.2"), UnreadFormat::CycloneDxVersion),
+        (cyclonedx("1.3"), UnreadFormat::CycloneDxVersion),
+        (cyclonedx("1.8"), UnreadFormat::CycloneDxVersion),
+        (cyclonedx("2.0"), UnreadFormat::CycloneDxVersion),
+        (SPDX_3.to_owned(), UnreadFormat::Spdx3),
+        (format!("\u{feff}{SPDX_3}"), UnreadFormat::Spdx3),
+    ] {
+        dir.write("sbom.json", &text);
+        let result = dir.run(&check);
+        assert_eq!(result.passed.as_deref(), Some("sbom.json"), "{text}");
+        assert_eq!(result.unchecked, Some(format), "{text}");
+        // Cut off, it is a broken file.
+        dir.write("sbom.json", &text[..text.len() - 1]);
+        assert_eq!(dir.run(&check).passed, None, "{text}");
+    }
+    for text in [
+        cyclonedx("next"),
+        cyclonedx("1"),
+        cyclonedx("1.3").replace("CycloneDX", "Other"),
+        cyclonedx("1.3").replace("\"bomFormat\":\"CycloneDX\",", ""),
+        SPDX_3.replace("https://spdx.org/rdf/3.0.1", "https://example.com"),
+        SPDX_3.replace("rdf/3.0.1", "licenses"),
+        r#"{"name":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld"}"#.to_owned(),
+        r#"{"note":{"bomFormat":"CycloneDX","specVersion":"1.3"}}"#.to_owned(),
+    ] {
+        dir.write("sbom.json", &text);
+        let result = dir.run(&check);
+        assert!(
+            matches!(&kinds(&result)[..], [ProblemKind::SbomUnusable(_)]),
+            "{text}: {result:?}"
+        );
+    }
 }
 
 #[test]

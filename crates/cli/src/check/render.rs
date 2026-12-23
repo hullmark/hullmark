@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use hullmark_core::readiness::{FileProblem, Item, ProblemKind, Report, Status};
+use hullmark_core::readiness::{FileProblem, Item, ProblemKind, Report, Status, UnreadFormat};
 use hullmark_core::rules::{Check, CraRef, Rule, RuleOrigin, Severity};
 use hullmark_core::{
     RuleSet, escape_for_log_line, escape_for_markdown_prose, escape_for_terminal,
@@ -301,13 +301,29 @@ fn met_how(item: &Item, s: Style) -> String {
         Status::MetByCheck(result) => {
             let found = s.code(result.passed.as_deref().unwrap_or_default());
             match result.unchecked {
-                Some(format) => {
-                    format!("found {found}, content not checked: hullmark does not read {format}")
-                }
+                Some(format) => format!("found {found}, content not checked: {}", unread(format)),
                 None => format!("found {found}"),
             }
         }
         _ => String::new(),
+    }
+}
+
+/// Why the content of an SBOM was not checked, and what to do about it.
+fn unread(format: UnreadFormat) -> &'static str {
+    match format {
+        UnreadFormat::CycloneDxXml => {
+            "hullmark does not read CycloneDX XML; export it as CycloneDX JSON 1.4 to 1.7 to have it checked"
+        }
+        UnreadFormat::CycloneDxVersion => {
+            "hullmark does not read this version of CycloneDX JSON; export it as version 1.4 to 1.7 to have it checked"
+        }
+        UnreadFormat::SpdxTagValue => {
+            "hullmark does not read SPDX tag-value; export it as SPDX 2.3 JSON to have it checked"
+        }
+        UnreadFormat::Spdx3 => {
+            "hullmark does not read SPDX 3; export it as SPDX 2.3 JSON to have it checked"
+        }
     }
 }
 

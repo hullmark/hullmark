@@ -16,7 +16,7 @@ use std::time::SystemTime;
 
 pub use answers::{MAX_ANSWERS_SIZE, UNSURE, answers_template, load_answers, parse_answers};
 pub use repo::{CheckResult, FileProblem, MAX_CHECKED_FILE_SIZE, ProblemKind, Repo};
-pub use sbom::MAX_CHECKED_SBOM_SIZE;
+pub use sbom::{MAX_CHECKED_SBOM_SIZE, UnreadFormat};
 
 use crate::rules::{Answers, Applicability, Rule, RuleKind, RuleSet};
 

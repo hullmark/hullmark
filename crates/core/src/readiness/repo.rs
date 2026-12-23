@@ -4,7 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::sbom::{self, MAX_CHECKED_SBOM_SIZE};
+use super::sbom::{self, MAX_CHECKED_SBOM_SIZE, UnreadFormat};
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited_verified};
 use crate::policy::PLACEHOLDER;
@@ -38,7 +38,7 @@ pub struct CheckResult {
     pub warnings: Vec<FileProblem>,
     /// The format of the file that passed, if an `sbom` check accepted it
     /// without checking its content because the format is not read.
-    pub unchecked: Option<&'static str>,
+    pub unchecked: Option<UnreadFormat>,
 }
 
 /// Why a file does not count for a check, or a warning about it.
@@ -127,8 +127,8 @@ impl Repo {
     ///
     /// For an `sbom` check, the file may have [`MAX_CHECKED_SBOM_SIZE`] and
     /// only has to be an SBOM that [`crate::sbom::Sbom::from_json_bytes`]
-    /// reads and that lists a component. A CycloneDX XML or SPDX tag-value
-    /// file passes with [`CheckResult::unchecked`] if no other file passes.
+    /// reads and that lists a component. A file in an [`UnreadFormat`]
+    /// passes with [`CheckResult::unchecked`] if no other file passes.
     pub fn run(&self, check: &Check, now: SystemTime) -> CheckResult {
         let (paths, needle) = match check {
             Check::Sbom { paths } => return self.run_sbom(paths),

@@ -227,7 +227,7 @@ fn sbom_content_decides_the_sbom_rule() {
     let good = fixture("minimal.cdx-1.7.json");
     let xml = "<?xml version=\"1.0\"?>\n<bom xmlns=\"http://cyclonedx.org/schema/bom/1.6\"/>\n";
     let big = format!("{good}{}", " ".repeat(2 * 1024 * 1024));
-    let cases: [(&str, &[(&str, &str)]); 11] = [
+    let cases: [(&str, &[(&str, &str)]); 13] = [
         ("empty file", &[("sbom.json", "")]),
         ("text", &[("sbom.json", "hi\n")]),
         (
@@ -238,7 +238,12 @@ fn sbom_content_decides_the_sbom_rule() {
             "truncated",
             &[("sbom.json", &fixture("truncated.cdx.json"))],
         ),
+        ("unrelated JSON", &[("sbom.json", "{\"name\": \"app\"}\n")]),
         ("SPDX 3", &[("sbom.json", &fixture("spdx-3.json"))]),
+        (
+            "CycloneDX 1.3",
+            &[("sbom.json", &good.replace("\"1.7\"", "\"1.3\""))],
+        ),
         ("CycloneDX JSON", &[("sbom.json", &good)]),
         ("over 1 MiB", &[("sbom.json", &big)]),
         ("CycloneDX XML", &[("bom.xml", xml)]),
