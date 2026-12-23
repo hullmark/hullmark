@@ -4,7 +4,7 @@
 
 [[rule]]
 id = "support.period-declared"
-title = "End of the support period is stated"
+title = "Support period section is published"
 summary = "The end date of the support period, at least the month and year, is clearly specified at the time of purchase, in an easily accessible way, and, where applicable, on the product, its packaging or by digital means. Where technically feasible, users are notified when support ends."
 kind = "check"
 applies_if = { all = [
