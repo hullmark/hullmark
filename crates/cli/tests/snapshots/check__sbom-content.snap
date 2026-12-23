@@ -1,0 +1,85 @@
+---
+source: crates/cli/tests/check.rs
+expression: out
+---
+== empty file
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: the file is empty
+      hullmark sbom generate -o sbom.cdx.json creates an SBOM with Syft; run it in the project directory.
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: the file is empty
+- `hullmark sbom generate -o sbom.cdx.json` creates an SBOM with Syft; run it in the project directory.
+== empty file that the hint replaces
+  [high] vuln.sbom: Software bill of materials
+      sbom.cdx.json: the file is empty
+      hullmark sbom generate -o sbom.cdx.json --force replaces the file with a new SBOM from Syft; run it in the project directory.
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.cdx.json`: the file is empty
+- `hullmark sbom generate -o sbom.cdx.json --force` replaces the file with a new SBOM from Syft; run it in the project directory.
+== text
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: invalid SBOM: expected value at line 1 column 1 (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+      hullmark sbom generate -o sbom.cdx.json creates an SBOM with Syft; run it in the project directory.
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: invalid SBOM: expected value at line 1 column 1 (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+- `hullmark sbom generate -o sbom.cdx.json` creates an SBOM with Syft; run it in the project directory.
+== no components
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: lists no components other than the product; create it from the directory that has the product's lockfiles
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: lists no components other than the product; create it from the directory that has the product's lockfiles
+== only the product
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: lists no components other than the product; create it from the directory that has the product's lockfiles
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: lists no components other than the product; create it from the directory that has the product's lockfiles
+== truncated
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: invalid SBOM: EOF while parsing a string at line 57 column 26 (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+      hullmark sbom generate -o sbom.cdx.json creates an SBOM with Syft; run it in the project directory.
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: invalid SBOM: EOF while parsing a string at line 57 column 26 (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+- `hullmark sbom generate -o sbom.cdx.json` creates an SBOM with Syft; run it in the project directory.
+== over a reader limit
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: SBOM exceeds the limit of 32 levels of nested components
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: SBOM exceeds the limit of 32 levels of nested components
+== unrelated JSON
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: unsupported SBOM: neither `bomFormat` (CycloneDX) nor `spdxVersion` (SPDX) found (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+      hullmark sbom generate -o sbom.cdx.json creates an SBOM with Syft; run it in the project directory.
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: unsupported SBOM: neither \`bomFormat\` (CycloneDX) nor \`spdxVersion\` (SPDX) found (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+- `hullmark sbom generate -o sbom.cdx.json` creates an SBOM with Syft; run it in the project directory.
+== Maven XML
+  [high] vuln.sbom: Software bill of materials
+      bom.xml: XML, but not a CycloneDX SBOM
+      hullmark sbom generate -o sbom.cdx.json creates an SBOM with Syft; run it in the project directory.
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `bom.xml`: XML, but not a CycloneDX SBOM
+- `hullmark sbom generate -o sbom.cdx.json` creates an SBOM with Syft; run it in the project directory.
+== CycloneDX JSON
+  vuln.sbom: Software bill of materials (found sbom.json; completeness not checked)
+- Software bill of materials (`vuln.sbom`): found `sbom.json`; completeness not checked
+== CycloneDX 1.3
+  vuln.sbom: Software bill of materials (found sbom.json, content not checked: this CycloneDX version is not read; export as 1.4 to 1.7 to have it read)
+- Software bill of materials (`vuln.sbom`): found `sbom.json`, content not checked: this CycloneDX version is not read; export as 1.4 to 1.7 to have it read
+== CycloneDX XML
+  vuln.sbom: Software bill of materials (found bom.xml, content not checked: CycloneDX XML is not read; export as JSON 1.4 to 1.7 to have it read)
+- Software bill of materials (`vuln.sbom`): found `bom.xml`, content not checked: CycloneDX XML is not read; export as JSON 1.4 to 1.7 to have it read
+== SPDX 3
+  vuln.sbom: Software bill of materials (found sbom.json, content not checked: SPDX 3 is not read; export as SPDX 2.3 JSON to have it read)
+- Software bill of materials (`vuln.sbom`): found `sbom.json`, content not checked: SPDX 3 is not read; export as SPDX 2.3 JSON to have it read
+== SPDX tag-value
+  vuln.sbom: Software bill of materials (found sbom.spdx, content not checked: SPDX tag-value is not read; export as SPDX 2.3 JSON to have it read)
+- Software bill of materials (`vuln.sbom`): found `sbom.spdx`, content not checked: SPDX tag-value is not read; export as SPDX 2.3 JSON to have it read

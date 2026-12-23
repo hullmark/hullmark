@@ -53,7 +53,7 @@ Gaps (27), high severity first:
       See Regulation (EU) 2024/2847: Article 13(10), Annex I, Part II(2).
   [high] vuln.sbom: Software bill of materials
       None of these files exists: sbom.json, sbom.cdx.json, sbom.spdx.json, sbom.cdx.xml, sbom.spdx, bom.json, bom.cdx.json, bom.xml, sbom/sbom.json, sbom/sbom.cdx.json, sbom/sbom.spdx.json, docs/sbom.json, docs/sbom.cdx.json, docs/sbom.spdx.json.
-      hullmark sbom generate -o sbom.cdx.json creates an SBOM with Syft.
+      hullmark sbom generate -o sbom.cdx.json creates an SBOM with Syft; run it in the project directory.
       See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
   [medium] annex1.attack-surface: Limited attack surface and incident impact
       Not answered. Question: Is the product designed to limit its attack surface, including external interfaces, and does it use exploitation mitigation mechanisms to reduce the impact of an incident?
@@ -109,9 +109,9 @@ Answers that decide which rules apply:
   scope.enterprise-size: Not sure yet
   scope.manufacturer-role: Not sure yet
   scope.placed-before-2027: Not sure yet
+  scope.rdps: Not sure yet
   category.critical: Not sure yet
   category.important-class-i: Not sure yet
   category.important-class-ii: Not sure yet
-  scope.rdps: Not sure yet
 
 hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.

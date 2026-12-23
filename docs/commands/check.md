@@ -60,19 +60,24 @@ Checks look for files in the project directory:
 - the security policy (`SECURITY.md`, `.github/SECURITY.md` or `docs/SECURITY.md`);
 - a `security.txt` with a `Contact:` field (`.well-known/security.txt` and a few other places);
 - a support period section (a "Support period" heading in `SECURITY.md` or `README.md`);
-- an SBOM at one of a list of common paths.
+- an SBOM at a common path such as `sbom.json`, `sbom.cdx.json` or `bom.xml`; if there is none, the report lists all the paths.
 
 A file counts only if:
 
-- it is a regular file of at most 1 MiB inside the project. Symbolic links are followed only while they stay inside; other links are reported and not read. On Linux this is also checked for the opened file through `/proc`: without `/proc`, for example in some containers, no file counts, and the report says why.
-- it has no `[REPLACE:` placeholder left from [`hullmark init`](init.md): a draft that is not filled in is a gap.
+- it is a regular file inside the project, of at most 1 MiB (50 MiB for an SBOM). Symbolic links are followed only while they stay inside; other links are reported and not read. On Linux this is also checked for the opened file through `/proc`: without `/proc`, for example in some containers, no file counts, and the report says why.
+- it has no `[REPLACE:` placeholder left from [`hullmark init`](init.md): a draft that is not filled in is a gap. SBOMs are not searched for it.
 - it contains the text the check looks for: a `Contact:` field, or a Markdown heading that starts with "Support period", both in any letter case. The [rule schema](../../rules/schema.md#check) describes how headings are matched. The check does not read what the support period section says, for example whether it gives the end date with month and year, which Article 13(19) asks for.
 - a `security.txt` passes the format checks of RFC 9116. An `Expires` more than a year ahead and an OpenPGP signature (not checked) are only warnings.
+- an SBOM can be read by [`sbom inspect`](sbom.md) (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3) and lists at least one component besides the product itself. The check does not tell whether the SBOM covers at least the top-level dependencies, as Annex I Part II(1) asks, or is up to date; the report says "completeness not checked". A product without any dependencies stays a gap here.
+
+An SBOM in a format that hullmark recognises but does not read also counts: CycloneDX XML, CycloneDX JSON of other versions, SPDX tag-value and SPDX 3 JSON-LD. The report then says "content not checked" and names a format to export it to. The check does not notice if such an SBOM lists no components or, for XML and tag-value, is broken.
+
+If there are several SBOM files, one that counts is enough. If none does, the report gives only the problem of the file that is closest to counting. A link that leads outside the project is then not mentioned if another file is closer.
 
 The update mechanism and the length of the support period cannot be seen in the files; they are questions.
 
 ## Output and exit codes
 
-The report has no date and no absolute paths, so the same answers and files give the same report. Text from rules is escaped for the terminal, CI logs and Markdown, because rules from `--rules-dir` are untrusted. In the Markdown report, URLs, e-mail addresses, `@` mentions and issue numbers in rule text appear as code, so that GitHub does not turn them into links. The Markdown report lists the sources of the rules.
+The report has no date and no absolute paths, so the same answers and files give the same report. Text from rules and SBOMs is escaped for the terminal, CI logs and Markdown, because SBOMs and the rules from `--rules-dir` are untrusted. In the Markdown report, URLs, e-mail addresses, `@` mentions and issue numbers in rule text appear as code, so that GitHub does not turn them into links. The Markdown report lists the sources of the rules.
 
 Exit codes: 0 when the report was produced (also with gaps); 1 only with `--fail-under` and a lower score; 2 for usage errors (invalid answers file, no answers without a terminal, an existing report without `--force`, invalid rules, a project directory that does not exist); 3 when a file cannot be read or written. See [exit codes](../exit-codes.md).

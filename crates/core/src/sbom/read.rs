@@ -287,8 +287,7 @@ impl Sbom {
             }
             (None, None) => {
                 // Only now, so that `@context` cannot affect other formats.
-                let context: ContextProbe = from_json(bytes)?;
-                if context.context.is_some_and(|c| c.0) {
+                if names_spdx3(bytes)? {
                     return Err(Error::SbomUnsupported {
                         what: "SPDX 3 (JSON-LD); export the SBOM as SPDX 2.3 JSON".to_owned(),
                     });
@@ -327,6 +326,13 @@ struct Probe {
     spdx_version: Option<String>,
 }
 
+/// Whether a JSON document has the JSON-LD context of SPDX 3, alone or in a
+/// list.
+pub(crate) fn names_spdx3(bytes: &[u8]) -> Result<bool> {
+    let probe: ContextProbe = from_json(bytes)?;
+    Ok(probe.context.is_some_and(|c| c.0))
+}
+
 /// The JSON-LD context, as in SPDX 3; read only for documents that are
 /// neither CycloneDX nor SPDX 2.
 #[derive(Deserialize)]
@@ -335,7 +341,7 @@ struct ContextProbe {
     context: Option<MentionsSpdx>,
 }
 
-/// Whether a JSON value contains a string starting with an spdx.org URL.
+/// Whether a JSON value contains a string starting with an SPDX 3 URL.
 /// Nothing is stored; nesting is bounded by the parser.
 struct MentionsSpdx(bool);
 
@@ -355,7 +361,8 @@ impl<'de> de::Visitor<'de> for MentionsSpdxVisitor {
     }
 
     fn visit_str<E: de::Error>(self, text: &str) -> Result<MentionsSpdx, E> {
-        let spdx = text.starts_with("https://spdx.org/") || text.starts_with("http://spdx.org/");
+        let spdx = text.starts_with("https://spdx.org/rdf/3.")
+            || text.starts_with("http://spdx.org/rdf/3.");
         Ok(MentionsSpdx(spdx))
     }
 

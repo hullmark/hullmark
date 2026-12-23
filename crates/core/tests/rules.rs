@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hullmark_core::rules::{
-    Answers, Applicability, Check, MAX_RULE_FILE_SIZE, MAX_RULE_FILES, MAX_RULES, RuleKind,
-    RuleOrigin, Severity,
+    Answers, Applicability, Check, MAX_RULE_FILE_SIZE, MAX_RULE_FILES, MAX_RULES, MAX_SBOM_RULES,
+    RuleKind, RuleOrigin, Severity,
 };
 use hullmark_core::{Error, RuleSet};
 
@@ -247,6 +247,33 @@ fn rejects_more_than_max_rules_together() {
     let (path, msg) = rules_invalid(set.with_overrides(&second.0));
     assert!(msg.contains("more than 1000 rules"), "{msg}");
     assert_eq!(path, second.0);
+}
+
+#[test]
+fn rejects_more_than_max_sbom_rules() {
+    let sbom_rule = |id: &str| {
+        format!(
+            "[[rule]]\nid = \"{id}\"\ntitle = \"T\"\nsummary = \"S\"\nkind = \"check\"\n\
+             check = {{ type = \"sbom\", paths = [\"sbom.json\"] }}\nseverity = \"low\"\n\
+             cra_ref = [{{ article = 13 }}]\n\
+             source = {{ url = \"https://example.com/\", retrieved = \"2026-12-01\" }}\n"
+        )
+    };
+    let dir = TestDir::new();
+    // The built-in rule `vuln.sbom` counts, unless it is replaced.
+    let mut text: String = (1..MAX_SBOM_RULES)
+        .map(|n| sbom_rule(&format!("x{n}")))
+        .collect();
+    text.push_str(&sbom_rule("vuln.sbom"));
+    dir.write("a.toml", &text);
+    assert!(with_rules_from(&dir.0).is_ok());
+    dir.write("b.toml", sbom_rule("one-more"));
+    let (path, msg) = rules_invalid(with_rules_from(&dir.0));
+    assert!(
+        msg.contains("more than 16 rules with an `sbom` check"),
+        "{msg}"
+    );
+    assert_eq!(path, dir.0);
 }
 
 #[test]

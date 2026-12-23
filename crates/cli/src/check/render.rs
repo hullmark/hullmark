@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use hullmark_core::readiness::{FileProblem, Item, ProblemKind, Report, Status};
+use hullmark_core::readiness::{FileProblem, Item, ProblemKind, Report, Status, UnreadFormat};
 use hullmark_core::rules::{Check, CraRef, Rule, RuleOrigin, Severity};
 use hullmark_core::{
     RuleSet, escape_for_log_line, escape_for_markdown_prose, escape_for_terminal,
@@ -298,11 +298,33 @@ fn met_how(item: &Item, s: Style) -> String {
         Status::MetByAnswer(answer) => {
             format!("answer: {}", answer_label(item.rule, Some(answer), s))
         }
-        Status::MetByCheck(result) => format!(
-            "found {}",
-            s.code(result.passed.as_deref().unwrap_or_default())
-        ),
+        Status::MetByCheck(result) => {
+            let found = s.code(result.passed.as_deref().unwrap_or_default());
+            match result.unchecked {
+                Some(format) => format!("found {found}, content not checked: {}", unread(format)),
+                None if matches!(item.rule.check, Some(Check::Sbom { .. })) => {
+                    format!("found {found}; completeness not checked")
+                }
+                None => format!("found {found}"),
+            }
+        }
         _ => String::new(),
+    }
+}
+
+/// Why the content of an SBOM was not checked, and what to do about it.
+fn unread(format: UnreadFormat) -> &'static str {
+    match format {
+        UnreadFormat::CycloneDxXml => {
+            "CycloneDX XML is not read; export as JSON 1.4 to 1.7 to have it read"
+        }
+        UnreadFormat::CycloneDxVersion => {
+            "this CycloneDX version is not read; export as 1.4 to 1.7 to have it read"
+        }
+        UnreadFormat::SpdxTagValue => {
+            "SPDX tag-value is not read; export as SPDX 2.3 JSON to have it read"
+        }
+        UnreadFormat::Spdx3 => "SPDX 3 is not read; export as SPDX 2.3 JSON to have it read",
     }
 }
 
@@ -350,10 +372,7 @@ fn gap_lines(rules: &RuleSet, item: &Item, s: Style) -> Vec<String> {
             )]
         }
         Status::GapCheck(result) if result.problems.is_empty() => {
-            let paths = match &rule.check {
-                Some(Check::FileExists { paths } | Check::FileContains { paths, .. }) => &paths[..],
-                None => &[],
-            };
+            let paths = rule.check.as_ref().map_or(&[][..], Check::paths);
             let list: Vec<String> = paths.iter().map(|p| s.code(p)).collect();
             let mut line = format!("None of these files exists: {}.", list.join(", "));
             if let Some(needle) = Needle::of(rule) {
@@ -361,13 +380,21 @@ fn gap_lines(rules: &RuleSet, item: &Item, s: Style) -> Vec<String> {
                 let _ = write!(line, " One of them should {verb} {}.", needle.describe(s));
             }
             let mut lines = vec![line];
-            lines.extend(tool_hint(paths, s));
+            lines.extend(rule.check.as_ref().and_then(|c| tool_hint(c, s)));
             lines
         }
         Status::GapCheck(result) => {
             let needle = Needle::of(rule);
             let problems = result.problems.iter();
-            problems.map(|p| problem(p, needle.as_ref(), s)).collect()
+            let mut lines: Vec<String> = problems.map(|p| problem(p, needle.as_ref(), s)).collect();
+            let create = result.problems.iter().find(|p| {
+                matches!(
+                    p.kind,
+                    ProblemKind::Empty | ProblemKind::OtherXml | ProblemKind::SbomUnusable(_)
+                )
+            });
+            lines.extend(create.map(|p| sbom_hint(p.path == SBOM_NAME, s)));
+            lines
         }
         Status::MetByAnswer(_) | Status::MetByCheck(_) => Vec::new(),
     }
@@ -402,22 +429,36 @@ impl<'a> Needle<'a> {
 }
 
 /// A hullmark command that creates a missing file, if there is one.
-fn tool_hint(paths: &[String], s: Style) -> Option<String> {
+fn tool_hint(check: &Check, s: Style) -> Option<String> {
+    let paths = check.paths();
     let has = |name: &str| paths.iter().any(|p| p.rsplit('/').next() == Some(name));
-    let (command, what) = if has("SECURITY.md") || has("security.txt") {
-        (
-            "hullmark init",
-            "drafts SECURITY.md and .well-known/security.txt; if one of them exists, use --dry-run to see the drafts and copy what is missing",
-        )
-    } else if paths.iter().any(|p| p.contains("sbom")) {
-        (
-            "hullmark sbom generate -o sbom.cdx.json",
-            "creates an SBOM with Syft",
-        )
+    if has("SECURITY.md") || has("security.txt") {
+        Some(format!(
+            "{} drafts SECURITY.md and .well-known/security.txt; if one of them exists, use --dry-run to see the drafts and copy what is missing.",
+            s.code("hullmark init")
+        ))
+    } else if matches!(check, Check::Sbom { .. }) || paths.iter().any(|p| p.contains("sbom")) {
+        Some(sbom_hint(false, s))
     } else {
-        return None;
+        None
+    }
+}
+
+/// The file that the hint for a missing SBOM creates.
+const SBOM_NAME: &str = "sbom.cdx.json";
+
+/// The command that creates an SBOM; `replace` if the file exists.
+fn sbom_hint(replace: bool, s: Style) -> String {
+    let (force, what) = if replace {
+        (" --force", "replaces the file with a new SBOM from Syft")
+    } else {
+        ("", "creates an SBOM with Syft")
     };
-    Some(format!("{} {what}.", s.code(command)))
+    let command = format!("hullmark sbom generate -o {SBOM_NAME}{force}");
+    format!(
+        "{} {what}; run it in the project directory.",
+        s.code(&command)
+    )
 }
 
 /// One problem of a file; `needle` is what a `file_contains` check looks for.
@@ -432,7 +473,7 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
     }
     let what = match &p.kind {
         ProblemKind::Placeholder => {
-            "still contains [REPLACE: placeholders; fill them in, or delete the lines that are optional"
+            "still contains \"[REPLACE:\" placeholders; fill them in, or delete the lines that are optional"
                 .to_owned()
         }
         ProblemKind::TextMissing => "does not contain the expected text".to_owned(),
@@ -446,7 +487,23 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
         }
         ProblemKind::BrokenLink => "a symbolic link to nothing".to_owned(),
         ProblemKind::NotRegular => "not a regular file".to_owned(),
-        ProblemKind::TooLarge => "larger than 1 MiB, not checked".to_owned(),
+        ProblemKind::TooLarge(max) => {
+            format!("larger than {} MiB, not checked", max / (1024 * 1024))
+        }
+        ProblemKind::Empty => "the file is empty".to_owned(),
+        ProblemKind::SbomUnusable(message) => format!(
+            "{message} (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)"
+        ),
+        ProblemKind::SbomLimit(message) => message.clone(),
+        ProblemKind::Utf16 => {
+            "UTF-16 text, which Windows PowerShell 5.1 writes with \">\"; save it as UTF-8"
+                .to_owned()
+        }
+        ProblemKind::OtherXml => "XML, but not a CycloneDX SBOM".to_owned(),
+        ProblemKind::NoComponents => {
+            "lists no components other than the product; create it from the directory that has the product's lockfiles"
+                .to_owned()
+        }
         ProblemKind::NotUtf8 => "not UTF-8".to_owned(),
         ProblemKind::InvalidPath => "not a plain relative path, not checked".to_owned(),
         ProblemKind::Unreadable(kind) => format!("cannot be read ({kind})"),

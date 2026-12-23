@@ -120,10 +120,15 @@ fn template_lists_every_question_and_parses() {
             rule.id
         );
     }
-    // Scope questions come before the questions that depend on them.
-    let first = template.find("\"scope.digital-element\"").unwrap();
-    let later = template.find("\"vuln.testing\"").unwrap();
-    assert!(first < later);
+    // All scope questions come first.
+    let ids: Vec<&str> = template.lines().filter(|l| l.starts_with('"')).collect();
+    let scope = ids.iter().filter(|l| l.starts_with("\"scope.")).count();
+    assert!(scope > 5);
+    assert!(
+        ids[..scope].iter().all(|l| l.starts_with("\"scope.")),
+        "{ids:?}"
+    );
+    assert!(ids[0].starts_with("\"scope.digital-element\""));
     let answers = parse(&template).unwrap();
     assert!(answers.values().all(|a| a == UNSURE));
     let unsure_options = rules

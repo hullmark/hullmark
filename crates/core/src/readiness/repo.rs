@@ -4,13 +4,15 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use super::sbom::{self, MAX_CHECKED_SBOM_SIZE, UnreadFormat};
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited_verified};
 use crate::policy::PLACEHOLDER;
 use crate::rules::Check;
 use crate::security_txt;
 
-/// Largest file a check reads, in bytes (1 MiB).
+/// Largest file a check reads, in bytes (1 MiB). SBOMs of an `sbom` check
+/// have their own limit, [`MAX_CHECKED_SBOM_SIZE`].
 pub const MAX_CHECKED_FILE_SIZE: u64 = 1024 * 1024;
 
 /// A repository directory whose files checks may read.
@@ -28,11 +30,15 @@ pub struct CheckResult {
     pub passed: Option<String>,
     /// Problems of files that were found but do not count, in the order
     /// of the rule's paths. Empty with `passed == None`: none of the files
-    /// exists.
+    /// exists. An `sbom` check gives only the problem of the file that is
+    /// closest to counting.
     pub problems: Vec<FileProblem>,
     /// Remarks on the file that passed, such as an `Expires` date more
     /// than a year ahead in `security.txt`.
     pub warnings: Vec<FileProblem>,
+    /// The format of the file that passed, if an `sbom` check accepted it
+    /// without checking its content because the format is not read.
+    pub unchecked: Option<UnreadFormat>,
 }
 
 /// Why a file does not count for a check, or a warning about it.
@@ -63,8 +69,23 @@ pub enum ProblemKind {
     BrokenLink,
     /// A directory, FIFO, device or socket, not a regular file.
     NotRegular,
-    /// Larger than [`MAX_CHECKED_FILE_SIZE`].
-    TooLarge,
+    /// Larger than the limit, given in bytes: [`MAX_CHECKED_FILE_SIZE`], or
+    /// [`MAX_CHECKED_SBOM_SIZE`] for an `sbom` check.
+    TooLarge(u64),
+    /// An SBOM file with no content.
+    Empty,
+    /// An SBOM that cannot be read; the reader's message, already escaped
+    /// and shortened.
+    SbomUnusable(String),
+    /// An SBOM that exceeds a limit of the reader other than its size; the
+    /// reader's message.
+    SbomLimit(String),
+    /// An SBOM file in UTF-16; only UTF-8 is read.
+    Utf16,
+    /// XML that is not a CycloneDX SBOM, such as a Maven `bom.xml`.
+    OtherXml,
+    /// An SBOM that lists no components, or only the product itself.
+    NoComponents,
     /// A `security.txt` file that is not UTF-8.
     NotUtf8,
     /// The path in the rule is not a plain relative path (only possible
@@ -110,8 +131,15 @@ impl Repo {
     /// `security.txt`, passes [`security_txt::validate`]; `Expires` more
     /// than a year ahead and a signed file are only warnings. Problems are
     /// returned in the result, not as errors.
+    ///
+    /// For an `sbom` check, the file may have up to [`MAX_CHECKED_SBOM_SIZE`]
+    /// bytes and only has to be an SBOM that
+    /// [`crate::sbom::Sbom::from_json_bytes`] reads and that lists a
+    /// component besides the product. A file in an [`UnreadFormat`] passes
+    /// with [`CheckResult::unchecked`] if no other file passes.
     pub fn run(&self, check: &Check, now: SystemTime) -> CheckResult {
         let (paths, needle) = match check {
+            Check::Sbom { paths } => return self.run_sbom(paths),
             Check::FileExists { paths } => (paths, None),
             Check::FileContains {
                 paths,
@@ -133,7 +161,7 @@ impl Repo {
                 path: path.clone(),
                 kind,
             };
-            let bytes = match self.read(path) {
+            let bytes = match self.read(path, MAX_CHECKED_FILE_SIZE) {
                 Ok(Some(bytes)) => bytes,
                 Ok(None) => continue,
                 Err(kind) => {
@@ -153,8 +181,48 @@ impl Repo {
         result
     }
 
-    /// Reads a file of the repository; `Ok(None)` if it does not exist.
-    fn read(&self, path: &str) -> Result<Option<Vec<u8>>, ProblemKind> {
+    fn run_sbom(&self, paths: &[String]) -> CheckResult {
+        let mut unchecked = None;
+        let mut problems = Vec::new();
+        for path in paths {
+            let outcome = match self.read(path, MAX_CHECKED_SBOM_SIZE) {
+                Ok(Some(bytes)) => sbom::examine(&bytes),
+                Ok(None) => continue,
+                Err(kind) => Err(kind),
+            };
+            match outcome {
+                Ok(None) => {
+                    return CheckResult {
+                        passed: Some(path.clone()),
+                        ..CheckResult::default()
+                    };
+                }
+                Ok(Some(format)) => {
+                    unchecked.get_or_insert((path, format));
+                }
+                Err(kind) => problems.push(FileProblem {
+                    path: path.clone(),
+                    kind,
+                }),
+            }
+        }
+        if let Some((path, format)) = unchecked {
+            return CheckResult {
+                passed: Some(path.clone()),
+                unchecked: Some(format),
+                ..CheckResult::default()
+            };
+        }
+        let closest = problems.into_iter().min_by_key(|p| sbom::distance(&p.kind));
+        CheckResult {
+            problems: closest.into_iter().collect(),
+            ..CheckResult::default()
+        }
+    }
+
+    /// Reads a file of the repository of at most `max` bytes; `Ok(None)` if
+    /// it does not exist.
+    fn read(&self, path: &str, max: u64) -> Result<Option<Vec<u8>>, ProblemKind> {
         let plain = path.split('/').all(|part| {
             !part.is_empty()
                 && part != "."
@@ -195,7 +263,7 @@ impl Repo {
                 false
             }
         };
-        let read = read_limited_verified(&real, MAX_CHECKED_FILE_SIZE, false, verify);
+        let read = read_limited_verified(&real, max, false, verify);
         if let Some(problem) = refused.take() {
             return Err(problem);
         }
@@ -207,7 +275,7 @@ impl Repo {
             },
             Err(ReadError::NotFound) => Ok(None),
             Err(ReadError::NotRegular) => Err(ProblemKind::NotRegular),
-            Err(ReadError::TooLarge) => Err(ProblemKind::TooLarge),
+            Err(ReadError::TooLarge) => Err(ProblemKind::TooLarge(max)),
             Err(ReadError::Symlink | ReadError::Changed) => {
                 Err(ProblemKind::Unreadable(ErrorKind::Other))
             }
@@ -353,7 +421,7 @@ fn examine(
 }
 
 /// Whether `needle` occurs in `haystack`, optionally ignoring ASCII case.
-fn contains(haystack: &[u8], needle: &[u8], ignore_case: bool) -> bool {
+pub(super) fn contains(haystack: &[u8], needle: &[u8], ignore_case: bool) -> bool {
     needle.is_empty()
         || haystack.windows(needle.len()).any(|w| {
             if ignore_case {

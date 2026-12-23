@@ -115,7 +115,7 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
     let mut existing = Vec::new();
     for (name, path, _) in &files {
         if *name == "SECURITY.md" || has_well_known {
-            check_output(path, args.force || args.dry_run)?;
+            check_output(path, args.force || args.dry_run).map_err(draft_error)?;
         }
         if fs::symlink_metadata(path).is_ok() {
             existing.push(*name);
@@ -159,7 +159,7 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
             // Removed only if empty; a link is not followed.
             let _ = fs::remove_dir(&well_known);
         }
-        result?;
+        result.map_err(draft_error)?;
         if !quiet {
             for (name, _, _) in &files {
                 eprintln!("wrote {name}");
@@ -178,6 +178,15 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
         eprintln!("A \"Support period\" section for your README:");
     }
     emit(drafts.support_period.as_bytes())
+}
+
+/// `init` has no option for the file names, so an existing file needs its
+/// own hint.
+fn draft_error(e: CliError) -> CliError {
+    match e {
+        CliError::OutputExists(path) => CliError::DraftExists(path),
+        e => e,
+    }
 }
 
 /// Whether `.well-known` exists. A symbolic link there is refused, so that

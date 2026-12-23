@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 pub use eval::{Answers, Applicability};
-pub use load::{MAX_RULE_FILE_SIZE, MAX_RULE_FILES, MAX_RULES};
+pub use load::{MAX_RULE_FILE_SIZE, MAX_RULE_FILES, MAX_RULES, MAX_SBOM_RULES};
 
 /// One rule: a question for the user or an automatic check.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -139,6 +139,23 @@ pub enum Check {
         #[serde(default)]
         heading: bool,
     },
+    /// One of the files is an SBOM that lists at least one component besides
+    /// the product, or an SBOM in a format that is recognised but not read.
+    Sbom {
+        /// Candidate paths (1 to 16).
+        paths: Vec<String>,
+    },
+}
+
+impl Check {
+    /// The candidate paths.
+    pub fn paths(&self) -> &[String] {
+        match self {
+            Self::FileExists { paths }
+            | Self::FileContains { paths, .. }
+            | Self::Sbom { paths } => paths,
+        }
+    }
 }
 
 /// A reference to Regulation (EU) 2024/2847: exactly one of `article`
@@ -290,7 +307,8 @@ impl RuleSet {
     }
 
     /// The questions in dependency order: every question comes before the
-    /// questions whose `applies_if` refers to it; otherwise by id.
+    /// questions whose `applies_if` refers to it; otherwise questions with
+    /// an id in `scope.` come first, then by id.
     pub fn questions_in_order(&self) -> impl Iterator<Item = &Rule> {
         self.order
             .iter()

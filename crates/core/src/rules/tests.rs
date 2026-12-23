@@ -297,6 +297,11 @@ fn rejects_unsafe_check_paths() {
         "type = \"file_contains\", text = \"Contact:\"",
     );
     load(&[&contains]).unwrap();
+    let sbom = check("c", "").replace("file_exists", "sbom");
+    load(&[&sbom]).unwrap();
+    assert!(error(&[&sbom.replace("SECURITY.md", "../a")]).contains("check.paths"));
+    let with_text = sbom.replace("type =", "text = \"t\", type =");
+    assert!(error(&[&with_text]).contains("text"));
 }
 
 #[test]
@@ -585,7 +590,7 @@ fn schema_documents_every_key() {
     for kind in ["question", "check", "high", "medium", "low"] {
         assert!(schema.contains(&format!("`\"{kind}\"`")), "{kind}");
     }
-    for check in ["file_exists", "file_contains"] {
+    for check in ["file_exists", "file_contains", "sbom"] {
         assert!(schema.contains(&format!("| `\"{check}\"` |")), "{check}");
     }
 }

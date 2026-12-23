@@ -22,9 +22,10 @@ and passing them does not make a product compliant or certified.
   added and replaced rules.
 
 Limits for an override directory: at most 64 rule files and 4096 directory
-entries, at most 256 KiB per file, and at most 1000 rules in total (built-in
-and overrides together). Rule files must be regular files in UTF-8; symbolic
-links to rule files are rejected.
+entries, at most 256 KiB per file, and at most 1000 rules in total, of which
+at most 16 have a check of the type `sbom` (built-in and overrides together).
+Rule files must be regular files in UTF-8; symbolic links to rule files are
+rejected.
 
 ## File layout
 
@@ -139,6 +140,10 @@ a question rule (not a check) and every listed answer must be one of its
 answer ids. Conditions must not form a cycle: a question cannot depend,
 directly or through other questions, on itself.
 
+`hullmark check` asks a question after the questions its conditions refer to.
+Apart from that, questions whose `id` starts with `scope.` come first, then
+the others by `id`.
+
 Whether a rule applies has three outcomes:
 
 - **applies**: the conditions hold;
@@ -162,6 +167,7 @@ A declarative description of an automatic check of the repository, run by
 |---|---|---|
 | `"file_exists"` | `paths` | one of the files exists |
 | `"file_contains"` | `paths`, `text`, optional `ignore_case`, `heading` | one of the files contains `text` (literal, one line of at most 200 characters) |
+| `"sbom"` | `paths` | one of the files is an SBOM with at least one component besides the product, or in a recognised format that is not read (see below) |
 
 `file_contains` matches case-sensitively unless `ignore_case = true`, which
 matches ASCII letters in any case (`text = "Contact:"` then also finds the
@@ -174,11 +180,25 @@ inside fenced code blocks (```` ``` ```` or `~~~`) are not headings. The
 check only finds the heading; it does not check what the section says, for
 example whether it gives a month and year.
 
-For both types, a file only counts if it is a regular file of at most 1 MiB
-inside the repository and does not contain the placeholder `[REPLACE:` left
-by `hullmark init` (a draft that is not filled in yet). A file named
+For `file_exists` and `file_contains`, a file only counts if it has at most
+1 MiB and does not contain the placeholder `[REPLACE:` left by
+`hullmark init` (a draft that is not filled in yet). A file named
 `security.txt` must also pass the format checks of RFC 9116 (an `Expires`
-more than a year ahead and a signed file only give warnings). Symbolic links
+more than a year ahead and a signed file only give warnings).
+
+`sbom` reads a file of at most 50 MiB like `hullmark sbom inspect`
+(CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3), and the file must list
+at least one component besides the product itself. An SBOM in a format that
+hullmark recognises but does not read also passes, and the report says that
+its content was not checked: CycloneDX XML (by the root element `bom` and its
+namespace), CycloneDX JSON of other versions (by `bomFormat` and
+`specVersion`), SPDX tag-value, and SPDX 3 JSON-LD (by `@context`). If several
+files exist, one that passes is enough, and a file that was read is preferred.
+If none passes, the report names only the problem of the file that is closest
+to passing. Use `sbom` rather than `file_exists` for SBOMs: `file_exists` does
+not check that the file is an SBOM.
+
+For all types, only regular files inside the repository count. Symbolic links
 are followed only while they stay inside the repository.
 
 `paths` lists 1 to 16 paths relative to the repository root, separated by
