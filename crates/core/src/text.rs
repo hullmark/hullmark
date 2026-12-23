@@ -82,13 +82,13 @@ pub fn escape_for_markdown(text: &str) -> String {
 /// of whitespace become one space. Then, assuming GitHub Flavored Markdown:
 ///
 /// - characters that can start code, emphasis, links, images, HTML,
-///   entities, math, table cells or Jekyll tags (`{`) get a backslash, and
-///   so do marks that start a heading, list, rule or `::` command at the
-///   start of the text;
+///   entities, math, table cells or Jekyll tags (`{`, and `%` after it) get
+///   a backslash, and so do marks that start a heading, list, rule or `::`
+///   command at the start of the text;
 /// - a word that could become an automatic link, a mention or an issue
-///   reference (with `@`, `://`, `www.`, `#1` or `GH-1`) is put in a code
-///   span, because these are found in the rendered text, where a backslash
-///   no longer helps. Backquotes in such a word become `'`.
+///   reference (with `@`, `://`, `www.`, `#1` or `GH-1`) is put in a
+///   [`markdown_code_span`], because these are found in the rendered text,
+///   where a backslash no longer helps.
 ///
 /// Not for table cells: a `|` in a code span would still end the cell. Use
 /// [`escape_for_markdown`] there.
@@ -107,14 +107,31 @@ pub fn escape_for_markdown_prose(text: &str) -> String {
             let start = word.len() - word.trim_start_matches(['(', '[', '{', '"', '\'']).len();
             let end = start + core.len();
             escape_word(&word[..start], false, &mut out);
-            out.push('`');
-            out.push_str(&core.replace('`', "'"));
-            out.push('`');
+            out.push_str(&markdown_code_span(core));
             escape_word(&word[end..], false, &mut out);
         } else {
             escape_word(word, n == 0, &mut out);
         }
     }
+    out
+}
+
+/// A Markdown code span with `text`, which must already be escaped with
+/// [`escape_for_terminal`]. Markdown shows the content literally, so only
+/// what would end the span or run in a Jekyll site changes: backquotes
+/// become `'`, and `{{` and `{%` get a space in between.
+pub fn markdown_code_span(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('`');
+    let mut previous = None;
+    for c in text.chars() {
+        if previous == Some('{') && matches!(c, '{' | '%') {
+            out.push(' ');
+        }
+        out.push(if c == '`' { '\'' } else { c });
+        previous = Some(c);
+    }
+    out.push('`');
     out
 }
 
@@ -150,11 +167,13 @@ fn escape_word(word: &str, first: bool, out: &mut String) {
         }
     }
     let mut chars = word.chars().peekable();
+    let mut previous = None;
     while let Some(c) = chars.next() {
         let next = chars.peek();
         let special = match c {
             '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '|' | '~' | '$' | '{' => true,
             '!' => next == Some(&'['),
+            '%' => previous == Some('{'),
             '&' => next.is_some_and(|n| n.is_ascii_alphanumeric() || *n == '#'),
             _ => false,
         };
@@ -162,6 +181,7 @@ fn escape_word(word: &str, first: bool, out: &mut String) {
             out.push('\\');
         }
         out.push(c);
+        previous = Some(c);
     }
 }
 
@@ -350,8 +370,11 @@ mod tests {
             ("$x$ \\", "\\$x\\$ \\\\"),
             (
                 "{{ site.x }} {% a %} {: b}",
-                "\\{\\{ site.x }} \\{% a %} \\{: b}",
+                "\\{\\{ site.x }} \\{\\% a %} \\{: b}",
             ),
+            ("5 % {a%}", "5 % \\{a%}"),
+            ("x{{'@%60'|url_decode}}x", "`x{ {'@%60'|url_decode}}x`"),
+            ("a@b{%c%}{{{", "`a@b{ %c%}{ { {`"),
             ("# a # b", "\\# a # b"),
             ("- a - b", "\\- a - b"),
             ("+ a", "\\+ a"),

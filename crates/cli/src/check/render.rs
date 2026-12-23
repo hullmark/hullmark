@@ -9,7 +9,10 @@ use std::fmt::Write as _;
 
 use hullmark_core::readiness::{FileProblem, Item, ProblemKind, Report, Status};
 use hullmark_core::rules::{Check, CraRef, Rule, RuleOrigin, Severity};
-use hullmark_core::{RuleSet, escape_for_log_line, escape_for_markdown_prose, escape_for_terminal};
+use hullmark_core::{
+    RuleSet, escape_for_log_line, escape_for_markdown_prose, escape_for_terminal,
+    markdown_code_span,
+};
 
 const DISCLAIMER: &str = "hullmark helps you prepare for the EU Cyber Resilience Act \
 (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. \
@@ -31,13 +34,11 @@ impl Style {
         }
     }
 
-    /// An id, path or other short token. Markdown code spans show their
-    /// content literally, so only line breaks (by escaping) and backquotes
-    /// (which would end the span) are replaced.
+    /// An id, path or other short token.
     fn code(self, text: &str) -> String {
         match self {
             Self::Terminal => escape_for_terminal(text),
-            Self::Markdown => format!("`{}`", escape_for_terminal(text).replace('`', "'")),
+            Self::Markdown => markdown_code_span(&escape_for_terminal(text)),
         }
     }
 
