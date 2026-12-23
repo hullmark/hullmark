@@ -1,13 +1,13 @@
 # Using Hullmark in CI
 
-Run Hullmark in your CI pipeline to create an SBOM for every build, summarise it in the job log, and preview the security policy drafts. This page covers what works today: [`sbom generate`, `sbom inspect`](commands/sbom.md) and [`init --dry-run`](commands/init.md). Vulnerability lookups (`vulns`) and the readiness checklist (`check`) are not implemented yet; their sections below will be filled in when they are.
+Run Hullmark in your CI pipeline to create an SBOM for every build, check it for known vulnerabilities, and preview the security policy drafts. This page covers [`sbom generate`, `sbom inspect`](commands/sbom.md), [`vulns`](commands/vulns.md) and [`init --dry-run`](commands/init.md). The readiness checklist (`check`) is not implemented yet.
 
 Hullmark is a tool, not legal advice. Its output helps you prepare and supports self-assessment; it does not make a product meet any regulation.
 
 ## Install the tools
 
-- **Hullmark:** nothing is released yet. Until the first release, build it from source as described in the [README](../README.md#building-from-source) and make the binary available to your job. This page will show an install step once release binaries exist.
-- **Syft** (only for `sbom generate`): install a pinned version as described in [Syft's installation guide](https://github.com/anchore/syft#installation). Hullmark never downloads Syft; it looks for `syft` in the absolute directories of `PATH`. If you create the SBOM with another tool, you only need Hullmark for `sbom inspect`.
+- **Hullmark:** nothing is released yet. Until the first release, build it from source as described in the [README](../README.md#install) and make the binary available to your job. This page will show an install step once release binaries exist.
+- **Syft** (only for `sbom generate`): install a pinned version as described in [Syft's installation guide](https://github.com/anchore/syft#installation). Hullmark never downloads Syft; it looks for `syft` in the absolute directories of `PATH`. If you create the SBOM with another tool, you only need Hullmark for `sbom inspect` and `vulns`.
 
 ## Create and summarise an SBOM
 
@@ -34,6 +34,43 @@ The example is a small npm project scanned with Syft 1.57.
 - `--format json` gives a machine-readable summary (with `schema_version`) for later steps; `--format markdown` gives a summary for a job summary page or a pull request comment. Names from the SBOM are escaped for terminals, CI logs and Markdown in every format, so a package name cannot inject workflow commands into the log.
 
 Keep the SBOM with the build, for example as a build artifact or a release asset. Publishing it is your choice.
+
+### GitHub Actions
+
+Pin every action to a full commit SHA, with the version in a comment, and update the pins when you review new releases.
+
+```yaml
+name: SBOM
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Install pinned versions of Syft and Hullmark here; see "Install the tools".
+
+      - name: Create the SBOM
+        run: hullmark --offline sbom generate . -o sbom.cdx.json
+
+      - name: Summarise the SBOM
+        run: hullmark --format markdown sbom inspect sbom.cdx.json >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.cdx.json
+```
 
 ## Preview the security policy drafts
 
@@ -66,25 +103,25 @@ This also finds placeholders in commented-out `security.txt` lines such as `# Po
 | Code | Meaning | What a CI job can do |
 |---:|---|---|
 | 0 | Success | Continue. |
-| 1 | Findings above the threshold | Reserved for `check` and `vulns`; no command returns it yet. |
-| 2 | Usage or configuration error | Fix the command, the options or `hullmark.toml`; running again will not help. Also returned for an invalid or unsupported SBOM, a missing Syft and the placeholder commands `check` and `vulns`. |
-| 3 | Network or I/O error | A file could not be read or written, or Syft failed or timed out. Once lookups exist, also network errors; a retry may help. |
+| 1 | Findings above the threshold | `vulns --fail-on` found a record at or above a threshold. Review the findings. |
+| 2 | Usage or configuration error | Fix the command, the options or `hullmark.toml`; running again will not help. Also returned for an invalid or unsupported SBOM, a missing Syft, `vulns --fail-on` when no component could be checked, and the placeholder command `check`. |
+| 3 | Network or I/O error | A file could not be read or written, Syft failed or timed out, or a lookup failed. A retry may help. |
 
 The full list is in [exit codes](exit-codes.md). Errors go to standard error as a message and a hint:
 
 ```console
-$ hullmark vulns
-error: `vulns` is not implemented yet
-hint: this command is a placeholder in this early version; see CHANGELOG.md for progress
+$ hullmark vulns none.json
+error: cannot use SBOM file none.json: file not found
+hint: pass the path of a CycloneDX or SPDX JSON file
 ```
 
 ## Network, offline mode and the cache
 
-Today no Hullmark command sends network requests itself; `sbom generate` reaches the network only through Syft, as described above. `vulns` and `check` will send package URLs from your SBOM to OSV and download the CISA KEV catalog. [Privacy](privacy.md) lists exactly what is sent and what never is.
+`vulns` sends package URLs from your SBOM to OSV and downloads the CISA KEV catalog. `sbom generate` reaches the network only through Syft, as described above. [Privacy](privacy.md) lists exactly what is sent and what never is.
 
-The options below already exist and will matter once the lookups arrive:
+These options control the lookups:
 
-- **`--offline`** (or `offline = true` in `hullmark.toml`): no requests at all, only cached data of any age, with a warning that will give its age and where offline mode and the cache directory came from. A request that is not in the cache is an error (exit code 3), so a job never reports fewer results silently. `offline = true` in the file cannot be switched off with a flag.
+- **`--offline`** (or `offline = true` in `hullmark.toml`): no requests at all, only cached data of any age, with a warning that gives its age and where offline mode and the cache directory came from. A request that is not in the cache is an error (exit code 3), so a job never reports fewer results silently. `offline = true` in the file cannot be switched off with a flag.
 - **`--cache-dir PATH`**: where cached responses are kept. Without it, the system cache directory of the user running Hullmark is used. The cache directory cannot be set in `hullmark.toml`, because that file usually comes from the repository being checked.
 - **`--no-cache`**: neither read nor write the cache, so every run asks the services. It cannot be combined with offline mode (exit code 2).
 
@@ -94,22 +131,53 @@ Cached entries are used for 24 hours, then fetched again. See [Cache](privacy.md
 
 To reuse responses between jobs, keep the cache directory with your CI system's cache. The directory must not be a symbolic link and, on Unix, must belong to the user that runs Hullmark and must not be writable by group or others. Anyone who can write to it can change what Hullmark reports, so restore it only from jobs you trust.
 
-A GitHub Actions example. Pin every action to a full commit SHA, with the version in a comment, and update the pins when you review new releases.
+The [workflow below](#github-actions-with-code-scanning) does this with `actions/cache`. Each run saves a new cache entry; GitHub evicts old ones.
+
+## Check for known vulnerabilities
+
+[`vulns`](commands/vulns.md) looks up the components of an SBOM in OSV and flags records in the CISA KEV catalog. Without `--fail-on` it exits with 0 whatever it finds. With `--fail-on` it exits with 1 when a record reaches a threshold: `critical`, `high`, `medium` or `kev` (known to be exploited). Repeat the option to combine thresholds:
+
+```sh
+hullmark vulns sbom.cdx.json --fail-on high --fail-on kev
+```
+
+For a small npm project with old dependencies, the output ends with this line and the exit code is 1:
+
+```text
+Summary: 36 OSV records (aliases not merged) affect 5 of 6 checked components: 2 critical, 13 high, 15 medium, 1 low, 0 none, 5 unknown severity; 0 known exploited (CISA KEV).
+```
+
+A note on standard error reports records that no severity threshold can catch:
+
+```text
+note: 5 OSV records with unknown severity (no CVSS v3 vector) not counted for --fail-on; review them
+```
+
+New vulnerabilities are published for code that has not changed, so run the check on a schedule as well as on every push.
+
+### GitHub Actions with code scanning
+
+`--format sarif` writes a report that GitHub code scanning can show as alerts. Code scanning is available for public repositories, and for private repositories of organisations with [GitHub Code Security](https://docs.github.com/en/get-started/learning-about-github/about-github-advanced-security) enabled.
 
 ```yaml
-name: SBOM
+name: Vulnerabilities
 
 on:
   push:
     branches: [main]
-  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
 
 jobs:
-  sbom:
+  vulns:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload the SARIF report
+      actions: read # needed by upload-sarif in private repositories only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,27 +201,26 @@ jobs:
       - name: Create the SBOM
         run: hullmark --offline sbom generate . -o sbom.cdx.json
 
-      - name: Summarise the SBOM
-        run: hullmark --format markdown sbom inspect sbom.cdx.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Check for known vulnerabilities
+        id: vulns
+        run: |
+          code=0
+          hullmark --cache-dir "$RUNNER_TEMP/hullmark-cache" --format sarif vulns sbom.cdx.json --fail-on high --fail-on kev > hullmark.sarif || code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
 
-      # The cache is used by `vulns` and `check` once they are available:
-      # hullmark --cache-dir "$RUNNER_TEMP/hullmark-cache" ...
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload the report to code scanning
+        if: ${{ !cancelled() && (steps.vulns.outputs.code == '0' || steps.vulns.outputs.code == '1') }}
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          name: sbom
-          path: sbom.cdx.json
+          sarif_file: hullmark.sarif
+          category: hullmark
 ```
 
-Each run saves a new cache entry. GitHub evicts old entries by itself, when they are not used for a while or when the repository reaches its cache storage limit, so they do not pile up.
-
-`--offline` on `sbom generate` only affects Syft here; do not add it to the lookup step, or the lookups will use only what the cache already holds.
-
-## Check for known vulnerabilities
-
-<!-- TODO 1.7: describe `hullmark vulns` in CI (thresholds, exit code 1, output formats, cache) after it is merged, with real output. -->
-
-Coming in v0.1: `hullmark vulns` will look up the components of an SBOM in OSV and mark entries from the CISA Known Exploited Vulnerabilities catalog.
+- **Upload after exit code 1.** By default GitHub skips the remaining steps once a step fails, so the report would be missing exactly when there are findings. The `if:` condition uploads it for exit codes 0 and 1, and the job still fails on 1. After 2 or 3 the report can be empty, so it is not uploaded.
+- **Permissions.** Only this job gets `security-events: write`. Keep the workflow default at `contents: read`.
+- **No `--offline` on `vulns`.** With it, the lookup would use only what the cache already holds.
+- **Alert location.** Every alert points to `sbom.cdx.json`, not to a line in your code or lockfile.
 
 ## Run the readiness checklist
 

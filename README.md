@@ -1,46 +1,106 @@
 # Hullmark
 
-Hullmark is an open-source command-line tool that helps small software and device makers prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847): reading and generating SBOMs, checking dependencies for known vulnerabilities, tracking a readiness checklist, and drafting security contact files. It is designed to run as a single binary with no telemetry: the only data it will send over the network are package names and versions for vulnerability lookups, and an offline mode turns that off.
+Hullmark is an open-source command-line tool that helps small software and device makers prepare for the EU Cyber Resilience Act (CRA, Regulation (EU) 2024/2847). It is for teams that sell mobile and desktop apps, plugins or IoT devices and have no compliance department.
 
-**Status:** early development. Nothing is released yet, and the command-line interface will change. Today [`hullmark sbom`](docs/commands/sbom.md) generates an SBOM with Syft (if installed) and summarises CycloneDX and SPDX JSON SBOMs, [`hullmark vulns`](docs/commands/vulns.md) checks their components for known vulnerabilities in OSV and flags those in the CISA KEV catalog, and [`hullmark init`](docs/commands/init.md) drafts `SECURITY.md`, `.well-known/security.txt` and a support period section for your README; `check` is a placeholder that is not implemented yet. See [exit codes](docs/exit-codes.md) and [configuration](docs/configuration.md) for the command-line conventions.
+- [`hullmark sbom`](docs/commands/sbom.md) generates an SBOM (a list of the components in your product) with [Syft](https://github.com/anchore/syft), or summarises a CycloneDX or SPDX JSON file you already have.
+- [`hullmark vulns`](docs/commands/vulns.md) checks those components for known vulnerabilities in [OSV](https://osv.dev) and flags the ones in the [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog.
+- [`hullmark init`](docs/commands/init.md) drafts `SECURITY.md` and `security.txt`.
+- `hullmark check`, a readiness checklist that supports self-assessment, is in progress and does not work yet.
 
-**Disclaimer:** Hullmark is a tool, not legal advice. It does not certify products or make them compliant with any regulation, and it is not a substitute for your own assessment.
+**Status:** early development. There is no release yet, and the command-line interface will change.
 
-## What we are building
+**Hullmark is a tool, not legal advice and not a certification.** It does not decide whether the CRA applies to you or whether your product meets it.
 
-- Read CycloneDX and SPDX SBOMs, and generate them with [Syft](https://github.com/anchore/syft) when it is installed.
-- Check components against [OSV](https://osv.dev) and flag entries from the CISA Known Exploited Vulnerabilities catalog.
-- A readiness checklist that supports self-assessment against the CRA, with references to the regulation.
-- Drafts of `SECURITY.md` and `security.txt`.
+## Install
 
-No telemetry, no analytics, no update checks.
-
-## Building from source
-
-You need the Rust toolchain pinned in `rust-toolchain.toml` (rustup picks it up automatically).
+There are no prebuilt binaries yet. Build from source with Rust installed through [rustup](https://rustup.rs), which picks up the toolchain version from `rust-toolchain.toml`:
 
 ```sh
-cargo build --release
-./target/release/hullmark --help
+git clone https://github.com/hullmark/hullmark
+cd hullmark
+cargo install --locked --path crates/cli
+hullmark --version
 ```
+
+To generate SBOMs, also [install Syft](https://github.com/anchore/syft#installation). Hullmark never downloads it.
+
+## Quick start
+
+Run these in your project directory:
+
+```sh
+hullmark sbom generate . -o sbom.cdx.json
+hullmark vulns sbom.cdx.json
+hullmark init
+```
+
+`init` never replaces existing files unless you pass `--force`. Its drafts contain `[REPLACE: ...]` placeholders: fill them in and review every line before you publish.
+
+## Example output
+
+This is a test SBOM from this repository, with old versions of Java libraries, checked on 23 December 2026. Lines are left out where you see `[...]`.
+
+```console
+$ hullmark vulns tests/fixtures/sbom/golden-gradle.cdx-1.6.json
+Component         Version  Vulnerability        Aliases         Severity            KEV  Fixed in
+commons-text      1.9      GHSA-599f-7c49-w659  CVE-2022-42889  critical 9.8        no   1.10.0
+log4j-core        2.14.1   GHSA-7rjr-3q55-vv33  CVE-2021-45046  critical 9.0        yes  2.16.0, 2.12.2, 2.3.1
+log4j-core        2.14.1   GHSA-jfh8-c2jp-5v3q  CVE-2021-44228  critical 10.0       yes  2.15.0, 2.3.1, 2.12.2
+[...]
+
+GHSA-599f-7c49-w659: Arbitrary code execution in Apache Commons Text
+GHSA-7rjr-3q55-vv33: Incomplete fix for Apache Log4j vulnerability
+GHSA-jfh8-c2jp-5v3q: Remote code injection in Log4j
+[...]
+
+Summary: 29 OSV records (aliases not merged) affect 7 of 8 checked components: 3 critical, 11 high, 8 medium, 0 low, 0 none, 7 unknown severity; 2 known exploited (CISA KEV).
+```
+
+`vulns` can also write JSON, Markdown and SARIF, and `--fail-on` makes a CI job fail on what it finds. See [Using Hullmark in CI](docs/ci.md).
+
+## What leaves your machine
+
+Hullmark has no account, telemetry or update checks, and it does not upload your files.
+
+- `vulns` sends the package URLs (type, name and version) of your components to OSV. That includes internal packages listed in the SBOM.
+- `vulns` downloads the public KEV catalog from CISA. The request says nothing about your project.
+- `--offline` turns requests off. `vulns` then uses only responses cached by an earlier run, and stops with an error if one is missing.
+
+Syft has network features of its own. [Privacy and network use](docs/privacy.md) covers them, the cache and proxies.
+
+## When to use another tool
+
+These open-source tools do more than Hullmark in their own area. The descriptions are based on each project's README, read on 23 December 2026.
+
+| Tool | Use it when you want to |
+|---|---|
+| [OSV-Scanner](https://github.com/google/osv-scanner) | Scan lockfiles, container images and Linux packages against OSV, check licenses, get upgrade suggestions, or scan offline against a downloaded copy of the database. |
+| [Syft](https://github.com/anchore/syft) | Create SBOMs for container images and archives, choose the output format, or sign SBOM attestations. Hullmark runs Syft for its own SBOMs. |
+| [Grype](https://github.com/anchore/grype) | Scan container images, file systems and SBOMs, including Linux packages, and prioritise results with EPSS, KEV and a risk score. |
+| [Trivy](https://github.com/aquasecurity/trivy) | Scan container images, Git repositories, virtual machine images and Kubernetes for vulnerabilities, misconfigurations, secrets and licenses. |
+| [Dependency-Track](https://github.com/DependencyTrack/dependency-track) | Run a server where an organisation analyses its SBOMs. |
+
+Hullmark puts an SBOM summary, a vulnerability check and security policy drafts in one command-line tool for small makers. It does not scan container images or check Linux distribution packages, and it does not score CVSS v4 yet.
+
+## Roadmap
+
+- The `check` command, with a reference to the Regulation for every question.
+- Prebuilt binaries for Linux, macOS and Windows.
+- A GitHub Action.
+- A checker that runs in the browser.
 
 ## Documentation
 
-- [CRA FAQ](docs/cra-faq.md): short answers about the Cyber Resilience Act for small makers, with references to the Regulation.
-- [Using Hullmark in CI](docs/ci.md): SBOMs, exit codes, offline mode and caching in CI pipelines.
+- [CRA FAQ](docs/cra-faq.md): short answers for small makers, with references to the Regulation.
+- [Using Hullmark in CI](docs/ci.md): SBOMs, vulnerability checks, GitHub code scanning and caching.
 - [Releases and verifying downloads](docs/releasing.md): what a release contains and how to check checksums and build provenance.
-- Commands: [`sbom`](docs/commands/sbom.md), [`init`](docs/commands/init.md). Conventions: [exit codes](docs/exit-codes.md), [configuration](docs/configuration.md), [privacy and network use](docs/privacy.md).
+- Commands: [`sbom`](docs/commands/sbom.md), [`vulns`](docs/commands/vulns.md), [`init`](docs/commands/init.md).
+- Reference: [exit codes](docs/exit-codes.md), [configuration](docs/configuration.md), [privacy and network use](docs/privacy.md).
 
-## Repository layout
+## Contributing
 
-- `crates/core` — library with the domain logic (`hullmark-core`).
-- `crates/cli` — the `hullmark` command-line tool.
-- `crates/wasm` — WebAssembly wrapper for a browser-based checker (placeholder).
-
-## Contributing and security
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, follow [SECURITY.md](SECURITY.md).
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, follow [SECURITY.md](SECURITY.md).
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+[Apache License, Version 2.0](LICENSE)
