@@ -145,10 +145,17 @@ fn not_applicable_needs_the_risk_assessment() {
     let rules = builtin();
     let mut ids = Vec::new();
     for rule in rules.rules() {
-        if !rule.answers.iter().any(|a| a.id == "not-applicable") {
+        let Some(answer) = rule.answers.iter().find(|a| a.id == "not-applicable") else {
             continue;
-        }
+        };
         ids.push(rule.id.as_str());
+        // The other questions combine several requirements.
+        let label = if rule.id == "annex1.secure-by-default" {
+            "Not applicable, justified in the risk assessment"
+        } else {
+            "Some or all parts do not apply, justified in the risk assessment; the rest is met"
+        };
+        assert_eq!(answer.label, label, "{}", rule.id);
         assert_eq!(rule.met_by, ["yes", "not-applicable"], "{}", rule.id);
         let condition = rule.met_by_requires.get("not-applicable");
         assert!(

@@ -108,7 +108,7 @@ answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
-    { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
+    { id = "not-applicable", label = "Some or all parts do not apply, justified in the risk assessment; the rest is met" },
 ]
 met_by = ["yes", "not-applicable"]
 met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
@@ -143,7 +143,7 @@ answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
-    { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
+    { id = "not-applicable", label = "Some or all parts do not apply, justified in the risk assessment; the rest is met" },
 ]
 met_by = ["yes", "not-applicable"]
 met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
@@ -178,7 +178,7 @@ answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
-    { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
+    { id = "not-applicable", label = "Some or all parts do not apply, justified in the risk assessment; the rest is met" },
 ]
 met_by = ["yes", "not-applicable"]
 met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
@@ -213,7 +213,7 @@ answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
-    { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
+    { id = "not-applicable", label = "Some or all parts do not apply, justified in the risk assessment; the rest is met" },
 ]
 met_by = ["yes", "not-applicable"]
 met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
