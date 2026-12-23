@@ -217,8 +217,8 @@ fn drafts_from_init_are_gaps() {
     assert!(terminal.contains("Score: 3 of 30"), "{terminal}");
 }
 
-/// The lines of the report about the `vuln.sbom` rule for each content of
-/// the SBOM files, in both formats.
+/// What `check` prints about `vuln.sbom` for different SBOM files, as text
+/// and as Markdown.
 #[test]
 #[allow(clippy::unwrap_used)] // Setup failures must fail the test loudly.
 fn sbom_content_decides_the_sbom_rule() {
@@ -226,50 +226,47 @@ fn sbom_content_decides_the_sbom_rule() {
     let fixture = |name: &str| std::fs::read_to_string(sboms.join(name)).unwrap();
     let good = fixture("minimal.cdx-1.7.json");
     let xml = "<?xml version=\"1.0\"?>\n<bom xmlns=\"http://cyclonedx.org/schema/bom/1.6\"/>\n";
-    let big = format!("{good}{}", " ".repeat(2 * 1024 * 1024));
-    let cases: [(&str, &[(&str, &str)]); 13] = [
-        ("empty file", &[("sbom.json", "")]),
-        ("text", &[("sbom.json", "hi\n")]),
+    let maven = "<?xml version=\"1.0\"?>\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\"/>\n";
+    let nested = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{}{}]}}"#,
+        "{\"name\":\"a\",\"components\":[".repeat(40),
+        "]}".repeat(40)
+    );
+    let product = r#"{"bomFormat":"CycloneDX","specVersion":"1.6",
+"metadata":{"component":{"type":"application","name":"app","bom-ref":"app"}},
+"components":[{"type":"application","name":"app","bom-ref":"app"}]}"#;
+    let cases = [
+        ("empty file", "sbom.json", ""),
+        ("empty file that the hint replaces", "sbom.cdx.json", ""),
+        ("text", "sbom.json", "hi\n"),
         (
             "no components",
-            &[("sbom.json", &fixture("no-components.cdx.json"))],
+            "sbom.json",
+            &fixture("no-components.cdx.json"),
         ),
-        (
-            "truncated",
-            &[("sbom.json", &fixture("truncated.cdx.json"))],
-        ),
-        ("unrelated JSON", &[("sbom.json", "{\"name\": \"app\"}\n")]),
-        ("SPDX 3", &[("sbom.json", &fixture("spdx-3.json"))]),
+        ("only the product", "sbom.json", product),
+        ("truncated", "sbom.json", &fixture("truncated.cdx.json")),
+        ("over a reader limit", "sbom.json", &nested),
+        ("unrelated JSON", "sbom.json", "{\"name\": \"app\"}\n"),
+        ("Maven XML", "bom.xml", maven),
+        ("CycloneDX JSON", "sbom.json", &good),
         (
             "CycloneDX 1.3",
-            &[("sbom.json", &good.replace("\"1.7\"", "\"1.3\""))],
+            "sbom.json",
+            &good.replace("\"1.7\"", "\"1.3\""),
         ),
-        ("CycloneDX JSON", &[("sbom.json", &good)]),
-        ("over 1 MiB", &[("sbom.json", &big)]),
-        ("CycloneDX XML", &[("bom.xml", xml)]),
+        ("CycloneDX XML", "bom.xml", xml),
+        ("SPDX 3", "sbom.json", &fixture("spdx-3.json")),
         (
             "SPDX tag-value",
-            &[("sbom.spdx", "SPDXVersion: SPDX-2.3\nPackageName: a\n")],
-        ),
-        (
-            "empty file, text and no components",
-            &[
-                ("sbom.json", ""),
-                ("bom.json", "hi\n"),
-                ("bom.cdx.json", &fixture("no-components.cdx.json")),
-            ],
-        ),
-        (
-            "text, XML and a good file",
-            &[("sbom.json", "hi\n"), ("bom.xml", xml), ("bom.json", &good)],
+            "sbom.spdx",
+            "SPDXVersion: SPDX-2.3\nPackageName: a\n",
         ),
     ];
     let mut out = String::new();
-    for (name, files) in cases {
+    for (name, path, text) in cases {
         let project = Project::new();
-        for (path, text) in files {
-            project.write(path, text);
-        }
+        project.write(path, text);
         let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         out.push_str(&format!("== {name}\n"));
@@ -285,10 +282,43 @@ fn sbom_content_decides_the_sbom_rule() {
         let title = lines.next().unwrap_or_default();
         out.push_str(&format!("{title}\n"));
         if title.starts_with('#') {
-            out.push_str(&format!("{}\n", lines.nth(1).unwrap_or_default()));
+            for line in lines
+                .skip(1)
+                .take_while(|l| !l.starts_with("- What the rule asks"))
+            {
+                out.push_str(&format!("{line}\n"));
+            }
         }
     }
     insta::assert_snapshot!("sbom-content", out);
+}
+
+#[test]
+fn text_from_an_sbom_is_escaped() {
+    let hostile = "<img src=x> ##[error] [a](javascript:x) @someone \\u001b[31m\\n::error::x";
+    for sbom in [
+        format!(r#"{{"bomFormat":"{hostile}","specVersion":"1.6"}}"#),
+        format!(r#"{{"bomFormat":"CycloneDX","specVersion":"{hostile}"}}"#),
+        format!(r#"{{"spdxVersion":"{hostile}"}}"#),
+    ] {
+        let project = Project::new();
+        project.write("sbom.json", &sbom);
+        let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let terminal = stdout(&output);
+        let report = project.read("CRA-READINESS.md");
+        for text in [&terminal, &report] {
+            assert!(text.contains("unsupported SBOM: "), "{text}");
+            assert!(text.contains("someone"), "{text}");
+            assert!(!text.contains("##[error]"), "{text}");
+            assert!(!text.chars().any(|c| c.is_control() && c != '\n'));
+            assert!(text.lines().all(|l| !l.trim_start().starts_with("::")));
+        }
+        let active = active_markdown(&report);
+        for raw in ["<img", "[a", "](", "@"] {
+            assert!(!active.contains(raw), "{raw}: {active}");
+        }
+    }
 }
 
 #[test]

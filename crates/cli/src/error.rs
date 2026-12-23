@@ -242,7 +242,7 @@ impl CliError {
             Self::NotADirectory(_) => "pass the path of an existing directory",
             Self::OutputExists(_) => "pass --force to replace it, or choose another file",
             Self::DraftExists(_) => {
-                "pass --dry-run to see what would change, --force to replace the files, or --dir to create them in another directory"
+                "pass --dry-run to see the changes, --force to replace the files, or --dir to use another directory"
             }
             Self::OutputNotAFile(_) => {
                 "choose a file name; directories and devices are not replaced"

@@ -139,7 +139,7 @@ fn existing_files_are_kept_without_force() {
     let stderr = text(&output.stderr);
     assert!(stderr.contains("SECURITY.md already exists"), "{stderr}");
     assert!(
-        stderr.contains("hint: pass --dry-run to see what would change, --force to replace the files, or --dir to create them in another directory"),
+        stderr.contains("hint: pass --dry-run to see the changes, --force to replace the files, or --dir to use another directory"),
         "{stderr}"
     );
     // Nothing is written, not even the other file.

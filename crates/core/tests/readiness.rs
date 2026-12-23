@@ -286,10 +286,9 @@ fn an_sbom_must_be_readable_and_list_a_component() {
         assert_eq!(result.problems, [problem("sbom.json", kind)], "{text:?}");
     }
     let truncated = &GOOD_SBOM[..GOOD_SBOM.len() - 4];
-    // A Maven BOM and prose that mentions the SPDX tag are not SBOMs.
-    let maven = "<project xmlns=\"http://maven.apache.org/POM/4.0.0\"/>\n";
+    // Prose that mentions the SPDX tag is not an SBOM.
     let prose = "See the file.\nSPDXVersion: SPDX-2.3\n";
-    for bad in ["hi\n", "{}", truncated, maven, prose] {
+    for bad in ["hi\n", "{}", truncated, prose] {
         dir.write("sbom.json", bad);
         let result = dir.run(&check);
         assert_eq!(result.passed, None, "{bad}");
@@ -297,6 +296,75 @@ fn an_sbom_must_be_readable_and_list_a_component() {
             matches!(&kinds(&result)[..], [ProblemKind::SbomUnusable(_)]),
             "{bad}: {result:?}"
         );
+    }
+}
+
+#[test]
+fn an_sbom_of_only_the_product_is_a_gap() {
+    let dir = TestDir::new();
+    let check = sbom(&["sbom.json"]);
+    let cyclonedx = |components: &str| {
+        format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{{"component":
+{{"type":"application","name":"app","version":"1","bom-ref":"app"}}}},"components":[{components}]}}"#
+        )
+    };
+    let by_ref = r#"{"type":"application","name":"app","bom-ref":"app"}"#;
+    let by_name = r#"{"type":"application","name":"app","version":"1"}"#;
+    let spdx = r#"{"spdxVersion":"SPDX-2.3","SPDXID":"SPDXRef-DOCUMENT",
+"documentDescribes":["SPDXRef-a"],"packages":[{"SPDXID":"SPDXRef-a","name":"a"}]}"#;
+    for text in [
+        cyclonedx(""),
+        cyclonedx(by_ref),
+        cyclonedx(by_name),
+        spdx.to_owned(),
+    ] {
+        dir.write("sbom.json", &text);
+        assert_eq!(
+            kinds(&dir.run(&check)),
+            [ProblemKind::NoComponents],
+            "{text}"
+        );
+    }
+    dir.write(
+        "sbom.json",
+        &cyclonedx(&format!(r#"{by_ref},{{"type":"library","name":"lib"}}"#)),
+    );
+    assert!(dir.run(&check).passed.is_some());
+}
+
+#[test]
+fn xml_counts_only_with_a_cyclonedx_root_element() {
+    let dir = TestDir::new();
+    let check = sbom(&["bom.xml"]);
+    let ns = "http://cyclonedx.org/schema/bom/1.6";
+    let late = format!("<!--{}--><bom xmlns=\"{ns}\"/>", " ".repeat(64 * 1024));
+    for bad in [
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\"/>\n".to_owned(),
+        format!("<project xmlns=\"http://maven.apache.org/POM/4.0.0\"><!-- {ns} --></project>"),
+        format!("<!DOCTYPE html><html><a href=\"{ns}\">x</a></html>"),
+        format!("<?xml version=\"1.0\"?><xs:schema targetNamespace=\"{ns}\"/>"),
+        format!("<!-- <bom xmlns=\"{ns}\"> --><project/>"),
+        format!("<see {ns}"),
+        format!("<bom><x xmlns=\"{ns}\"/></bom>"),
+        format!("<bomb xmlns=\"{ns}\"/>"),
+        "<!-- not closed".to_owned(),
+        "<".to_owned(),
+        late,
+    ] {
+        dir.write("bom.xml", &bad);
+        assert_eq!(kinds(&dir.run(&check)), [ProblemKind::OtherXml], "{bad}");
+    }
+    for good in [
+        format!("<bom xmlns='{ns}'/>"),
+        format!("<!DOCTYPE bom>\n<bom\n  xmlns=\"{ns}\">"),
+        format!(
+            "\u{feff}<?xml version=\"1.0\"?>\r\n<!-- a > b -->\r\n<c:bom\r\n serialNumber=\"x\" xmlns:c=\"{ns}\"></c:bom>"
+        ),
+    ] {
+        dir.write("bom.xml", &good);
+        let result = dir.run(&check);
+        assert_eq!(result.unchecked, Some(UnreadFormat::CycloneDxXml), "{good}");
     }
 }
 
@@ -336,6 +404,13 @@ fn json_sboms_of_other_versions_count_as_unchecked() {
         (cyclonedx("2.0"), UnreadFormat::CycloneDxVersion),
         (SPDX_3.to_owned(), UnreadFormat::Spdx3),
         (format!("\u{feff}{SPDX_3}"), UnreadFormat::Spdx3),
+        (SPDX_3.replace("https:", "http:"), UnreadFormat::Spdx3),
+        (
+            SPDX_3
+                .replace("\"https:", "[{\"x\":\"https://example.com/\"},\"https:")
+                .replace("jsonld\"", "jsonld\"]"),
+            UnreadFormat::Spdx3,
+        ),
     ] {
         dir.write("sbom.json", &text);
         let result = dir.run(&check);
@@ -368,7 +443,10 @@ fn json_sboms_of_other_versions_count_as_unchecked() {
 fn one_good_sbom_is_enough_else_the_closest_is_reported() {
     let dir = TestDir::new();
     let check = sbom(&["a.json", "b.json", "c.json", "d.json"]);
+    dir.write("d.json", "<project/>");
+    assert_eq!(kinds(&dir.run(&check)), [ProblemKind::OtherXml]);
     dir.write("a.json", "");
+    assert_eq!(kinds(&dir.run(&check)), [ProblemKind::Empty]);
     std::fs::create_dir_all(dir.repo().join("b.json")).unwrap_or_default();
     assert_eq!(
         dir.run(&check).problems,
@@ -411,6 +489,24 @@ fn sboms_have_the_size_limit_of_the_reader() {
     let file = std::fs::File::create(dir.repo().join("sbom.json"));
     assert!(file.and_then(|f| f.set_len(max + 1)).is_ok());
     assert_eq!(kinds(&dir.run(&sbom(&paths))), [ProblemKind::TooLarge(max)]);
+}
+
+#[test]
+fn reader_limits_are_told_apart_from_broken_files() {
+    let dir = TestDir::new();
+    let nested = "{\"name\":\"a\",\"components\":[".repeat(40);
+    dir.write(
+        "sbom.json",
+        &format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{nested}{}]}}"#,
+            "]}".repeat(40)
+        ),
+    );
+    let result = dir.run(&sbom(&["sbom.json"]));
+    assert!(
+        matches!(&kinds(&result)[..], [ProblemKind::SbomLimit(_)]),
+        "{result:?}"
+    );
 }
 
 #[cfg(unix)]

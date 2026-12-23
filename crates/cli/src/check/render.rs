@@ -302,6 +302,9 @@ fn met_how(item: &Item, s: Style) -> String {
             let found = s.code(result.passed.as_deref().unwrap_or_default());
             match result.unchecked {
                 Some(format) => format!("found {found}, content not checked: {}", unread(format)),
+                None if matches!(item.rule.check, Some(Check::Sbom { .. })) => {
+                    format!("found {found}; completeness not checked")
+                }
                 None => format!("found {found}"),
             }
         }
@@ -313,17 +316,15 @@ fn met_how(item: &Item, s: Style) -> String {
 fn unread(format: UnreadFormat) -> &'static str {
     match format {
         UnreadFormat::CycloneDxXml => {
-            "hullmark does not read CycloneDX XML; export it as CycloneDX JSON 1.4 to 1.7 to have it checked"
+            "CycloneDX XML is not read; export as JSON 1.4 to 1.7 to have it read"
         }
         UnreadFormat::CycloneDxVersion => {
-            "hullmark does not read this version of CycloneDX JSON; export it as version 1.4 to 1.7 to have it checked"
+            "this CycloneDX version is not read; export as 1.4 to 1.7 to have it read"
         }
         UnreadFormat::SpdxTagValue => {
-            "hullmark does not read SPDX tag-value; export it as SPDX 2.3 JSON to have it checked"
+            "SPDX tag-value is not read; export as SPDX 2.3 JSON to have it read"
         }
-        UnreadFormat::Spdx3 => {
-            "hullmark does not read SPDX 3; export it as SPDX 2.3 JSON to have it checked"
-        }
+        UnreadFormat::Spdx3 => "SPDX 3 is not read; export as SPDX 2.3 JSON to have it read",
     }
 }
 
@@ -379,13 +380,21 @@ fn gap_lines(rules: &RuleSet, item: &Item, s: Style) -> Vec<String> {
                 let _ = write!(line, " One of them should {verb} {}.", needle.describe(s));
             }
             let mut lines = vec![line];
-            lines.extend(tool_hint(paths, s));
+            lines.extend(rule.check.as_ref().and_then(|c| tool_hint(c, s)));
             lines
         }
         Status::GapCheck(result) => {
             let needle = Needle::of(rule);
             let problems = result.problems.iter();
-            problems.map(|p| problem(p, needle.as_ref(), s)).collect()
+            let mut lines: Vec<String> = problems.map(|p| problem(p, needle.as_ref(), s)).collect();
+            let create = result.problems.iter().find(|p| {
+                matches!(
+                    p.kind,
+                    ProblemKind::Empty | ProblemKind::OtherXml | ProblemKind::SbomUnusable(_)
+                )
+            });
+            lines.extend(create.map(|p| sbom_hint(p.path == SBOM_NAME, s)));
+            lines
         }
         Status::MetByAnswer(_) | Status::MetByCheck(_) => Vec::new(),
     }
@@ -420,22 +429,29 @@ impl<'a> Needle<'a> {
 }
 
 /// A hullmark command that creates a missing file, if there is one.
-fn tool_hint(paths: &[String], s: Style) -> Option<String> {
+fn tool_hint(check: &Check, s: Style) -> Option<String> {
+    let paths = check.paths();
     let has = |name: &str| paths.iter().any(|p| p.rsplit('/').next() == Some(name));
-    let (command, what) = if has("SECURITY.md") || has("security.txt") {
-        (
-            "hullmark init",
-            "drafts SECURITY.md and .well-known/security.txt; if one of them exists, use --dry-run to see the drafts and copy what is missing",
-        )
-    } else if paths.iter().any(|p| p.contains("sbom")) {
-        (
-            "hullmark sbom generate -o sbom.cdx.json",
-            "creates an SBOM with Syft",
-        )
+    if has("SECURITY.md") || has("security.txt") {
+        Some(format!(
+            "{} drafts SECURITY.md and .well-known/security.txt; if one of them exists, use --dry-run to see the drafts and copy what is missing.",
+            s.code("hullmark init")
+        ))
+    } else if matches!(check, Check::Sbom { .. }) || paths.iter().any(|p| p.contains("sbom")) {
+        Some(sbom_hint(false, s))
     } else {
-        return None;
-    };
-    Some(format!("{} {what}.", s.code(command)))
+        None
+    }
+}
+
+/// The file that the hint for a missing SBOM creates.
+const SBOM_NAME: &str = "sbom.cdx.json";
+
+/// The command that creates an SBOM; `replace` if the file exists.
+fn sbom_hint(replace: bool, s: Style) -> String {
+    let force = if replace { " --force" } else { "" };
+    let command = format!("hullmark sbom generate -o {SBOM_NAME}{force}");
+    format!("{} creates an SBOM with Syft.", s.code(&command))
 }
 
 /// One problem of a file; `needle` is what a `file_contains` check looks for.
@@ -471,8 +487,10 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
         ProblemKind::SbomUnusable(message) => format!(
             "{message} (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)"
         ),
+        ProblemKind::SbomLimit(message) => message.clone(),
+        ProblemKind::OtherXml => "XML, but not a CycloneDX SBOM".to_owned(),
         ProblemKind::NoComponents => {
-            "lists no components; create it from the directory that has the product's lockfiles"
+            "lists no components other than the product; create it from the directory that has the product's lockfiles"
                 .to_owned()
         }
         ProblemKind::NotUtf8 => "not UTF-8".to_owned(),

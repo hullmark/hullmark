@@ -77,7 +77,12 @@ pub enum ProblemKind {
     /// An SBOM that cannot be read; the reader's message, already escaped
     /// and shortened.
     SbomUnusable(String),
-    /// An SBOM that lists no components.
+    /// An SBOM that exceeds a limit of the reader other than its size; the
+    /// reader's message.
+    SbomLimit(String),
+    /// XML that is not a CycloneDX SBOM, such as a Maven `bom.xml`.
+    OtherXml,
+    /// An SBOM that lists no components, or only the product itself.
     NoComponents,
     /// A `security.txt` file that is not UTF-8.
     NotUtf8,
@@ -125,10 +130,11 @@ impl Repo {
     /// than a year ahead and a signed file are only warnings. Problems are
     /// returned in the result, not as errors.
     ///
-    /// For an `sbom` check, the file may have [`MAX_CHECKED_SBOM_SIZE`] and
-    /// only has to be an SBOM that [`crate::sbom::Sbom::from_json_bytes`]
-    /// reads and that lists a component. A file in an [`UnreadFormat`]
-    /// passes with [`CheckResult::unchecked`] if no other file passes.
+    /// For an `sbom` check, the file may have up to [`MAX_CHECKED_SBOM_SIZE`]
+    /// bytes and only has to be an SBOM that
+    /// [`crate::sbom::Sbom::from_json_bytes`] reads and that lists a
+    /// component besides the product. A file in an [`UnreadFormat`] passes
+    /// with [`CheckResult::unchecked`] if no other file passes.
     pub fn run(&self, check: &Check, now: SystemTime) -> CheckResult {
         let (paths, needle) = match check {
             Check::Sbom { paths } => return self.run_sbom(paths),

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::{Place, Rule, RuleSet, validate};
+use super::{Check, Place, Rule, RuleSet, validate};
 use crate::config::parser_message;
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited};
@@ -20,6 +20,10 @@ pub const MAX_RULE_FILE_SIZE: u64 = 256 * 1024;
 
 /// Most rules in a [`RuleSet`], built-in and overrides together.
 pub const MAX_RULES: usize = 1000;
+
+/// Most rules in a [`RuleSet`] with a [`Check::Sbom`], which may read large
+/// files.
+pub const MAX_SBOM_RULES: usize = 16;
 
 /// Most directory entries looked at in an override directory.
 const MAX_DIR_ENTRIES: usize = 4096;
@@ -98,7 +102,8 @@ impl RuleSet {
     ///   4096 entries or more than [`MAX_RULE_FILES`] rule files, if a rule
     ///   file is a symbolic link or not a regular file, is larger than
     ///   [`MAX_RULE_FILE_SIZE`], not UTF-8 or not valid TOML of the schema,
-    ///   or if the result has more than [`MAX_RULES`] rules;
+    ///   or if the result has more than [`MAX_RULES`] rules or
+    ///   [`MAX_SBOM_RULES`] rules with an `sbom` check;
     /// - [`Error::RuleInvalid`] if a rule is invalid, an id is used twice
     ///   in `dir`, or a condition refers to an unknown question or answer
     ///   or is part of a cycle;
@@ -233,11 +238,23 @@ fn read_dir(dir: &Path) -> Result<Entries> {
 /// Checks references between rules and builds the set. `dir` is named in
 /// the error if there are too many rules.
 pub(super) fn build(entries: Entries, overridden: Vec<String>, dir: &Path) -> Result<RuleSet> {
-    if entries.len() > MAX_RULES {
-        return Err(Error::RulesInvalid {
+    let too_many = |message| {
+        Err(Error::RulesInvalid {
             path: dir.to_path_buf(),
-            message: format!("more than {MAX_RULES} rules"),
-        });
+            message,
+        })
+    };
+    if entries.len() > MAX_RULES {
+        return too_many(format!("more than {MAX_RULES} rules"));
+    }
+    let sbom_rules = entries
+        .values()
+        .filter(|(_, rule)| matches!(rule.check, Some(Check::Sbom { .. })))
+        .count();
+    if sbom_rules > MAX_SBOM_RULES {
+        return too_many(format!(
+            "more than {MAX_SBOM_RULES} rules with an `sbom` check (built-in rules included)"
+        ));
     }
     let (places, rules): (Vec<_>, Vec<_>) = entries.into_values().unzip();
     match validate::references(&rules) {

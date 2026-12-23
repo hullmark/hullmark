@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 pub use eval::{Answers, Applicability};
-pub use load::{MAX_RULE_FILE_SIZE, MAX_RULE_FILES, MAX_RULES};
+pub use load::{MAX_RULE_FILE_SIZE, MAX_RULE_FILES, MAX_RULES, MAX_SBOM_RULES};
 
 /// One rule: a question for the user or an automatic check.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -139,8 +139,8 @@ pub enum Check {
         #[serde(default)]
         heading: bool,
     },
-    /// One of the files is an SBOM that lists at least one component, or an
-    /// SBOM in a format that is recognised but not read.
+    /// One of the files is an SBOM that lists at least one component besides
+    /// the product, or an SBOM in a format that is recognised but not read.
     Sbom {
         /// Candidate paths (1 to 16).
         paths: Vec<String>,

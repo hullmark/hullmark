@@ -1515,6 +1515,7 @@ fn json_ld_context_is_spdx_3_only_with_an_spdx_url() {
     }
     for context in [
         r#""https://schema.org/""#,
+        r#""https://spdx.org/licenses""#,
         r#"["https://example.com/spdx.org/"]"#,
         r#"{"x": "see spdx.org"}"#,
     ] {

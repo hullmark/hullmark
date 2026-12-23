@@ -4,11 +4,14 @@ use serde::Deserialize;
 
 use super::repo::{ProblemKind, contains};
 use crate::error::Error;
-use crate::sbom::{MAX_SBOM_SIZE, Sbom};
+use crate::sbom::{MAX_SBOM_SIZE, Sbom, names_spdx3};
 
 /// Largest SBOM an `sbom` check reads, in bytes: the default limit of the
 /// SBOM reader.
 pub const MAX_CHECKED_SBOM_SIZE: u64 = MAX_SBOM_SIZE as u64;
+
+/// How much of an XML file is searched for the root element, in bytes.
+const MAX_XML_HEAD: usize = 64 * 1024;
 
 /// An SBOM format that is recognised but not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,45 +26,79 @@ pub enum UnreadFormat {
     Spdx3,
 }
 
-/// Reads an SBOM as `sbom inspect` does. It must list a component.
+/// Reads an SBOM as `sbom inspect` does. It must list a component besides
+/// the product.
 ///
 /// `Ok(Some(format))` means that the file says it is an SBOM in a format we
 /// do not read, so its content is not checked.
 pub(super) fn examine(bytes: &[u8]) -> Result<Option<UnreadFormat>, ProblemKind> {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    if bytes.trim_ascii().is_empty() {
-        return Err(ProblemKind::Empty);
-    }
-    if let Some(format) = unread_text(bytes) {
-        return Ok(Some(format));
+    match bytes.trim_ascii_start().first() {
+        None => return Err(ProblemKind::Empty),
+        Some(b'<') if is_cyclonedx_xml(bytes) => return Ok(Some(UnreadFormat::CycloneDxXml)),
+        Some(b'<') => return Err(ProblemKind::OtherXml),
+        Some(_) if is_spdx_tag_value(bytes) => return Ok(Some(UnreadFormat::SpdxTagValue)),
+        Some(_) => {}
     }
     match Sbom::from_json_bytes(bytes) {
-        Ok((sbom, _)) if sbom.components.is_empty() => Err(ProblemKind::NoComponents),
+        Ok((sbom, _)) if only_the_product(&sbom) => Err(ProblemKind::NoComponents),
         Ok(_) => Ok(None),
         // Only a complete JSON document gives this error.
         Err(e @ Error::SbomUnsupported { .. }) => match unread_json(bytes) {
             Some(format) => Ok(Some(format)),
             None => Err(ProblemKind::SbomUnusable(e.to_string())),
         },
+        Err(e @ Error::SbomTooLarge { .. }) => Err(ProblemKind::SbomLimit(e.to_string())),
         Err(e) => Err(ProblemKind::SbomUnusable(e.to_string())),
     }
 }
 
-/// CycloneDX XML by its namespace, SPDX tag-value by its first tag. Other
-/// XML (such as a Maven `bom.xml`) and other text is not an SBOM.
-fn unread_text(text: &[u8]) -> Option<UnreadFormat> {
-    match text.trim_ascii_start().first()? {
-        b'<' => contains(text, b"http://cyclonedx.org/schema/bom/", false)
-            .then_some(UnreadFormat::CycloneDxXml),
-        b'{' | b'[' => None,
-        // Comment lines may come before the tag.
-        _ => text
-            .split(|&b| b == b'\n')
-            .map(<[u8]>::trim_ascii)
-            .find(|line| !line.is_empty() && !line.starts_with(b"#"))?
-            .starts_with(b"SPDXVersion:")
-            .then_some(UnreadFormat::SpdxTagValue),
+/// Whether the SBOM lists nothing besides the product, which a CycloneDX
+/// file can repeat in `components`.
+fn only_the_product(sbom: &Sbom) -> bool {
+    sbom.components
+        .iter()
+        .all(|c| c.is_product || sbom.product.as_ref().is_some_and(|p| p.matches(c)))
+}
+
+/// Whether the root element is `bom`, with any prefix, and its start tag
+/// names the CycloneDX namespace.
+fn is_cyclonedx_xml(text: &[u8]) -> bool {
+    let mut text = &text[..text.len().min(MAX_XML_HEAD)];
+    loop {
+        text = text.trim_ascii_start();
+        // Declaration, comments and doctype before the root element.
+        let end: &[u8] = if text.starts_with(b"<?") {
+            b"?>"
+        } else if text.starts_with(b"<!--") {
+            b"-->"
+        } else if text.starts_with(b"<!") {
+            b">"
+        } else {
+            break;
+        };
+        let Some(at) = text.windows(end.len()).position(|w| w == end) else {
+            return false;
+        };
+        text = &text[at + end.len()..];
     }
+    let tag = text.split(|&b| b == b'>').next().unwrap_or_default();
+    let name = tag
+        .split(|&b| b.is_ascii_whitespace() || b == b'/')
+        .next()
+        .unwrap_or_default();
+    let local = name
+        .strip_prefix(b"<")
+        .and_then(|n| n.rsplit(|&b| b == b':').next());
+    local == Some(b"bom") && contains(tag, b"http://cyclonedx.org/schema/bom/", false)
+}
+
+/// Whether the first tag is `SPDXVersion`. Comment lines may come before it.
+fn is_spdx_tag_value(text: &[u8]) -> bool {
+    text.split(|&b| b == b'\n')
+        .map(<[u8]>::trim_ascii)
+        .find(|line| !line.is_empty() && !line.starts_with(b"#"))
+        .is_some_and(|line| line.starts_with(b"SPDXVersion:"))
 }
 
 #[derive(Deserialize)]
@@ -69,12 +106,6 @@ fn unread_text(text: &[u8]) -> Option<UnreadFormat> {
 struct CycloneDx {
     bom_format: String,
     spec_version: String,
-}
-
-#[derive(Deserialize)]
-struct JsonLd {
-    #[serde(rename = "@context")]
-    context: String,
 }
 
 /// The format a JSON document names, for one that the reader does not
@@ -87,10 +118,8 @@ fn unread_json(bytes: &[u8]) -> Option<UnreadFormat> {
             && version.is_some_and(|(major, minor)| number(major) && number(minor)))
         .then_some(UnreadFormat::CycloneDxVersion);
     }
-    let document: JsonLd = serde_json::from_slice(bytes).ok()?;
-    document
-        .context
-        .starts_with("https://spdx.org/rdf/3.")
+    names_spdx3(bytes)
+        .is_ok_and(|named| named)
         .then_some(UnreadFormat::Spdx3)
 }
 
@@ -99,8 +128,9 @@ fn unread_json(bytes: &[u8]) -> Option<UnreadFormat> {
 pub(super) fn distance(problem: &ProblemKind) -> u8 {
     match problem {
         ProblemKind::NoComponents => 0,
-        ProblemKind::TooLarge(_) | ProblemKind::SbomUnusable(_) => 1,
+        ProblemKind::TooLarge(_) | ProblemKind::SbomLimit(_) | ProblemKind::SbomUnusable(_) => 1,
         ProblemKind::Empty => 3,
+        ProblemKind::OtherXml => 4,
         _ => 2,
     }
 }

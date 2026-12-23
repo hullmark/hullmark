@@ -13,6 +13,7 @@ mod spdx;
 mod stream;
 mod summary;
 
+pub(crate) use read::names_spdx3;
 pub use read::{
     Limits, MAX_COMPONENTS, MAX_FIELD_LEN, MAX_LIST_ITEMS, MAX_NESTING, MAX_RETAINED_BYTES,
     MAX_SBOM_SIZE, MAX_WARNINGS, REFERENCES_PER_COMPONENT, STRING_COST, Warning,
