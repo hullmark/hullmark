@@ -41,10 +41,23 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 - **Rows** are sorted by severity (critical first, `unknown` last), then by vulnerability ID and package URL, so the same data always gives the same output.
 - **Aliases** are other IDs of the same record, such as CVE IDs. Records that are aliases of each other (for example a GitHub and a PyPI advisory for one CVE) are not merged yet: each is its own row and is counted on its own, and the summary says "OSV records", not vulnerabilities.
 - **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name. `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
-- **Not checked** lists every component that was not looked up, with the reason: the product the SBOM describes, no package URL, no version in the package URL, Linux distribution packages (`deb`, `rpm`, `apk`, not supported yet), or a package type OSV does not cover. The product is always listed; for the other reasons the first 20 components are listed with a count of the rest, and `--format json` lists all. "0 checked" is not "no vulnerabilities": if nothing was looked up, the summary says so, and a warning on standard error (also with `--quiet`) gives the counts; with `--fail-on`, `vulns` then exits with 2, because no threshold can be decided.
+- **Not checked** lists the components that were not looked up, with the reason:
+  - the product the SBOM describes;
+  - no package URL, or no known version in it (`UNKNOWN` counts as no version);
+  - an npm package with the version `0.0.0-use.local`. Yarn gives this version to local packages, from a workspace or a `link:`; OSV would treat it as a very old version of the published package and report vulnerabilities that your copy may not have;
+  - a package type that hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`) and others. OSV may have records for them;
+  - a package type OSV does not cover (CocoaPods).
+
+  Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.
+
+  Components with the same package URL (or name and version) share a line, such as `(12 components)`. The product is always listed; for each other reason at most 5 lines are shown, then the number of components left out. `--format json` lists every component.
+
+  "0 checked" is not "no vulnerabilities": if nothing was looked up, the summary says so, and a warning on standard error (also with `--quiet`) gives the counts; with `--fail-on`, `vulns` then exits with 2, because no threshold can be decided.
 - **Summary**: the last line. Counts are per OSV record, not per row.
 
-`--format json` prints the same data as one JSON object with `"schema_version": 1` (the version changes when fields are removed or change meaning; new fields may be added). It has `summary` (the counts), `kev` (whether the catalog was available, its version, or the error), `findings` (one entry per row, with `severity` as `level`, `score`, `cvss_version` and `vector`, `known_exploited` as `status` `listed`, `not_listed` or `unknown` with the matching CVE IDs, date added and known ransomware use, `fixed_versions`, `purl`, `components`, `withdrawn` and the `references` from OSV), `not_checked` (every component, with `reason` and `message`) and `warnings`.
+If standard error is a terminal, a line such as `looking up 5554 components in OSV...` is printed before the lookup, which can take many seconds for a large SBOM. It is left out with `--quiet` and in offline mode.
+
+`--format json` prints the same data as one JSON object with `"schema_version": 1` (the version changes when fields are removed or change meaning; new fields and new `reason` values may be added). It has `summary` (the counts), `kev` (whether the catalog was available, its version, or the error), `findings` (one entry per row, with `severity` as `level`, `score`, `cvss_version` and `vector`, `known_exploited` as `status` `listed`, `not_listed` or `unknown` with the matching CVE IDs, date added and known ransomware use, `fixed_versions`, `purl`, `components`, `withdrawn` and the `references` from OSV), `not_checked` (every component, with `message` and `reason`: `product`, `no_purl`, `no_version`, `local_package`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`) and `warnings`.
 
 `--format markdown` prints the same table, the summaries, the components not checked and the summary line as Markdown, for a pull request comment or a document, with a note that the report helps you prepare and is not legal advice or a certification. Each vulnerability ID links to its page on `osv.dev`; these are the only links. Reference URLs from OSV are not rendered (they are in the JSON output).
 

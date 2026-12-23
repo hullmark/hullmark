@@ -136,7 +136,8 @@ impl Sbom {
 pub struct Component {
     /// Package name as written in the SBOM.
     pub name: String,
-    /// Package version, if known.
+    /// Package version as written in the SBOM, else from the package URL.
+    /// It can be a placeholder: see [`Component::known_version`].
     pub version: Option<String>,
     /// Normalised package URL, if the SBOM has a valid one.
     pub purl: Option<Purl>,
@@ -191,6 +192,22 @@ impl Component {
             ..Self::new(name)
         }
     }
+
+    /// The version, or the one in the package URL if the SBOM gives the
+    /// placeholder `UNKNOWN`, which Syft writes when it finds no version;
+    /// `None` if neither names a version.
+    pub fn known_version(&self) -> Option<&str> {
+        let from_purl = self.purl.as_ref().and_then(Purl::version);
+        [self.version.as_deref(), from_purl]
+            .into_iter()
+            .flatten()
+            .find(|v| !is_unknown_version(v))
+    }
+}
+
+/// Whether `version` is the placeholder `UNKNOWN`, in any letter case.
+pub(crate) fn is_unknown_version(version: &str) -> bool {
+    version.eq_ignore_ascii_case("UNKNOWN")
 }
 
 /// A hash of a component.
@@ -350,8 +367,9 @@ impl Ecosystem {
     /// The ecosystem name used by the OSV API, if it does not depend on
     /// more than the purl type.
     ///
-    /// Returns `None` for ecosystems OSV does not cover (CocoaPods, other
-    /// types) and for Linux distributions: OSV names those by vendor and
+    /// Returns `None` for CocoaPods, which OSV does not cover, for other
+    /// purl types, which hullmark does not look up (OSV covers some of
+    /// them), and for Linux distributions: OSV names those by vendor and
     /// release (`Debian:12`, `Ubuntu:22.04:LTS`, `Alpine:v3.20`, `Red Hat`,
     /// ...), which needs the purl namespace and `distro` qualifier; the OSV
     /// client skips them for now. The OSV client looks components up by
@@ -454,6 +472,29 @@ mod tests {
         assert_eq!(component.version.as_deref(), Some("17.0.0"));
         assert_eq!(component.ecosystem, Ecosystem::Npm);
         assert_eq!(component.ecosystem.osv_name(), Some("npm"));
+    }
+
+    #[test]
+    fn unknown_is_not_a_version() {
+        let with = |purl: Option<&str>, version: Option<&str>| {
+            let mut c = match purl {
+                Some(purl) => Component::from_purl(Purl::parse(purl).unwrap()),
+                None => Component::new("a"),
+            };
+            if let Some(version) = version {
+                c.version = Some(version.to_owned());
+            }
+            c.known_version().map(str::to_owned)
+        };
+        assert_eq!(with(None, None), None);
+        assert_eq!(with(None, Some("UNKNOWN")), None);
+        assert_eq!(with(None, Some("1.0")).as_deref(), Some("1.0"));
+        assert_eq!(with(Some("pkg:npm/a"), Some("UNKNOWN")), None);
+        assert_eq!(with(Some("pkg:npm/a@UNKNOWN"), None), None);
+        // PyPI versions are lowercase in the package URL.
+        assert_eq!(with(Some("pkg:pypi/a@UNKNOWN"), None), None);
+        let from_purl = with(Some("pkg:npm/a@1.0"), Some("UNKNOWN"));
+        assert_eq!(from_purl.as_deref(), Some("1.0"));
     }
 
     #[test]

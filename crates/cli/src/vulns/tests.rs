@@ -412,6 +412,125 @@ fn the_product_alone_is_no_warning() {
     );
 }
 
+/// Runs `vulns` with `flags` on a CycloneDX SBOM with `components`; no
+/// request is allowed.
+fn check_components(components: &[String], flags: &[&str]) -> Output {
+    let dir = TempDir::new();
+    let file = dir.0.join("bom.cdx.json");
+    let doc = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{}]}}"#,
+        components.join(",")
+    );
+    std::fs::write(&file, doc).unwrap();
+    let argv: Vec<&str> = ["hullmark", "vulns", "x.json"]
+        .into_iter()
+        .chain(flags.iter().copied())
+        .collect();
+    check_argv(Fake::new(), &argv, &file)
+}
+
+/// A component with the version in `purl`, or `UNKNOWN` as Syft writes it.
+fn from_purl(name: &str, purl: &str) -> String {
+    let version = purl.rsplit_once('@').map_or("UNKNOWN", |(_, v)| v);
+    format!(r#"{{"type":"library","name":"{name}","version":"{version}","purl":"{purl}"}}"#)
+}
+
+fn not_checked_lines(out: &Output, prefix: &str) -> Vec<String> {
+    (out.stdout.lines())
+        .filter(|l| l.starts_with(prefix))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn equal_not_checked_lines_are_joined_with_a_count() {
+    let action = |name: &str| from_purl(name, &format!("pkg:github/{name}@v7"));
+    let mut components = vec![action("actions/setup-java")];
+    components.extend(vec![action("actions/checkout"); 12]);
+    components.push(from_purl("wrapper", "pkg:maven/org.example/wrapper"));
+    for _ in 0..2 {
+        components.push(r#"{"type":"library","name":"./action","version":"UNKNOWN"}"#.to_owned());
+    }
+    let out = check_components(&components, &[]);
+    let expected = [
+        "not checked: ./action (2 components) - no package URL",
+        "not checked: pkg:maven/org.example/wrapper - the package URL has no known version",
+        "not checked: pkg:github/actions/checkout@v7 (12 components) - package type not supported yet",
+        "not checked: pkg:github/actions/setup-java@v7 - package type not supported yet",
+    ];
+    assert_eq!(not_checked_lines(&out, "not checked: "), expected);
+    // The same whatever the order in the file.
+    components.reverse();
+    assert_eq!(check_components(&components, &[]).stdout, out.stdout);
+
+    let md = check_components(&components, &["--format", "markdown"]);
+    let line = "- pkg\\:github\\/actions\\/checkout\\@v7 \\(12 components\\) \\- package type";
+    assert_eq!(not_checked_lines(&md, line).len(), 1, "{}", md.stdout);
+    // JSON lists every component, with the version as written.
+    let json = check_components(&components, &["--format", "json"]).stdout;
+    assert_eq!(json.matches("\"type_not_supported_yet\"").count(), 13);
+    assert_eq!(json.matches("\"version\": \"UNKNOWN\"").count(), 3);
+}
+
+#[test]
+fn the_rest_of_a_long_list_counts_components() {
+    let mut components = Vec::new();
+    for i in 0..22 {
+        let action = from_purl("a", &format!("pkg:github/a/a{i:02}@v1"));
+        components.extend(vec![action; 3]);
+    }
+    let out = check_components(&components, &[]);
+    let lines = not_checked_lines(&out, "not checked: ");
+    assert_eq!(lines.len(), 6);
+    assert_eq!(
+        lines[5],
+        "not checked: 51 more components - package type not supported yet (--format json lists all)"
+    );
+}
+
+#[test]
+fn only_local_packages_is_nothing_checked() {
+    let components = [
+        from_purl("app", "pkg:npm/app@0.0.0-use.local"),
+        from_purl("ui", "pkg:npm/%40acme/ui@0.0.0-use.local"),
+    ];
+    let warning = "warning: 0 of 2 components checked; not checked: 2 (a local Yarn package, version 0.0.0-use.local)";
+    let out = check_components(&components, &[]);
+    assert_eq!(out.stderr, [warning]);
+    assert_eq!(exit(&out), Exit::Ok);
+    let out = check_components(&components, &["--fail-on", "critical", "--quiet"]);
+    assert_eq!(out.stderr, [warning]);
+    let err = out.exit.unwrap_err();
+    assert!(matches!(err, CliError::NothingChecked), "{err}");
+    assert_eq!(err.exit(), Exit::Usage);
+}
+
+#[test]
+fn an_empty_sbom_gives_no_reasons() {
+    let out = check_components(&[], &[]);
+    assert_eq!(out.stderr, ["warning: 0 of 0 components checked"]);
+}
+
+#[test]
+fn progress_is_only_for_a_terminal() {
+    let settings = |argv: &[&str]| {
+        let args = ["hullmark"].iter().chain(argv).chain(&["vulns", SBOM]);
+        let cli = Cli::try_parse_from(args).unwrap();
+        resolve(&cli.global, &Config::default()).unwrap()
+    };
+    let path = Path::new(ROOT).join(SBOM);
+    let (sbom, _) = Sbom::read_file(&path, &Limits::default()).unwrap();
+    assert_eq!(
+        progress(&sbom, &settings(&[]), true).as_deref(),
+        Some("looking up 5 components in OSV...")
+    );
+    assert_eq!(progress(&sbom, &settings(&[]), false), None);
+    assert_eq!(progress(&sbom, &settings(&["--quiet"]), true), None);
+    assert_eq!(progress(&sbom, &settings(&["--offline"]), true), None);
+    // Nothing to look up.
+    assert_eq!(progress(&Sbom::default(), &settings(&[]), true), None);
+}
+
 #[test]
 fn quiet_keeps_warnings_but_not_notes() {
     let fake = Fake::new().kev(404, b"");

@@ -29,7 +29,7 @@ This means OSV learns the name and version of every package in your SBOM that ha
 
 The product the SBOM describes is not sent when the SBOM identifies it exactly: for CycloneDX, the first component with the `bom-ref` of `metadata.component`, or a component whose package URL has the same type, namespace, name and version; for SPDX, the only package the document describes. A dependency that only shares the product's name is still checked. A warning names a component that was left out because of its `bom-ref` although the product's package URL has another type, namespace or name, or is missing. If only the version differs, it is left out without a warning.
 
-Also not sent: components without a package URL or version, of a type OSV does not cover, and Linux distribution packages (`deb`, `rpm`, `apk`), because hullmark does not derive the distribution release yet. The report gives the reason for each.
+Also not sent: components without a package URL or without a version in it (the placeholder `UNKNOWN` counts as no version), npm packages with the version `0.0.0-use.local` (local Yarn packages, from a workspace or a `link:`), package types that hullmark does not check yet (such as GitHub Actions) or OSV does not cover, and Linux distribution packages (`deb`, `rpm`, `apk`), because hullmark does not derive the distribution release yet. The report gives the reason for each.
 
 A lookup starts no new request after 15 minutes; a request that is running may take up to 3 more minutes (see [Connections](#connections)).
 

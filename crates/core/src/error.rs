@@ -74,6 +74,10 @@ pub enum Error {
         limit: usize,
     },
 
+    /// An SBOM starts with a UTF-16 byte order mark; only UTF-8 is read.
+    #[error("unsupported SBOM: the file is UTF-16 text, not UTF-8")]
+    SbomUtf16,
+
     /// An SBOM is in a format or format version that is not supported.
     #[error("unsupported SBOM: {what}")]
     SbomUnsupported {

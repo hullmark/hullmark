@@ -1,7 +1,9 @@
 //! `hullmark vulns`: known vulnerabilities of the components of an SBOM,
 //! from OSV, with CISA KEV flags.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::io::IsTerminal;
 use std::path::{Component, Path, PathBuf};
 
 use clap::{Args, ValueEnum};
@@ -10,7 +12,7 @@ use hullmark_core::net::{Client, cache_warnings};
 use hullmark_core::osv::{self, Options, SkipReason};
 use hullmark_core::sbom::Sbom;
 use hullmark_core::vulns::{
-    FailOn, Kev, KevState, Level, Match, NotChecked, REASONS, Verdict, VulnReport, reason_text,
+    FailOn, Kev, KevState, Level, Match, REASONS, Verdict, VulnReport, reason_text,
 };
 use hullmark_core::{OutputFormat, escape_for_log_line, escape_for_terminal};
 
@@ -20,9 +22,9 @@ use crate::sbom::{SizeArg, emit};
 use crate::settings::{Settings, Verbosity};
 use crate::syft;
 
-/// Components listed per reason they were not checked; the product is
-/// always listed in full, JSON lists everything.
-const NOT_CHECKED_SHOWN: usize = 20;
+/// Lines per reason in the list of components that were not checked; the
+/// product is always listed in full, JSON lists everything.
+const NOT_CHECKED_SHOWN: usize = 5;
 
 #[derive(Debug, Args)]
 pub struct VulnsArgs {
@@ -69,6 +71,9 @@ struct Output {
 /// Runs `hullmark vulns`.
 pub fn run(args: &VulnsArgs, settings: &Settings) -> Result<Exit, CliError> {
     let sbom = load(args, settings)?;
+    if let Some(line) = progress(&sbom, settings, std::io::stderr().is_terminal()) {
+        eprintln!("{line}");
+    }
     let output = check(&net::client(settings), &sbom, args, settings)?;
     for line in &output.stderr {
         eprintln!("{line}");
@@ -100,6 +105,17 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<Sbom, CliError> {
         }
     }
     Ok(sbom)
+}
+
+/// A line to print before the lookup, which can take many seconds: only
+/// for a person at a terminal, and not in offline mode, which is quick.
+fn progress(sbom: &Sbom, settings: &Settings, terminal: bool) -> Option<String> {
+    if !terminal || settings.offline || settings.verbosity == Verbosity::Quiet {
+        return None;
+    }
+    let n = osv::count_lookups(sbom);
+    let s = if n == 1 { "" } else { "s" };
+    (n > 0).then(|| format!("looking up {n} component{s} in OSV..."))
 }
 
 /// Looks up `sbom` in OSV and KEV through `client` and renders the result.
@@ -150,7 +166,7 @@ fn check(
     let skipped = (result.not_checked.iter()).any(|n| n.reason != SkipReason::Product);
     if t.checked == 0 || skipped {
         stderr.push(format!(
-            "warning: {} of {} components checked; not checked: {}",
+            "warning: {} of {} components checked{}",
             t.checked,
             t.components,
             not_checked_counts(&result)
@@ -198,8 +214,9 @@ fn check(
     })
 }
 
-/// The number of components not checked per reason, such as `1 (the
-/// product this SBOM describes), 2 (no package URL)`, or `none`.
+/// The number of components not checked per reason, such as `; not checked:
+/// 1 (the product this SBOM describes), 2 (no package URL)`; empty if there
+/// are none.
 fn not_checked_counts(report: &VulnReport) -> String {
     let counts: Vec<String> = (REASONS.iter())
         .filter_map(|reason| {
@@ -210,9 +227,9 @@ fn not_checked_counts(report: &VulnReport) -> String {
         })
         .collect();
     if counts.is_empty() {
-        "none".to_owned()
+        String::new()
     } else {
-        counts.join(", ")
+        format!("; not checked: {}", counts.join(", "))
     }
 }
 
@@ -306,26 +323,69 @@ pub(crate) fn id_cell(m: &Match) -> String {
     }
 }
 
+/// The components that were not checked for one reason.
+pub(crate) struct NotCheckedGroup {
+    pub(crate) reason: &'static str,
+    /// Labels (not escaped) in the sorted order of [`Sbom`], each with the
+    /// number of components that share it.
+    pub(crate) shown: Vec<(String, usize)>,
+    /// The number of components without a line.
+    pub(crate) rest: usize,
+}
+
 /// The components that were not checked, grouped by reason, in a fixed
-/// order: each as `(label, reason)`, and the number not listed per reason.
-pub(crate) fn not_checked_groups(
-    report: &VulnReport,
-) -> Vec<(&'static str, Vec<&NotChecked>, usize)> {
+/// order. Components with the same label share a line: Syft lists a GitHub
+/// Action once for every workflow step that uses it.
+pub(crate) fn not_checked_groups(report: &VulnReport) -> Vec<NotCheckedGroup> {
     REASONS
         .into_iter()
         .filter_map(|reason| {
-            let all: Vec<&NotChecked> = (report.not_checked.iter())
-                .filter(|n| n.reason == reason)
-                .collect();
-            let first = all.first()?;
-            let shown = if reason == SkipReason::Product {
-                all.len()
+            let limit = if reason == SkipReason::Product {
+                usize::MAX
             } else {
-                all.len().min(NOT_CHECKED_SHOWN)
+                NOT_CHECKED_SHOWN
             };
-            Some((first.message, all[..shown].to_vec(), all.len() - shown))
+            // Only labels that are printed are kept: an SBOM can hold many
+            // long ones.
+            let mut shown: Vec<(String, usize)> = Vec::new();
+            let mut index_by_label: BTreeMap<String, usize> = BTreeMap::new();
+            let mut rest = 0;
+            for n in report.not_checked.iter().filter(|n| n.reason == reason) {
+                let label = n.label();
+                let index = index_by_label.get(&label);
+                if let Some((_, count)) = index.and_then(|i| shown.get_mut(*i)) {
+                    *count += 1;
+                } else if shown.len() < limit {
+                    index_by_label.insert(label.clone(), shown.len());
+                    shown.push((label, 1));
+                } else {
+                    rest += 1;
+                }
+            }
+            if shown.is_empty() {
+                return None;
+            }
+            Some(NotCheckedGroup {
+                reason: reason_text(reason),
+                shown,
+                rest,
+            })
         })
         .collect()
+}
+
+/// ` (12 components)` for a line that stands for several components.
+pub(crate) fn count_suffix(count: usize) -> String {
+    if count > 1 {
+        format!(" ({count} components)")
+    } else {
+        String::new()
+    }
+}
+
+/// `1 more component` or `12 more components`.
+pub(crate) fn more(rest: usize) -> String {
+    format!("{rest} more component{}", if rest == 1 { "" } else { "s" })
 }
 
 /// The report as plain text. Text from OSV and the SBOM is escaped for
@@ -392,18 +452,25 @@ fn table(report: &VulnReport) -> String {
     if !groups.is_empty() {
         out.push('\n');
     }
-    for (reason, shown, rest) in groups {
-        for n in shown {
+    for NotCheckedGroup {
+        reason,
+        shown,
+        rest,
+    } in groups
+    {
+        for (label, count) in shown {
             let _ = writeln!(
                 out,
-                "not checked: {} - {reason}",
-                escape_for_log_line(&n.label())
+                "not checked: {}{} - {reason}",
+                escape_for_log_line(&label),
+                count_suffix(count)
             );
         }
         if rest > 0 {
             let _ = writeln!(
                 out,
-                "not checked: {rest} more - {reason} (--format json lists all)"
+                "not checked: {} - {reason} (--format json lists all)",
+                more(rest)
             );
         }
     }

@@ -498,6 +498,15 @@ fn broken_input_is_an_error() {
         let err = parse(bytes).unwrap_err();
         assert!(matches!(err, Error::SbomUnsupported { .. }), "{err:?}");
     }
+    for bytes in [b"\xFF\xFE{\0}\0", b"\xFE\xFF\0{\0}"] {
+        let err = parse(bytes).unwrap_err();
+        assert!(matches!(err, Error::SbomUtf16), "{err:?}");
+        let message = err.to_string();
+        assert_eq!(
+            message,
+            "unsupported SBOM: the file is UTF-16 text, not UTF-8"
+        );
+    }
     let xml = parse(b"<bom/>").unwrap_err().to_string();
     assert_eq!(xml, "unsupported SBOM: XML; export the SBOM as JSON");
     let tag_value = parse(b"SPDXVersion: SPDX-2.3\n").unwrap_err().to_string();
@@ -1647,4 +1656,18 @@ fn version_case_follows_the_purl_type() {
             "component `foo`: version `1.0RC1` differs from the package URL version `1.0rc1`",
         ]
     );
+}
+
+#[test]
+fn an_unknown_version_does_not_differ_from_the_package_url() {
+    let warnings = |version: &str| {
+        let doc = format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[
+                {{"type":"library","name":"a","version":"{version}","purl":"pkg:npm/a@1.0.0"}}]}}"#
+        );
+        parse(doc.as_bytes()).unwrap().1.len()
+    };
+    assert_eq!(warnings("UNKNOWN"), 0);
+    assert_eq!(warnings("1.0.0"), 0);
+    assert_eq!(warnings("2.0.0"), 1);
 }

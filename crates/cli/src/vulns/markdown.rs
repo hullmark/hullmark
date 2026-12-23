@@ -5,7 +5,10 @@ use std::fmt::Write as _;
 use hullmark_core::escape_for_markdown;
 use hullmark_core::vulns::VulnReport;
 
-use super::{id_cell, kev_cell, names_and_versions, not_checked_groups, severity_cell};
+use super::{
+    NotCheckedGroup, count_suffix, id_cell, kev_cell, more, names_and_versions, not_checked_groups,
+    severity_cell,
+};
 
 /// The report as Markdown. Every text is escaped with
 /// [`escape_for_markdown`], so text from OSV or the SBOM cannot add
@@ -70,14 +73,21 @@ pub(super) fn markdown(report: &VulnReport) -> String {
     if !groups.is_empty() {
         out.push_str("\n### Not checked\n\n");
     }
-    for (reason, shown, rest) in groups {
-        for n in shown {
-            let _ = writeln!(out, "- {} \\- {}", md(&n.label()), md(reason));
+    for NotCheckedGroup {
+        reason,
+        shown,
+        rest,
+    } in groups
+    {
+        for (label, count) in shown {
+            let line = format!("{label}{}", count_suffix(count));
+            let _ = writeln!(out, "- {} \\- {}", md(&line), md(reason));
         }
         if rest > 0 {
             let _ = writeln!(
                 out,
-                "- {rest} more \\- {} \\(`--format json` lists all\\)",
+                "- {} \\- {} \\(`--format json` lists all\\)",
+                more(rest),
                 md(reason)
             );
         }
