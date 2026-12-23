@@ -240,7 +240,7 @@ fn check_lodash_report(report: &Report) {
             (1, SkipReason::NoPurl),
             (4, SkipReason::NoVersion),
             (5, SkipReason::DistroNotSupportedYet),
-            (7, SkipReason::UnsupportedEcosystem)
+            (7, SkipReason::TypeNotSupportedYet)
         ]
     );
 }
@@ -563,6 +563,58 @@ fn npm_names_keep_their_case() {
     )
     .unwrap();
     assert!(fake.batch_bodies()[0].contains(r#""pkg:npm/%40Angular/Core@1.0.0""#));
+}
+
+/// The reasons for `purls`, none of which is looked up.
+#[allow(clippy::unwrap_used)] // test helper
+fn skip_reasons(purls: &[&str]) -> Vec<SkipReason> {
+    let fake = Fake::default();
+    let components: Vec<Component> = purls.iter().map(|p| component(p)).collect();
+    assert_eq!(osv::count_lookups(&sbom(components.clone())), 0);
+    let report = run(&fake.client(false), components).unwrap();
+    assert_eq!((report.checked, fake.sent().len()), (0, 0));
+    report.skipped.iter().map(|s| s.reason).collect()
+}
+
+#[test]
+fn only_types_known_to_be_missing_from_osv_say_so() {
+    let reasons = skip_reasons(&[
+        "pkg:github/actions/checkout@v7",
+        "pkg:conan/zlib@1.3.1",
+        "pkg:generic/tool@1.0.0",
+        "pkg:cocoapods/Alamofire@5.0.0",
+    ]);
+    let (not_yet, unsupported) = (
+        SkipReason::TypeNotSupportedYet,
+        SkipReason::UnsupportedEcosystem,
+    );
+    assert_eq!(reasons, [not_yet, not_yet, not_yet, unsupported]);
+}
+
+#[test]
+fn yarn_workspace_packages_are_not_sent() {
+    let reasons = skip_reasons(&[
+        "pkg:npm/%40acme/ui@0.0.0-use.local",
+        "pkg:npm/app@0.0.0-use.local?arch=x",
+    ]);
+    assert_eq!(reasons, [SkipReason::LocalWorkspace; 2]);
+
+    // Only this npm version: others are looked up.
+    let fake = Fake::default();
+    fake.batch(reply(200, batch_json(&[(&[], None), (&[], None)])));
+    let others = vec![
+        component("pkg:cargo/app@0.0.0-use.local"),
+        component("pkg:npm/app@0.0.0"),
+    ];
+    assert_eq!(osv::count_lookups(&sbom(others.clone())), 2);
+    let report = run(&fake.client(false), others).unwrap();
+    assert_eq!((report.checked, report.skipped.len()), (2, 0));
+}
+
+#[test]
+fn unknown_is_not_a_version() {
+    let reasons = skip_reasons(&["pkg:npm/a@UNKNOWN", "pkg:pypi/b@UNKNOWN"]);
+    assert_eq!(reasons, [SkipReason::NoVersion; 2]);
 }
 
 #[test]

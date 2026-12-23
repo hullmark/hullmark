@@ -28,7 +28,7 @@ use serde::{Serialize, Serializer};
 use crate::kev::{KevCatalog, RansomwareUse};
 use crate::osv::{self, Event, Reference, SkipReason, Vulnerability, cvss_version};
 use crate::purl::Purl;
-use crate::sbom::{Ecosystem, Sbom};
+use crate::sbom::{Ecosystem, Sbom, is_unknown_version};
 use crate::text::to_json_for_terminal;
 
 /// Version of the JSON form of [`VulnReport`]. It changes when fields are
@@ -240,8 +240,9 @@ pub struct NotChecked {
     pub version: Option<String>,
     /// The canonical package URL, if valid.
     pub purl: Option<String>,
-    /// Why: `product`, `no_purl`, `no_version`, `distro_not_supported_yet`
-    /// or `unsupported_ecosystem`.
+    /// Why: `product`, `no_purl`, `no_version`, `local_workspace`,
+    /// `distro_not_supported_yet`, `type_not_supported_yet` or
+    /// `unsupported_ecosystem`.
     #[serde(serialize_with = "reason_key")]
     pub reason: SkipReason,
     /// Why, in words: see [`reason_text`].
@@ -249,9 +250,10 @@ pub struct NotChecked {
 }
 
 impl NotChecked {
-    /// The package URL, else the name and version.
+    /// The package URL, else the name and, if known, the version.
     pub fn label(&self) -> String {
-        match (&self.purl, &self.version) {
+        let version = self.version.as_ref().filter(|v| !is_unknown_version(v));
+        match (&self.purl, version) {
             (Some(purl), _) => purl.clone(),
             (None, Some(version)) => format!("{} {version}", self.name),
             (None, None) => self.name.clone(),
@@ -264,17 +266,21 @@ fn reason_key<S: Serializer>(reason: &SkipReason, s: S) -> Result<S::Ok, S::Erro
         SkipReason::Product => "product",
         SkipReason::NoPurl => "no_purl",
         SkipReason::NoVersion => "no_version",
+        SkipReason::LocalWorkspace => "local_workspace",
         SkipReason::DistroNotSupportedYet => "distro_not_supported_yet",
+        SkipReason::TypeNotSupportedYet => "type_not_supported_yet",
         SkipReason::UnsupportedEcosystem => "unsupported_ecosystem",
     })
 }
 
 /// Every [`SkipReason`], in the order reports list them.
-pub const REASONS: [SkipReason; 5] = [
+pub const REASONS: [SkipReason; 7] = [
     SkipReason::Product,
     SkipReason::NoPurl,
     SkipReason::NoVersion,
+    SkipReason::LocalWorkspace,
     SkipReason::DistroNotSupportedYet,
+    SkipReason::TypeNotSupportedYet,
     SkipReason::UnsupportedEcosystem,
 ];
 
@@ -284,6 +290,8 @@ pub fn reason_text(reason: SkipReason) -> &'static str {
         SkipReason::Product => "the product this SBOM describes",
         SkipReason::NoPurl => "no package URL",
         SkipReason::NoVersion => "the package URL has no version",
+        SkipReason::LocalWorkspace => "a local package of a Yarn workspace",
+        SkipReason::TypeNotSupportedYet => "hullmark does not check this package type yet",
         SkipReason::DistroNotSupportedYet => "distribution packages are not checked yet",
         SkipReason::UnsupportedEcosystem => "OSV does not cover this package type",
     }

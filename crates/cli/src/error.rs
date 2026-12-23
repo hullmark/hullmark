@@ -173,6 +173,7 @@ impl CliError {
             | Self::Core(E::ConfigSymlink { .. })
             | Self::Core(E::SbomInvalid { .. })
             | Self::Core(E::SbomTooLarge { .. })
+            | Self::Core(E::SbomUtf16)
             | Self::Core(E::SbomUnsupported { .. })
             | Self::Core(E::NoCacheDir { .. })
             | Self::Core(E::CacheDir { .. })
@@ -213,7 +214,7 @@ impl CliError {
                 "remove --no-cache, or remove `offline = true` from hullmark.toml (or pass another file with --config)"
             }
             Self::NothingChecked => {
-                "components need a package URL with a version of an ecosystem OSV covers; regenerate the SBOM (for example with `hullmark sbom generate`) or check the SBOM you meant"
+                "components need a package URL with a published version, of a package type that hullmark checks; regenerate the SBOM (for example with `hullmark sbom generate`) or check the SBOM you meant"
             }
             Self::KevUnavailable => {
                 "the results above have no KEV flags; try again when www.cisa.gov can be reached (in offline mode, run once without --offline to cache the catalog)"
@@ -261,6 +262,9 @@ impl CliError {
             }
             Self::Core(E::SbomTooLarge { .. }) => {
                 "the SBOM exceeds a safety limit; check that this is the right file (--max-size raises the size limit)"
+            }
+            Self::Core(E::SbomUtf16) => {
+                "save the file as UTF-8, or write the SBOM with `hullmark sbom generate -o FILE` instead of `>`: Windows PowerShell 5.1 writes redirected output as UTF-16"
             }
             Self::Core(E::SbomUnsupported { .. }) => {
                 "supported formats: CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3"
@@ -381,6 +385,7 @@ mod tests {
                 what: "bytes",
                 limit: 1,
             },
+            E::SbomUtf16,
             E::SbomUnsupported {
                 what: "SPDX-3.0".to_owned(),
             },

@@ -229,6 +229,8 @@ impl Sbom {
     ///   has the wrong type, or a key is repeated in a component or
     ///   package, in CycloneDX `metadata.component`, in an entry of
     ///   `dependencies` or `relationships`, or at the top level;
+    /// - [`Error::SbomUtf16`] if the document starts with a UTF-16 byte
+    ///   order mark;
     /// - [`Error::SbomUnsupported`] if the format or version is not one of
     ///   the above.
     pub fn from_json_bytes_with_limits(
@@ -240,6 +242,9 @@ impl Sbom {
                 what: "bytes",
                 limit: limits.max_bytes,
             });
+        }
+        if bytes.starts_with(b"\xFF\xFE") || bytes.starts_with(b"\xFE\xFF") {
+            return Err(Error::SbomUtf16);
         }
         let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
         if let Some(format) = non_json_format(bytes) {

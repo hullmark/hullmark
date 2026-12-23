@@ -27,7 +27,8 @@ mod tests;
 
 #[cfg(feature = "net")]
 pub use client::{
-    DEFAULT_DEADLINE, MAX_PAGES, MAX_PARALLEL, Options, QUERYBATCH_URL, VULNS_URL, query,
+    DEFAULT_DEADLINE, MAX_PAGES, MAX_PARALLEL, Options, QUERYBATCH_URL, VULNS_URL, count_lookups,
+    query,
 };
 
 use std::fmt;
@@ -95,6 +96,9 @@ pub const MAX_VECTOR_LEN: usize = 256;
 /// [`MAX_MATCHES`]).
 pub const MAX_RETAINED_BYTES: usize = 64 * 1024 * 1024;
 
+/// The version Yarn gives the packages of a workspace in `yarn.lock`.
+pub const YARN_WORKSPACE_VERSION: &str = "0.0.0-use.local";
+
 /// Characters of a response quoted in an error message or warning.
 const QUOTED_CHARS: usize = 120;
 
@@ -156,13 +160,19 @@ pub enum SkipReason {
     Product,
     /// It has no valid package URL.
     NoPurl,
-    /// Its package URL has no version; OSV would list the vulnerabilities
-    /// of every version.
+    /// Its package URL has no version (or `UNKNOWN`); OSV would list the
+    /// vulnerabilities of every version.
     NoVersion,
+    /// An npm package with [`YARN_WORKSPACE_VERSION`]: a package of the
+    /// project itself, which OSV would treat as an old published version.
+    LocalWorkspace,
     /// A Linux distribution package (`deb`, `rpm`, `apk`): OSV needs the
     /// distribution release, which hullmark does not derive yet.
     DistroNotSupportedYet,
-    /// OSV has no ecosystem for its package URL type.
+    /// Hullmark does not look up this package URL type yet. OSV may cover
+    /// it (it does cover GitHub Actions, `pkg:github`).
+    TypeNotSupportedYet,
+    /// OSV has no ecosystem for its package URL type (CocoaPods).
     UnsupportedEcosystem,
 }
 

@@ -8,11 +8,12 @@ use serde_json::Value;
 
 use super::{
     Finding, LookedUp, MAX_BATCH_QUERIES, MAX_MATCHES, MAX_RETAINED_BYTES, MAX_VULNERABILITIES,
-    Report, SkipReason, Skipped, Vulnerability, parse_batch, parse_vulnerability, quote,
+    Report, SkipReason, Skipped, Vulnerability, YARN_WORKSPACE_VERSION, parse_batch,
+    parse_vulnerability, quote,
 };
 use crate::error::{Error, Result};
 use crate::net::{Client, Fetched, OfflineSource, Origin, Request, Response, cache_warnings};
-use crate::sbom::{Component, Ecosystem, Sbom};
+use crate::sbom::{Component, Ecosystem, Sbom, is_unknown_version};
 
 /// The batch query endpoint of the OSV API.
 pub const QUERYBATCH_URL: &str = "https://api.osv.dev/v1/querybatch";
@@ -66,11 +67,11 @@ impl Default for Options {
 /// vulnerabilities that affect them.
 ///
 /// Only package URLs are sent: each component with a package URL that has
-/// a version and an ecosystem OSV covers is looked up by that purl,
+/// a version and a supported ecosystem is looked up by that purl,
 /// without qualifiers and subpath (canonical form, so npm and Go names
 /// keep their case). The product the SBOM describes (see
-/// [`crate::sbom::Product::matches`]), components without a usable purl
-/// and Linux distribution packages are listed in [`Report::skipped`]; if
+/// [`crate::sbom::Product::matches`]) and components that are not looked
+/// up (see [`SkipReason`]) are listed in [`Report::skipped`]; if
 /// more than one component matches the product, a warning says so, and so
 /// does a component marked as the product by its `bom-ref` whose package
 /// URL has another type, namespace or name than the product's.
@@ -112,14 +113,7 @@ pub fn query(client: &Client, sbom: &Sbom, options: &Options) -> Result<Report> 
         if let Some(warning) = product_ref_warning(sbom, component) {
             notes.warn(warning);
         }
-        let product = component.is_product
-            || (sbom.product.as_ref()).is_some_and(|product| product.matches(component));
-        let purl = if product {
-            Err(SkipReason::Product)
-        } else {
-            osv_purl(component)
-        };
-        match purl {
+        match lookup_purl(sbom, component) {
             Ok(purl) => purls.entry(purl).or_default().push(index),
             Err(reason) => report.skipped.push(Skipped {
                 component: index,
@@ -152,18 +146,42 @@ pub fn query(client: &Client, sbom: &Sbom, options: &Options) -> Result<Report> 
     Ok(report)
 }
 
-/// The purl to send to OSV for `component`, or why it is skipped.
+/// How many components of `sbom` [`query`] looks up: the
+/// [`Report::checked`] of its result.
+pub fn count_lookups(sbom: &Sbom) -> usize {
+    (sbom.components.iter())
+        .filter(|c| lookup_purl(sbom, c).is_ok())
+        .count()
+}
+
+/// The purl to send to OSV for `component` of `sbom`, or why it is
+/// skipped.
+fn lookup_purl(sbom: &Sbom, component: &Component) -> std::result::Result<String, SkipReason> {
+    let product = component.is_product
+        || (sbom.product.as_ref()).is_some_and(|product| product.matches(component));
+    if product {
+        return Err(SkipReason::Product);
+    }
+    osv_purl(component)
+}
+
+/// The purl to send to OSV for a component that is not the product, or
+/// why it is skipped.
 fn osv_purl(component: &Component) -> std::result::Result<String, SkipReason> {
     let purl = component.purl.as_ref().ok_or(SkipReason::NoPurl)?;
-    if purl.version().is_none() {
-        return Err(SkipReason::NoVersion);
-    }
+    let version = (purl.version())
+        .filter(|v| !is_unknown_version(v))
+        .ok_or(SkipReason::NoVersion)?;
     let ecosystem = Ecosystem::from_purl_type(purl.ty());
-    if matches!(ecosystem, Ecosystem::Deb | Ecosystem::Rpm | Ecosystem::Apk) {
-        return Err(SkipReason::DistroNotSupportedYet);
+    if ecosystem == Ecosystem::Npm && version == YARN_WORKSPACE_VERSION {
+        return Err(SkipReason::LocalWorkspace);
     }
     if ecosystem.osv_name().is_none() {
-        return Err(SkipReason::UnsupportedEcosystem);
+        return Err(match ecosystem {
+            Ecosystem::Deb | Ecosystem::Rpm | Ecosystem::Apk => SkipReason::DistroNotSupportedYet,
+            Ecosystem::CocoaPods => SkipReason::UnsupportedEcosystem,
+            _ => SkipReason::TypeNotSupportedYet,
+        });
     }
     // The canonical form encodes `?` and `#` inside components, so the
     // first of them starts the qualifiers or the subpath.

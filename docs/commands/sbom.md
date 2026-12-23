@@ -49,7 +49,7 @@ Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 
 - the format and its version;
 - the number of components, and how many there are per ecosystem (package URL type), most common first;
-- components without a package URL or without a version: the count and the first 10 names;
+- components without a package URL or without a version: the count and the first 10 names. `UNKNOWN`, which Syft writes when it finds no version, counts as no version;
 - the number of components without any license;
 - the number of direct dependencies, or `unknown` if the SBOM does not say (see below);
 - warnings found while reading the SBOM.

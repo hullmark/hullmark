@@ -498,6 +498,15 @@ fn broken_input_is_an_error() {
         let err = parse(bytes).unwrap_err();
         assert!(matches!(err, Error::SbomUnsupported { .. }), "{err:?}");
     }
+    for bytes in [b"\xFF\xFE{\0}\0", b"\xFE\xFF\0{\0}"] {
+        let err = parse(bytes).unwrap_err();
+        assert!(matches!(err, Error::SbomUtf16), "{err:?}");
+        let message = err.to_string();
+        assert_eq!(
+            message,
+            "unsupported SBOM: the file is UTF-16 text, not UTF-8"
+        );
+    }
     let xml = parse(b"<bom/>").unwrap_err().to_string();
     assert_eq!(xml, "unsupported SBOM: XML; export the SBOM as JSON");
     let tag_value = parse(b"SPDXVersion: SPDX-2.3\n").unwrap_err().to_string();

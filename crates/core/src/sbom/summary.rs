@@ -30,7 +30,8 @@ pub struct Summary {
     pub ecosystems: Vec<EcosystemCount>,
     /// Components without a valid package URL.
     pub without_purl: Examples,
-    /// Components without a version.
+    /// Components without a version (see
+    /// [`Component::known_version`](super::Component::known_version)).
     pub without_version: Examples,
     /// Number of components without any license.
     pub without_license: usize,
@@ -83,7 +84,7 @@ impl Summary {
             if component.purl.is_none() {
                 without_purl.add(&component.name);
             }
-            if component.version.is_none() {
+            if component.known_version().is_none() {
                 without_version.add(&component.name);
             }
             if component.licenses.is_empty() {
@@ -167,6 +168,12 @@ mod tests {
         assert_eq!(eco, [Some("npm".into()), Some("cargo".into()), None]);
         assert_eq!(s.without_purl.names, ["d"]);
         assert_eq!(s.without_version.count, 2);
+        sbom.components[0].version = Some("UNKNOWN".to_owned());
+        assert_eq!(sbom.components[0].name, "a");
+        // The package URL still names version 1.
+        assert_eq!(Summary::new(&sbom, &[]).without_version.count, 2);
+        sbom.components[3].version = Some("UNKNOWN".to_owned());
+        assert_eq!(Summary::new(&sbom, &[]).without_version.count, 2);
         assert_eq!(s.without_license, 3);
         assert_eq!(s.direct_dependencies, Some(1));
     }
