@@ -2,7 +2,7 @@
 //! with a fake transport.
 #![cfg(feature = "net")]
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -153,6 +153,12 @@ impl Setup {
 #[allow(clippy::unwrap_used)]
 fn expected() -> KevCatalog {
     KevCatalog::from_json_bytes(CATALOG.as_bytes()).unwrap()
+}
+
+fn ids(catalog: &KevCatalog) -> BTreeSet<String> {
+    (catalog.entries().iter())
+        .map(|e| e.cve_id.clone())
+        .collect()
 }
 
 #[test]
@@ -377,7 +383,7 @@ fn shrunk(version: &str) -> String {
 /// The warning about [`shrunk`] while it is held back.
 fn pending(cached_age: &str, first_seen: &str) -> String {
     held(
-        "151 CVE IDs of the cached copy (CVE-2020-11346, CVE-2020-11347, CVE-2020-11348, CVE-2020-11349, CVE-2020-11350 and 146 more)",
+        "151 CVE IDs of the cached copy (CVE-2020-11346, CVE-2020-11347, CVE-2020-11348, CVE-2020-11349, CVE-2020-11350, CVE-2020-11351, CVE-2020-11352, CVE-2020-11353, CVE-2020-11354, CVE-2020-11355 and 141 more)",
         cached_age,
         first_seen,
     )
@@ -385,7 +391,7 @@ fn pending(cached_age: &str, first_seen: &str) -> String {
 
 fn held(lacks: &str, cached_age: &str, first_seen: &str) -> String {
     format!(
-        "KEV catalog: the download lacks {lacks}; more than 7 are not accepted at once, so the cached copy, which is {cached_age} old, is used until downloads have lacked them for 3 days (first seen {first_seen})"
+        "KEV catalog: the download lacks {lacks}; more than 7 are not accepted at once, so the download is used together with the cached copy, which is {cached_age} old, until downloads have lacked them for 3 days (first seen {first_seen}); if hullmark runs less often than every 30 days, clear its cache instead"
     )
 }
 
@@ -400,11 +406,12 @@ impl Setup {
     }
 
     /// Downloads `body`, which lacks many IDs of the cached copy and is not
-    /// accepted yet: the cached copy comes back with a warning.
+    /// accepted yet: the entries of both come back with a warning.
     fn kept(&self, body: &str, warning: &str) {
         self.reply(status(200, body));
         let (catalog, fetched) = self.fetch(false).unwrap();
-        assert_eq!(catalog.entries(), expected().entries());
+        let download = KevCatalog::from_json_bytes(body.as_bytes()).unwrap();
+        assert_eq!(ids(&catalog), &ids(&expected()) | &ids(&download));
         assert_eq!(catalog.warnings, [warning]);
         assert!(
             matches!(fetched.origin, Origin::Cache { expired: true, .. }),
@@ -470,7 +477,7 @@ fn a_download_that_lacks_many_ids_for_3_days_is_accepted() {
     s.advance(Duration::from_secs(1));
     s.accepted(
         &shrunk("2026.12.05"),
-        &["KEV catalog: the download lacks 151 CVE IDs of the cached copy (CVE-2020-11346, CVE-2020-11347, CVE-2020-11348, CVE-2020-11349, CVE-2020-11350 and 146 more); it was accepted because such a download was first seen 3 days ago"],
+        &["KEV catalog: the download lacks 151 CVE IDs of the cached copy (CVE-2020-11346, CVE-2020-11347, CVE-2020-11348, CVE-2020-11349, CVE-2020-11350, CVE-2020-11351, CVE-2020-11352, CVE-2020-11353, CVE-2020-11354, CVE-2020-11355 and 141 more); it was accepted because such a download was first seen 3 days ago"],
     );
     // It replaced the cached copy, and the note is gone.
     assert_eq!(s.files(), 1);
@@ -495,7 +502,7 @@ fn a_few_missing_ids_are_accepted_with_a_warning() {
     s.cached();
     s.accepted(
         &with_ids("2026.12.02", 7..1497),
-        &["KEV catalog: the download lacks 7 CVE IDs of the cached copy (CVE-2020-10000, CVE-2020-10001, CVE-2020-10002, CVE-2020-10003, CVE-2020-10004 and 2 more); it was accepted"],
+        &["KEV catalog: the download lacks 7 CVE IDs of the cached copy (CVE-2020-10000, CVE-2020-10001, CVE-2020-10002, CVE-2020-10003, CVE-2020-10004, CVE-2020-10005, CVE-2020-10006); it was accepted"],
     );
 
     // New IDs alone give no warning and no note.
@@ -505,7 +512,7 @@ fn a_few_missing_ids_are_accepted_with_a_warning() {
     assert_eq!(s.files(), 1);
 }
 
-const LACKS_8: &str = "8 CVE IDs of the cached copy (CVE-2020-10000, CVE-2020-10001, CVE-2020-10002, CVE-2020-10003, CVE-2020-10004 and 3 more)";
+const LACKS_8: &str = "8 CVE IDs of the cached copy (CVE-2020-10000, CVE-2020-10001, CVE-2020-10002, CVE-2020-10003, CVE-2020-10004, CVE-2020-10005, CVE-2020-10006, CVE-2020-10007)";
 
 #[test]
 fn one_more_than_the_limit_is_held_back_also_with_other_ids_added() {
@@ -601,6 +608,144 @@ fn removals_that_came_back_or_are_over_30_days_old_do_not_count() {
 }
 
 #[test]
+fn downloads_without_a_removal_do_not_prolong_the_count() {
+    let s = Setup::new();
+    s.cached();
+    let seven_gone = with_ids("2026.12.02", 7..1497);
+    s.reply(status(200, &seven_gone));
+    s.fetch(false).unwrap();
+    for _ in 0..4 {
+        s.advance(8 * DAY);
+        s.accepted(&seven_gone, &[]);
+    }
+    s.advance(DAY);
+    s.accepted(
+        &with_ids("2027.01.05", 8..1497),
+        &["KEV catalog: the download lacks 1 CVE ID of the cached copy (CVE-2020-10007); it was accepted"],
+    );
+}
+
+#[test]
+fn made_up_entries_do_not_raise_the_limit() {
+    let s = Setup::new();
+    s.cached();
+    let padding = 20_000..68_000;
+    s.accepted(
+        &with_ids("2026.12.02", (0..1497).chain(padding.clone())),
+        &[],
+    );
+    s.advance(DAY);
+    s.reply(status(
+        200,
+        &with_ids("2026.12.03", (11..1497).chain(padding)),
+    ));
+    let (catalog, fetched) = s.fetch(false).unwrap();
+    assert!(matches!(fetched.origin, Origin::Cache { .. }));
+    assert!(catalog.warnings[0].contains("lacks 11 CVE IDs"));
+    assert!(catalog.warnings[0].contains("more than 10 are not accepted"));
+    assert!(ids(&catalog).is_superset(&ids(&expected())));
+}
+
+#[test]
+fn a_changed_download_does_not_hide_ids_of_the_next_real_one() {
+    let s = Setup::new();
+    s.cached();
+    // 7 IDs are replaced with 20 made-up ones and accepted.
+    s.reply(status(
+        200,
+        &with_ids("2026.12.02", (7..1497).chain(5000..5020)),
+    ));
+    let (catalog, fetched) = s.fetch(false).unwrap();
+    assert_eq!(fetched.origin, Origin::Network);
+    assert!(catalog.get("CVE-2020-10000").is_none());
+    // The real catalog, with a new entry, lacks the 20: it is held back,
+    // but all its entries are used.
+    let real = build("2026.12.03", 1498);
+    let real_ids = ids(&KevCatalog::from_json_bytes(real.as_bytes()).unwrap());
+    for _ in 0..3 {
+        s.advance(DAY);
+        let before = s.fetch(true).unwrap().0;
+        s.reply(status(200, &real));
+        let (catalog, fetched) = s.fetch(false).unwrap();
+        assert!(matches!(fetched.origin, Origin::Cache { .. }));
+        assert!(ids(&catalog).is_superset(&real_ids));
+        assert!(catalog.known_exploited(["CVE-2020-11497"]).is_some());
+        // The cached copy is unchanged.
+        assert_eq!(s.fetch(true).unwrap().0, before);
+    }
+    s.advance(DAY);
+    s.reply(status(200, &real));
+    let (catalog, fetched) = s.fetch(false).unwrap();
+    assert_eq!(fetched.origin, Origin::Network);
+    assert_eq!(ids(&catalog), real_ids);
+}
+
+#[test]
+fn a_download_without_a_usable_cached_copy_removes_the_note() {
+    for damaged in [false, true] {
+        let s = Setup::new();
+        s.cached();
+        let catalog_file = s.snapshot().into_keys().next().unwrap();
+        s.kept(&shrunk("2026.12.02"), &pending("25 hours", "just now"));
+        assert_eq!(s.files(), 2);
+        if damaged {
+            let request = Request::get(KEV_URL).with_max_response_size(MAX_KEV_SIZE);
+            s.reply(status(200, "{}"));
+            s.client(false).get(&request).unwrap();
+        } else {
+            std::fs::remove_file(&catalog_file).unwrap();
+        }
+        s.accepted(&shrunk("2026.12.03"), &[]);
+        assert_eq!(s.snapshot().into_keys().collect::<Vec<_>>(), [catalog_file]);
+    }
+}
+
+/// Puts a directory in place of the cached catalog while it is being
+/// downloaded, so that it cannot be stored but the note can.
+struct BlockCatalog {
+    catalog_file: PathBuf,
+    body: String,
+}
+
+// Test helper: a failure here must fail the calling test.
+#[allow(clippy::unwrap_used)]
+impl Transport for BlockCatalog {
+    fn send(&self, _: &Request, _: Duration) -> Reply {
+        std::fs::remove_file(&self.catalog_file).unwrap();
+        std::fs::create_dir(&self.catalog_file).unwrap();
+        status(200, &self.body)
+    }
+}
+
+#[test]
+fn an_accepted_download_that_cannot_be_stored_leaves_the_note() {
+    // One download changes the note, the other one would remove it.
+    for body in [with_ids("2026.12.03", 7..1497), CATALOG.clone()] {
+        let s = Setup::new();
+        s.cached();
+        let catalog_file = s.snapshot().into_keys().next().unwrap();
+        s.kept(&shrunk("2026.12.02"), &pending("25 hours", "just now"));
+        let mut note = s.snapshot();
+        note.remove(&catalog_file);
+        assert_eq!(note.len(), 1);
+
+        let clock = Arc::clone(&s.clock);
+        let cache = Cache::new(CacheLocation::Flag(s.cache.clone()))
+            .with_clock(move || *clock.lock().unwrap());
+        let transport = BlockCatalog {
+            catalog_file: catalog_file.clone(),
+            body,
+        };
+        let client = Client::with_transport(Box::new(transport), false).with_cache(cache);
+        let (_, fetched) = kev::fetch(&client).unwrap();
+        assert_eq!(fetched.origin, Origin::Network);
+        assert!(matches!(fetched.cache_error, Some(Error::CacheIo { .. })));
+        std::fs::remove_dir(&catalog_file).unwrap();
+        assert_eq!(s.snapshot(), note);
+    }
+}
+
+#[test]
 fn a_wait_of_more_than_30_days_starts_again() {
     let s = Setup::new();
     s.cached();
@@ -659,7 +804,7 @@ fn a_download_that_lacks_many_other_ids_starts_the_wait_again() {
     // 8 IDs that the first download still had are gone too.
     let further = build("2026.12.05", 1338);
     let warning = held(
-        "159 CVE IDs of the cached copy (CVE-2020-11338, CVE-2020-11339, CVE-2020-11340, CVE-2020-11341, CVE-2020-11342 and 154 more)",
+        "159 CVE IDs of the cached copy (CVE-2020-11338, CVE-2020-11339, CVE-2020-11340, CVE-2020-11341, CVE-2020-11342, CVE-2020-11343, CVE-2020-11344, CVE-2020-11345, CVE-2020-11346, CVE-2020-11347 and 149 more)",
         "4 days",
         "just now",
     );

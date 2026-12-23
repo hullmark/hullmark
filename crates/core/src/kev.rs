@@ -265,24 +265,30 @@ pub fn normalize_cve_id(id: &str) -> Option<String> {
 /// A catalog with fewer than [`MIN_KEV_ENTRIES`] entries is rejected and
 /// not stored in the cache.
 ///
-/// A download is compared by CVE ID with the cached copy it would replace,
-/// so that entries that disappear do not go unnoticed, also when others are
-/// added. IDs that earlier downloads removed count too, until 30 days pass
-/// without an accepted removal. Every ID gone from the cached copy gives a
-/// warning in [`KevCatalog::warnings`], with the number and some of the
-/// IDs, and:
-/// - Up to 0.5 % of the entries of the cached copy, but at least 5, may be
-///   missing: the download is used and stored.
-/// - If more are missing, the cached copy is returned instead (as
-///   [`crate::net::Origin::Cache`]). A later download that lacks the same
-///   IDs, and at most that many others, is accepted once the first one was
-///   seen [`KEV_REMOVAL_GRACE`] ago; one that lacks more others starts the
-///   wait again, as does a wait of more than 30 days or a change of the
-///   cached copy. After that the count of removed IDs starts at zero.
+/// A download is compared by CVE ID with the cached copy it would replace.
+/// IDs that are gone give a warning in [`KevCatalog::warnings`] with their
+/// number and up to 10 of them, however many entries were added. The limit
+/// is 0.5 % of the entries of the cached copy, at least 5 and at most 10:
+/// - Up to the limit, the download is used and stored. Its missing IDs
+///   count towards the limit of later downloads until 30 days pass without
+///   an accepted removal; a wait (below) that ends without acceptance
+///   starts these 30 days again.
+/// - Over the limit, the download is held back: not stored, and returned
+///   together with the entries of the cached copy (as
+///   [`crate::net::Origin::Cache`]). Entries with the same ID are merged
+///   like repeated ones. Over [`MAX_KEV_ENTRIES`], the smaller catalog is
+///   kept whole and entries that only the larger one has are dropped, with
+///   a warning.
 ///
-/// What was removed and since when is kept in a note in the cache. Without
-/// a cache (`--no-cache`) or a usable cached copy there is nothing to
-/// compare with, so only [`MIN_KEV_ENTRIES`] applies.
+/// The wait ends with a download that is within the limit again, or with
+/// one at least [`KEV_REMOVAL_GRACE`] after the first held one that lacks
+/// the same IDs or some of them. That one is stored, and the count starts
+/// at zero. Other missing IDs are tolerated up to the limit; more of them,
+/// another cached copy or a wait of over 30 days start the wait again.
+///
+/// The missing IDs and the time are kept in a note in the cache; if it
+/// cannot be stored, the wait does not end. Without a cache (`--no-cache`)
+/// or a usable cached copy, only [`MIN_KEV_ENTRIES`] applies.
 ///
 /// # Errors
 /// The errors of [`crate::net::Client::get_checked`], with
@@ -311,7 +317,8 @@ pub fn fetch(client: &crate::net::Client) -> Result<(KevCatalog, crate::net::Fet
             };
             let decision = removals::compare(&catalog, &old, &previous.body, note.as_ref());
             Ok(if decision.holds() {
-                Checked::KeepCached((old, Some(decision)))
+                let both = removals::combine(old, catalog, MAX_KEV_ENTRIES);
+                Checked::KeepCached((both, Some(decision)))
             } else {
                 Checked::Store((catalog, Some(decision)))
             })
