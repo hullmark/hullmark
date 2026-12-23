@@ -1,0 +1,247 @@
+---
+source: crates/cli/src/vulns/tests.rs
+expression: out.stdout
+---
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "toolExecutionNotifications": [
+            {
+              "level": "warning",
+              "message": {
+                "text": "5 of 8 components checked"
+              }
+            },
+            {
+              "level": "warning",
+              "message": {
+                "text": "1 component not checked: no package URL"
+              }
+            },
+            {
+              "level": "warning",
+              "message": {
+                "text": "1 component not checked: distribution packages are not checked yet"
+              }
+            }
+          ]
+        }
+      ],
+      "results": [
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "sbom/handwritten/vulns.cdx.json"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1 is affected by GHSA-jfh8-c2jp-5v3q: Remote code injection in Log4j. Fixed in: 2.15.0, 2.3.1. Known exploited (CISA KEV)"
+          },
+          "partialFingerprints": {
+            "hullmark/vulnerability-package/v1": "GHSA-jfh8-c2jp-5v3q:pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+          },
+          "ruleId": "GHSA-jfh8-c2jp-5v3q",
+          "ruleIndex": 2
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "sbom/handwritten/vulns.cdx.json"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "pkg:npm/lodash@4.17.20 is affected by GHSA-35jh-r3h4-6jhm: Command Injection in lodash. Fixed in: 4.17.21"
+          },
+          "partialFingerprints": {
+            "hullmark/vulnerability-package/v1": "GHSA-35jh-r3h4-6jhm:pkg:npm/lodash@4.17.20"
+          },
+          "ruleId": "GHSA-35jh-r3h4-6jhm",
+          "ruleIndex": 1
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "sbom/handwritten/vulns.cdx.json"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "pkg:npm/lodash@4.17.20 is affected by GHSA-29mw-wpgm-hmr9: Regular Expression Denial of Service (ReDoS) in lodash. Fixed in: 4.17.21"
+          },
+          "partialFingerprints": {
+            "hullmark/vulnerability-package/v1": "GHSA-29mw-wpgm-hmr9:pkg:npm/lodash@4.17.20"
+          },
+          "ruleId": "GHSA-29mw-wpgm-hmr9",
+          "ruleIndex": 0
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "sbom/handwritten/vulns.cdx.json"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "pkg:npm/evil@1.0.0 is affected by TEST-HOSTILE-0001: <script>alert(1)</script> \\[x\\](javascript:alert(1)) ##\\\\\\[error\\]a ::error::b \\\\u{1b}\\[31mred | `c` *d* _e_\\\\n::warning::f. Fixed in: ::error::1.0.1\\\\n|<i>"
+          },
+          "partialFingerprints": {
+            "hullmark/vulnerability-package/v1": "TEST-HOSTILE-0001:pkg:npm/evil@1.0.0"
+          },
+          "ruleId": "TEST-HOSTILE-0001",
+          "ruleIndex": 3
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "sbom/handwritten/vulns.cdx.json"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "pkg:pypi/jinja2@2.11.2 is affected by TEST-V4-0001: A synthetic record with only a CVSS v4 vector. Fixed in: 2.11.3. Known exploited (CISA KEV)"
+          },
+          "partialFingerprints": {
+            "hullmark/vulnerability-package/v1": "TEST-V4-0001:pkg:pypi/jinja2@2.11.2"
+          },
+          "ruleId": "TEST-V4-0001",
+          "ruleIndex": 4
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/hullmark/hullmark",
+          "name": "hullmark",
+          "rules": [
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "GHSA-29mw-wpgm-hmr9 (OSV), also known as CVE-2020-28500. Severity: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L."
+              },
+              "helpUri": "https://osv.dev/vulnerability/GHSA-29mw-wpgm-hmr9",
+              "id": "GHSA-29mw-wpgm-hmr9",
+              "properties": {
+                "security-severity": "5.3",
+                "tags": [
+                  "security",
+                  "vulnerability"
+                ]
+              },
+              "shortDescription": {
+                "text": "Regular Expression Denial of Service (ReDoS) in lodash"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "help": {
+                "text": "GHSA-35jh-r3h4-6jhm (OSV), also known as CVE-2021-23337. Severity: CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H."
+              },
+              "helpUri": "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm",
+              "id": "GHSA-35jh-r3h4-6jhm",
+              "properties": {
+                "security-severity": "7.2",
+                "tags": [
+                  "security",
+                  "vulnerability"
+                ]
+              },
+              "shortDescription": {
+                "text": "Command Injection in lodash"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "help": {
+                "text": "GHSA-jfh8-c2jp-5v3q (OSV), also known as CVE-2021-44228. Severity: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H."
+              },
+              "helpUri": "https://osv.dev/vulnerability/GHSA-jfh8-c2jp-5v3q",
+              "id": "GHSA-jfh8-c2jp-5v3q",
+              "properties": {
+                "security-severity": "10.0",
+                "tags": [
+                  "security",
+                  "vulnerability"
+                ]
+              },
+              "shortDescription": {
+                "text": "Remote code injection in Log4j"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "TEST-HOSTILE-0001 (OSV). Severity: CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N."
+              },
+              "helpUri": "https://osv.dev/vulnerability/TEST-HOSTILE-0001",
+              "id": "TEST-HOSTILE-0001",
+              "properties": {
+                "security-severity": "5.4",
+                "tags": [
+                  "security",
+                  "vulnerability"
+                ]
+              },
+              "shortDescription": {
+                "text": "<script>alert(1)</script> \\[x\\](javascript:alert(1)) ##\\\\\\[error\\]a ::error::b \\\\u{1b}\\[31mred | `c` *d* _e_\\\\n::warning::f"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "help": {
+                "text": "TEST-V4-0001 (OSV). Severity: CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N."
+              },
+              "helpUri": "https://osv.dev/vulnerability/TEST-V4-0001",
+              "id": "TEST-V4-0001",
+              "properties": {
+                "tags": [
+                  "security",
+                  "vulnerability"
+                ]
+              },
+              "shortDescription": {
+                "text": "A synthetic record with only a CVSS v4 vector"
+              }
+            }
+          ],
+          "version": "0.0.0"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

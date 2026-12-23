@@ -5,7 +5,7 @@
 `hullmark` reads `hullmark.toml` from the current directory if it exists. With `--config <PATH>` it reads that file instead and ignores `hullmark.toml` in the current directory. All keys are optional:
 
 ```toml
-format = "json"      # table, json or markdown
+format = "json"      # table, json, markdown or sarif (sarif: vulns only)
 offline = true       # never use the network
 ```
 

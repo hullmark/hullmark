@@ -107,6 +107,7 @@ enum FormatArg {
     Table,
     Json,
     Markdown,
+    Sarif,
 }
 
 impl From<FormatArg> for OutputFormat {
@@ -115,6 +116,7 @@ impl From<FormatArg> for OutputFormat {
             FormatArg::Table => Self::Table,
             FormatArg::Json => Self::Json,
             FormatArg::Markdown => Self::Markdown,
+            FormatArg::Sarif => Self::Sarif,
         }
     }
 }
@@ -200,6 +202,9 @@ fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<Exit, CliError> {
         None => Config::discover_in(Path::new(""))?.unwrap_or_default(),
     };
     let settings = settings::resolve(&cli.global, &file, no_color_env)?;
+    if settings.format == OutputFormat::Sarif && !matches!(cli.command, Command::Vulns(_)) {
+        return Err(CliError::FormatNotSupported(cli.command.name(), "sarif"));
+    }
     match &cli.command {
         Command::Sbom(command) => sbom::run(command, &settings).map(|()| Exit::Ok),
         Command::Init(args) => init::run(args, &settings).map(|()| Exit::Ok),

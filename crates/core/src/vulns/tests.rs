@@ -272,3 +272,118 @@ fn several_v3_vectors_take_the_highest_score() {
         (Level::Critical, Some(98), Some("3.0"))
     );
 }
+
+/// The fields SARIF 2.1.0 requires, and those GitHub code scanning uses,
+/// with their types (sections 3.13 to 3.27 of the specification).
+#[test]
+fn sarif_has_the_required_structure() {
+    let mut osv = report();
+    osv.findings[0].vulnerability.summary =
+        Some("[x](1) ##[error]a \u{1b}[2J\n::error::b \\".to_owned());
+    let catalog = catalog();
+    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog));
+    let text = r.to_sarif("sboms/app.cdx.json");
+    assert!(!text.contains('\u{1b}') && !text.contains("##["), "{text}");
+    let log: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(log["version"], "2.1.0");
+    assert_eq!(log["$schema"], SARIF_SCHEMA);
+    let runs = log["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 1);
+    let driver = &runs[0]["tool"]["driver"];
+    assert_eq!(driver["name"], "hullmark");
+    assert_eq!(driver["version"], crate::VERSION);
+    assert!(
+        driver["informationUri"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://")
+    );
+    let rules = driver["rules"].as_array().unwrap();
+    let ids: Vec<&str> = rules.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    // Sorted, one per ID, without the withdrawn record.
+    assert_eq!(
+        ids,
+        [
+            "GHSA-35jh-r3h4-6jhm",
+            "GHSA-jfh8-c2jp-5v3q",
+            "PYSEC-2021-66"
+        ]
+    );
+    for rule in rules {
+        assert!(rule["shortDescription"]["text"].is_string(), "{rule}");
+        assert!(
+            rule["helpUri"]
+                .as_str()
+                .unwrap()
+                .starts_with("https://osv.dev/")
+        );
+    }
+    assert_eq!(rules[1]["properties"]["security-severity"], "10.0");
+    assert!(rules[2]["properties"].get("security-severity").is_none());
+    let results = runs[0]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 3);
+    let levels = ["none", "note", "warning", "error"];
+    for result in results {
+        let id = result["ruleId"].as_str().unwrap();
+        let index = usize::try_from(result["ruleIndex"].as_u64().unwrap()).unwrap();
+        assert_eq!(rules[index]["id"], id);
+        assert!(
+            levels.contains(&result["level"].as_str().unwrap()),
+            "{result}"
+        );
+        assert!(result["message"]["text"].is_string());
+        let locations = result["locations"].as_array().unwrap();
+        assert_eq!(
+            locations[0]["physicalLocation"]["artifactLocation"]["uri"],
+            "sboms/app.cdx.json"
+        );
+        let fingerprints = result["partialFingerprints"].as_object().unwrap();
+        assert!(!fingerprints.is_empty());
+        assert!(fingerprints.values().all(serde_json::Value::is_string));
+    }
+    // Known exploited is an error; unknown severity a warning.
+    assert_eq!(results[0]["level"], "error");
+    assert_eq!(results[2]["level"], "error");
+    assert_eq!(results[1]["level"], "error");
+    // Brackets and backslashes in text from OSV are escaped.
+    let message = results[1]["message"]["text"].as_str().unwrap();
+    assert!(
+        message.ends_with("\\[x\\](1) ##\\\\\\[error\\]a \\\\u{1b}\\[2J\\\\n::error::b \\\\"),
+        "{message}"
+    );
+    assert!(!message.chars().any(char::is_control), "{message}");
+}
+
+#[test]
+fn sarif_invocation_reports_what_was_not_checked() {
+    let r = VulnReport::build(&sbom(), &report(), Kev::Unavailable("offline"));
+    let log: serde_json::Value = serde_json::from_str(&r.to_sarif("a.json")).unwrap();
+    let invocation = &log["runs"][0]["invocations"][0];
+    assert_eq!(invocation["executionSuccessful"], true);
+    let texts: Vec<&str> = (invocation["toolExecutionNotifications"]
+        .as_array()
+        .unwrap()
+        .iter())
+    .inspect(|n| assert_eq!(n["level"], "warning"))
+    .map(|n| n["message"]["text"].as_str().unwrap())
+    .collect();
+    assert_eq!(
+        texts,
+        [
+            "4 of 7 components checked",
+            "1 component not checked: no package URL",
+            "1 component not checked: distribution packages are not checked yet",
+            "CISA KEV flags unavailable: offline",
+        ]
+    );
+}
+
+#[test]
+fn sarif_levels_follow_severity() {
+    let r = VulnReport::build(&sbom(), &report(), Kev::Unavailable("x"));
+    let log: serde_json::Value = serde_json::from_str(&r.to_sarif("a.json")).unwrap();
+    let levels: Vec<&str> = (log["runs"][0]["results"].as_array().unwrap().iter())
+        .map(|r| r["level"].as_str().unwrap())
+        .collect();
+    assert_eq!(levels, ["error", "error", "warning"]);
+}

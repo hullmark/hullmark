@@ -3,7 +3,7 @@
 Check the components of an SBOM for known vulnerabilities in the [OSV](https://osv.dev) database, and flag those that the [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog lists as exploited.
 
 ```text
-hullmark vulns PATH [--fail-on LEVEL]... [--max-size MIB] [--format table|json]
+hullmark vulns PATH [--fail-on LEVEL]... [--max-size MIB] [--format table|json|markdown|sarif]
 ```
 
 `PATH` is a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM file, or a directory. For a directory, an SBOM is generated with Syft first, exactly as [`sbom generate`](sbom.md#sbom-generate) does (Syft must be installed; it is never downloaded).
@@ -46,7 +46,18 @@ The example is the output for the test SBOM `tests/fixtures/sbom/handwritten/vul
 
 `--format json` prints the same data as one JSON object with `"schema_version": 1` (the version changes when fields are removed or change meaning; new fields may be added). It has `summary` (the counts), `kev` (whether the catalog was available, its version, or the error), `findings` (one entry per row, with `severity` as `level`, `score`, `cvss_version` and `vector`, `known_exploited` as `status` `listed`, `not_listed` or `unknown` with the matching CVE IDs, date added and known ransomware use, `fixed_versions`, `purl`, `components`, `withdrawn` and the `references` from OSV), `not_checked` (every component, with `reason` and `message`) and `warnings`.
 
-Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted. In the table it is printed with control and invisible characters escaped and CI service messages broken up, as described in [exit codes](../exit-codes.md). In JSON it keeps its value, with control characters and the `[` of CI service messages written as `\u` escapes. With `--format json` the summary line goes to standard error, unless `--quiet`.
+`--format markdown` prints the same table, the summaries, the components not checked and the summary line as Markdown, for a pull request comment or a document, with a note that the report helps you prepare and is not legal advice or a certification. Each vulnerability ID links to its page on `osv.dev`; these are the only links. Reference URLs from OSV are not rendered (they are in the JSON output).
+
+`--format sarif` prints a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) log for GitHub code scanning and other tools that read SARIF:
+
+- `tool.driver` is `hullmark` with its version and the project page;
+- one rule per OSV ID, with the summary, a link to `osv.dev`, the aliases and the CVSS vector, and GitHub's `security-severity` property set to the CVSS v3 score when there is one;
+- one result per row, except withdrawn records. The level is `error` for critical, high and known exploited records, `warning` for medium and `unknown`, and `note` for low and none;
+- every result points to the SBOM file as you passed it, if that is a relative path without `..`; of an absolute path or a path with `..` only the file name is kept, so the log contains no paths of your machine. For a directory, the location is the directory;
+- `partialFingerprints` holds the ID and the package URL, so a finding keeps its identity between runs;
+- `invocations[0]` has `executionSuccessful` and, as `toolExecutionNotifications` of level `warning`, how many components were checked and how many were not checked for each reason (not for the product the SBOM describes alone), and an unavailable KEV catalog.
+
+Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted. In the table it is printed with control and invisible characters escaped and CI service messages broken up, as described in [exit codes](../exit-codes.md). In Markdown every character that Markdown or HTML could interpret (`|`, `` ` ``, `*`, `_`, `[`, `]`, `<`, `>` and all other ASCII punctuation) gets a backslash and line breaks are escaped, so text cannot add links, HTML, emphasis, table cells or lines. In JSON and SARIF it keeps its value, with control characters and the `[` of CI service messages written as `\u` escapes; SARIF message texts also escape control characters and `\`, `[` and `]`, so they cannot form SARIF links. With `--format json` or `sarif` the summary line goes to standard error, unless `--quiet`.
 
 ## Severity
 

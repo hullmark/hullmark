@@ -5,17 +5,20 @@
 //! [`VulnReport::build`] needs no network: it takes the [`osv::Report`] of
 //! [`osv::query`](crate::osv) and the KEV catalog, or the reason it is
 //! unavailable. Text from OSV and the SBOM is kept as given; escape it for
-//! the output format. [`VulnReport::to_json`] does that for JSON.
+//! the output format. [`VulnReport::to_json`] and [`VulnReport::to_sarif`]
+//! do that for JSON and SARIF.
 //!
 //! Severity: the level comes from the CVSS v3.0 or v3.1 base score, which
 //! is computed from the vector ([`base_score_v3`]). Records with only a
 //! CVSS v2 or v4 vector, or none, have the level `unknown`.
 
 mod cvss;
+mod sarif;
 #[cfg(test)]
 mod tests;
 
 pub use cvss::base_score_v3;
+pub use sarif::SARIF_SCHEMA;
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
