@@ -6,6 +6,7 @@ Hullmark is an open-source command-line tool that helps small software and devic
 - [`hullmark vulns`](docs/commands/vulns.md) checks those components for known vulnerabilities in [OSV](https://osv.dev) and flags the ones in the [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog.
 - [`hullmark init`](docs/commands/init.md) drafts `SECURITY.md` and `security.txt`.
 - [`hullmark check`](docs/commands/check.md) runs a readiness checklist that supports self-assessment: it asks about your product, checks a few files, and lists the gaps with a reference to the Regulation for each. The report is also written to `CRA-READINESS.md`.
+- [`hullmark deadlines`](docs/commands/deadlines.md) calculates the reporting deadlines of CRA Article 14 (24 hours, 72 hours, final report) from the times you enter.
 
 **Status:** early development. There is no release yet, and the command-line interface will change.
 
@@ -96,7 +97,7 @@ Hullmark puts an SBOM summary, a vulnerability check, security policy drafts and
 - [CRA FAQ](docs/cra-faq.md): short answers for small makers, with references to the Regulation.
 - [Using Hullmark in CI](docs/ci.md): SBOMs, vulnerability checks, the readiness checklist, GitHub code scanning and caching.
 - [Releases and verifying downloads](docs/releasing.md): what a release contains and how to check checksums and build provenance.
-- Commands: [`sbom`](docs/commands/sbom.md), [`vulns`](docs/commands/vulns.md), [`init`](docs/commands/init.md), [`check`](docs/commands/check.md).
+- Commands: [`sbom`](docs/commands/sbom.md), [`vulns`](docs/commands/vulns.md), [`init`](docs/commands/init.md), [`check`](docs/commands/check.md), [`deadlines`](docs/commands/deadlines.md).
 - Reference: [exit codes](docs/exit-codes.md), [configuration](docs/configuration.md), [privacy and network use](docs/privacy.md).
 
 ## Contributing
