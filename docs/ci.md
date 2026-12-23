@@ -131,9 +131,9 @@ Cached entries are used for 24 hours, then fetched again. See [Cache](privacy.md
 
 To reuse responses between jobs, keep the cache directory with your CI system's cache. The directory must not be a symbolic link and, on Unix, must belong to the user that runs Hullmark and must not be writable by group or others.
 
-Restore the cache only from jobs you trust. Anyone who can save a cache entry that your job restores can change what Hullmark reports, and can also change what the job runs: GitHub does not verify cache contents and [warns](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#best-practices-for-using-caches-securely) that restored files may replace files that the workflow runs later. `actions/cache` also writes files outside the cache directory if the entry contains them. If you cannot limit who saves entries, leave out the restore and save steps and pass `--no-cache`.
+Restore the cache only from jobs you trust. Anyone who can save a cache entry that your job restores can change what Hullmark reports, and can also change what the job runs: GitHub does not verify cache contents and [warns](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#best-practices-for-using-caches-securely) that restored files may replace files that the workflow runs later. `actions/cache` also writes files outside the cache directory if the entry contains them. If you cannot limit who saves entries, leave out the restore and save steps and replace `--cache-dir` and its value with `--no-cache`.
 
-The [workflow below](#github-actions-with-code-scanning) does this with `actions/cache`. It saves the cache in a step of its own, so that a run that fails because of findings saves it too. Each run that reaches the check saves a new entry; GitHub evicts old ones.
+The [workflow below](#github-actions-with-code-scanning) keeps the cache with `actions/cache`. It saves the cache in a step of its own, so that a run that fails because of findings saves it too. Each run that reaches the check saves a new entry; GitHub evicts old ones.
 
 ## Check for known vulnerabilities
 
@@ -185,8 +185,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Install pinned versions of Syft and Hullmark here; see "Install the tools".
-
       - name: Restore the cache
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -201,6 +199,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/hullmark-cache"
           chmod 700 "$RUNNER_TEMP/hullmark-cache"
+
+      # Install pinned versions of Syft and Hullmark here; see "Install the tools".
+      # Doing it after the restore keeps a cache entry from replacing them.
 
       - name: Create the SBOM
         run: hullmark --offline sbom generate . -o sbom.cdx.json
