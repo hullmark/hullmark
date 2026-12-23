@@ -1,0 +1,338 @@
+{
+  "$schema": "https://packageurl.org/purl-schemas/purl-test.schema-0.2.json",
+  "tests": [
+    {
+      "test_case_id": "pypi-001",
+      "description": "pypi names have special rules and are not case sensitive.",
+      "test_group": "recommended",
+      "test_type": "validate",
+      "input": "pkg:PYPI/Django_package@1.11.1.dev1",
+      "expected_output": "pkg:pypi/django-package@1.11.1.dev1",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-002",
+      "description": "pypi names have special rules and are not case sensitive.",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:PYPI/Django_package@1.11.1.dev1",
+      "expected_output": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "django-package",
+        "version": "1.11.1.dev1",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-003",
+      "description": "pypi names have special rules and are not case sensitive.",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:pypi/django-package@1.11.1.dev1",
+      "expected_output": "pkg:pypi/django-package@1.11.1.dev1",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-004",
+      "description": "pypi names have special rules and are not case sensitive.",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "django-package",
+        "version": "1.11.1.dev1",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": "pkg:pypi/django-package@1.11.1.dev1",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-005",
+      "description": "Parse test for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:pypi/django@1.11.1",
+      "expected_output": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "django",
+        "version": "1.11.1",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-006",
+      "description": "Roundtrip test for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:pypi/django@1.11.1",
+      "expected_output": "pkg:pypi/django@1.11.1",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-007",
+      "description": "Build test  for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "django",
+        "version": "1.11.1",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": "pkg:pypi/django@1.11.1",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-008",
+      "description": "Parse test for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:pypi/django@1.11.1?file_name=Django-1.11.1.tar.gz",
+      "expected_output": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "django",
+        "version": "1.11.1",
+        "qualifiers": {
+          "file_name": "Django-1.11.1.tar.gz"
+        },
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-009",
+      "description": "Roundtrip test for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:pypi/django@1.11.1?file_name=Django-1.11.1.tar.gz",
+      "expected_output": "pkg:pypi/django@1.11.1?file_name=Django-1.11.1.tar.gz",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-010",
+      "description": "Build test  for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "django",
+        "version": "1.11.1",
+        "qualifiers": {
+          "file_name": "Django-1.11.1.tar.gz"
+        },
+        "subpath": null
+      },
+      "expected_output": "pkg:pypi/django@1.11.1?file_name=Django-1.11.1.tar.gz",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-011",
+      "description": "Parse test for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:pypi/django@1.11.1?file_name=Django-1.11.1-py2.py3-none-any.whl",
+      "expected_output": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "django",
+        "version": "1.11.1",
+        "qualifiers": {
+          "file_name": "Django-1.11.1-py2.py3-none-any.whl"
+        },
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-012",
+      "description": "Roundtrip test for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:pypi/django@1.11.1?file_name=Django-1.11.1-py2.py3-none-any.whl",
+      "expected_output": "pkg:pypi/django@1.11.1?file_name=Django-1.11.1-py2.py3-none-any.whl",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-013",
+      "description": "Build test  for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "django",
+        "version": "1.11.1",
+        "qualifiers": {
+          "file_name": "Django-1.11.1-py2.py3-none-any.whl"
+        },
+        "subpath": null
+      },
+      "expected_output": "pkg:pypi/django@1.11.1?file_name=Django-1.11.1-py2.py3-none-any.whl",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-014",
+      "description": "Parse test for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:pypi/django-allauth@12.23",
+      "expected_output": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "django-allauth",
+        "version": "12.23",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-015",
+      "description": "Roundtrip test for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:pypi/django-allauth@12.23",
+      "expected_output": "pkg:pypi/django-allauth@12.23",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-016",
+      "description": "Build test  for PURL type: pypi",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "django-allauth",
+        "version": "12.23",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": "pkg:pypi/django-allauth@12.23",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "pypi-017",
+      "description": "pypi names have normalization rules.",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:pypi/friendly.bard@1.0",
+      "expected_output": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "friendly-bard",
+        "version": "1.0",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": "Applied normalization_rules to convert input string to valid form."
+    },
+    {
+      "test_case_id": "pypi-018",
+      "description": "pypi names have normalization rules.",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:pypi/friendly--bard@1.0",
+      "expected_output": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "friendly-bard",
+        "version": "1.0",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": "Applied normalization_rules to convert input string to valid form."
+    },
+    {
+      "test_case_id": "pypi-019",
+      "description": "pypi names have normalization rules.",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:pypi/friendly__bard@1.0",
+      "expected_output": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "friendly-bard",
+        "version": "1.0",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": "Applied normalization_rules to convert input string to valid form."
+    },
+    {
+      "test_case_id": "pypi-020",
+      "description": "pypi names have normalization rules.",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:pypi/My.PyPI_.--._Package@1.11.1.dev1",
+      "expected_output": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "my-pypi-package",
+        "version": "1.11.1.dev1",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": "Applied normalization_rules to convert input string to valid form."
+    },
+    {
+      "test_case_id": "pypi-021",
+      "description": "pypi names have normalization rules.",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "pypi",
+        "namespace": null,
+        "name": "My.PyPI_.--._Package",
+        "version": "1.11.1.dev1",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": "pkg:pypi/my-pypi-package@1.11.1.dev1",
+      "expected_failure": false,
+      "expected_message": "Applied normalization_rules to convert input string to valid form."
+    },
+    {
+      "test_case_id": "pypi-022",
+      "description": "pypi names have normalization rules. Normalize input purl to valid form.",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:pypi/My.PyPI_.--._Package@1.11.1.dev1",
+      "expected_output": "pkg:pypi/my-pypi-package@1.11.1.dev1",
+      "expected_failure": false,
+      "expected_message": "Applied normalization_rules to convert input string to valid form."
+    }
+  ]
+}

@@ -77,7 +77,7 @@ impl Product {
                 c.ty() == product.ty()
                     && c.namespace() == product.namespace()
                     && c.name() == product.name()
-                    && c.version() == Some(version)
+                    && c.same_version(version)
             });
         }
         !self.invalid_purl

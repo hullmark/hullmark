@@ -67,7 +67,7 @@ proptest! {
     fn generated_purls_round_trip(
         ty in prop::sample::select(vec![
             "generic", "maven", "npm", "pypi", "pub", "golang", "github", "deb", "rpm",
-            "vscode-extension",
+            "vscode-extension", "git", "swift", "julia", "chrome-extension",
         ]),
         namespace in prop::option::of(prop::collection::vec(text(false), 1..4)),
         name in text(false),

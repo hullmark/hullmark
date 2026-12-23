@@ -23,13 +23,22 @@
 //! | `alpm`, `apk`, `bitbucket`, `brew`, `composer`, `deb`, `github`, `hex`, `luarocks` | lowercase | lowercase | as is |
 //! | `vscode-extension` | lowercase | lowercase | lowercase |
 //! | `bitnami`, `chrome-extension`, `oci`, `otp` | as is | lowercase | as is |
-//! | `pypi` | as is | lowercase, runs of `-_.` -> `-` | as is |
+//! | `pypi` | as is | lowercase, runs of `-_.` -> `-` | lowercase |
 //! | `pub` | as is | lowercase, other than `[a-z0-9_]` -> `_` | as is |
 //! | `qpkg`, `rpm`, `yocto` | lowercase | as is | as is |
 //! | `huggingface` | as is | as is | lowercase |
 //! | others (`npm`, `golang`, `maven`, `cargo`, `nuget`, `gem`, `swift`, ...) | as is | as is | as is |
 //!
-//! Deliberate deviations:
+//! For `git`, the namespace is the host and the name is the rest of the
+//! path, which may contain `/` (`pkg:git/codeberg.org/forgejo/forgejo` has
+//! the name `forgejo/forgejo`); [`Purl::new`] splits it the same way.
+//!
+//! Rules of a type definition that would make a package URL invalid (a
+//! required or prohibited namespace, a required qualifier, the form of a
+//! name or version) are reported by [`Purl::type_warnings`] instead.
+//!
+//! Deliberate deviations (the purl-spec test cases we knowingly fail are
+//! listed in `tests/fixtures/purl-spec/README.md`):
 //! - `golang` keeps case: its definition says `case_sensitive: true` but a
 //!   note asks for lowercase; Go module paths and OSV are case-sensitive.
 //! - An unencoded `@` at the start of a path segment that is followed by
@@ -107,7 +116,7 @@ pub enum PurlErrorKind {
     #[error("it must start with `pkg:`")]
     MissingScheme,
     /// The type is empty, does not start with an ASCII letter or has
-    /// characters other than ASCII letters, digits, `.`, `+` and `-`.
+    /// characters other than ASCII letters, digits, `.` and `-`.
     #[error("invalid type")]
     InvalidType,
     /// The name is missing or empty.
@@ -122,7 +131,7 @@ pub enum PurlErrorKind {
     #[error("invalid path segment")]
     InvalidSegment,
     /// A qualifier has no `=` or its key is not made of ASCII letters,
-    /// digits, `.`, `-` and `_` starting with a non-digit.
+    /// digits, `.`, `-` and `_` starting with a letter.
     #[error("invalid qualifier")]
     InvalidQualifier,
     /// Two qualifiers with non-empty values have the same key.
@@ -135,6 +144,83 @@ pub enum PurlErrorKind {
     /// formatting character after decoding.
     #[error("control or invisible character")]
     ForbiddenCharacter,
+}
+
+/// A rule of the package type's definition that a package URL breaks.
+///
+/// The type definitions make these errors; we report them as warnings so
+/// that one unusual package URL in an SBOM written by another tool does not
+/// hide the package. See [`Purl::type_warnings`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, thiserror::Error)]
+pub enum TypeWarning {
+    /// The type requires a namespace (for example `swift` or `golang`).
+    #[error("the `{0}` type requires a namespace")]
+    MissingNamespace(&'static str),
+    /// The type does not allow a namespace (for example `vcpkg` or `otp`).
+    #[error("the `{0}` type does not allow a namespace")]
+    ProhibitedNamespace(&'static str),
+    /// The type requires a qualifier (`uuid` for `julia`, `tag_id` for
+    /// `swid`); holds the qualifier key.
+    #[error("the `{0}` qualifier is required for this type")]
+    MissingQualifier(&'static str),
+    /// The name does not have the form the type requires (a `cpan` name
+    /// with `::`, a `chrome-extension` ID that is not 32 letters `a`-`p`).
+    #[error("the name does not have the form the `{0}` type requires")]
+    InvalidName(&'static str),
+    /// The version does not have the form the type requires (a
+    /// `chrome-extension` version is one to four dot-separated numbers).
+    #[error("the version does not have the form the `{0}` type requires")]
+    InvalidVersion(&'static str),
+}
+
+/// Per-type rules: `(type, namespace rule, required qualifier)`, from the
+/// `types/<type>-definition.json` files of the purl-spec repository.
+const TYPE_RULES: &[(&str, Namespace, Option<&str>)] = {
+    use Namespace::{Optional, Prohibited, Required};
+    &[
+        ("alpm", Required, None),
+        ("apk", Required, None),
+        ("bazel", Prohibited, None),
+        ("bitbucket", Required, None),
+        ("bitnami", Prohibited, None),
+        ("cargo", Prohibited, None),
+        ("chrome-extension", Prohibited, None),
+        ("cocoapods", Prohibited, None),
+        ("composer", Required, None),
+        ("conda", Prohibited, None),
+        ("cpan", Optional, None),
+        ("cran", Prohibited, None),
+        ("deb", Required, None),
+        ("gem", Prohibited, None),
+        ("git", Required, None),
+        ("github", Required, None),
+        ("golang", Required, None),
+        ("hackage", Prohibited, None),
+        ("huggingface", Required, None),
+        ("julia", Prohibited, Some("uuid")),
+        ("maven", Required, None),
+        ("mlflow", Prohibited, None),
+        ("nuget", Prohibited, None),
+        ("oci", Prohibited, None),
+        ("opam", Prohibited, None),
+        ("otp", Prohibited, None),
+        ("pub", Prohibited, None),
+        ("pypi", Prohibited, None),
+        ("qpkg", Required, None),
+        ("rpm", Required, None),
+        ("swid", Optional, Some("tag_id")),
+        ("swift", Required, None),
+        ("vcpkg", Prohibited, None),
+        ("vscode-extension", Required, None),
+    ]
+};
+
+/// Whether a type requires, allows or prohibits a namespace.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Namespace {
+    Required,
+    Optional,
+    Prohibited,
 }
 
 /// A normalised package URL. See the [module documentation](self).
@@ -193,6 +279,11 @@ impl Purl {
             Some(name) => (Some(decode_segments(namespace)?), name),
             None => (None, namespace),
         };
+        // Checked here because `build` treats `/` in a `git` name as a separator.
+        let name = decode(name)?;
+        if name.contains('/') {
+            return Err(PurlErrorKind::InvalidSegment);
+        }
         let qualifiers = qualifiers
             .into_iter()
             .flat_map(|q| q.split('&'))
@@ -207,7 +298,7 @@ impl Purl {
         Self::build(
             ty,
             namespace.as_deref(),
-            &decode(name)?,
+            &name,
             version.as_deref(),
             qualifiers,
             subpath.map(decode_segments).transpose()?.as_deref(),
@@ -262,33 +353,34 @@ impl Purl {
         let valid_type = ty.starts_with(|c: char| c.is_ascii_alphabetic())
             && ty
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b));
+                .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b));
         if !valid_type {
             return Err(PurlErrorKind::InvalidType);
         }
-        let mut namespace = namespace
-            .map(|ns| clean_segments(ns, false))
-            .filter(|ns| !ns.is_empty());
-        if namespace
-            .as_deref()
-            .is_some_and(|ns| ns.split('/').any(|seg| seg == "." || seg == ".."))
-            || name.contains('/')
-            || name == "."
-            || name == ".."
-        {
+        let is_dot = |s: &str| s.split('/').any(|seg| seg == "." || seg == "..");
+        let (mut namespace, mut name) = if ty == "git" {
+            // A host alone is not a name.
+            if clean_segments(name, false).is_empty() {
+                return Err(PurlErrorKind::MissingName);
+            }
+            // The namespace is the host and the name is the rest of the path.
+            let path = clean_segments(&[namespace.unwrap_or_default(), name].join("/"), false);
+            match path.split_once('/') {
+                Some((host, rest)) => (Some(host.to_owned()), rest.to_owned()),
+                None => (None, path),
+            }
+        } else {
+            if name.contains('/') {
+                return Err(PurlErrorKind::InvalidSegment);
+            }
+            let namespace = namespace.map(|ns| clean_segments(ns, false));
+            (namespace.filter(|ns| !ns.is_empty()), name.to_owned())
+        };
+        if namespace.as_deref().is_some_and(is_dot) || is_dot(&name) {
             return Err(PurlErrorKind::InvalidSegment);
         }
-        let mut name = name.to_owned();
         let mut version = version.filter(|v| !v.is_empty()).map(str::to_owned);
-        let (lower_ns, lower_name, lower_version) = match ty.as_str() {
-            "alpm" | "apk" | "bitbucket" | "brew" | "composer" | "deb" | "github" | "hex"
-            | "luarocks" => (true, true, false),
-            "vscode-extension" => (true, true, true),
-            "bitnami" | "chrome-extension" | "oci" | "otp" | "pypi" | "pub" => (false, true, false),
-            "qpkg" | "rpm" | "yocto" => (true, false, false),
-            "huggingface" => (false, false, true),
-            _ => (false, false, false),
-        };
+        let (lower_ns, lower_name, lower_version) = case_rules(&ty);
         if lower_ns && let Some(ns) = namespace.as_mut() {
             ns.make_ascii_lowercase();
         }
@@ -319,7 +411,7 @@ impl Purl {
                 return Err(PurlErrorKind::TooLong);
             }
             let key = key.to_ascii_lowercase();
-            let valid_key = key.starts_with(|c: char| !c.is_ascii_digit())
+            let valid_key = key.starts_with(|c: char| c.is_ascii_alphabetic())
                 && key
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b));
@@ -391,6 +483,67 @@ impl Purl {
     pub fn subpath(&self) -> Option<&str> {
         self.subpath.as_deref()
     }
+
+    /// Whether `version` (from another field, such as an SBOM component's
+    /// version) is this package URL's version after the type's
+    /// normalisation: pypi, huggingface and vscode-extension versions are
+    /// compared case-insensitively, others exactly. `false` if this package
+    /// URL has no version.
+    pub fn same_version(&self, version: &str) -> bool {
+        self.version.as_deref().is_some_and(|own| {
+            let (_, _, lower_version) = case_rules(&self.ty);
+            if lower_version {
+                own.eq_ignore_ascii_case(version)
+            } else {
+                own == version
+            }
+        })
+    }
+
+    /// Rules of the type's definition that this package URL breaks: a
+    /// missing or prohibited namespace, a missing required qualifier, or a
+    /// name or version of the wrong form (a `cpan` name with `::`, a
+    /// `chrome-extension` ID or version). Empty for valid package URLs and
+    /// for types without such rules. `pkg:golang/stdlib`, which Syft writes
+    /// for the Go standard library, gets no namespace warning.
+    pub fn type_warnings(&self) -> Vec<TypeWarning> {
+        let Some(&(ty, namespace, qualifier)) = TYPE_RULES.iter().find(|r| r.0 == self.ty) else {
+            return Vec::new();
+        };
+        let mut warnings = Vec::new();
+        let go_stdlib = ty == "golang" && self.name == "stdlib";
+        match (namespace, self.namespace.is_some()) {
+            (Namespace::Required, false) if !go_stdlib => {
+                warnings.push(TypeWarning::MissingNamespace(ty));
+            }
+            (Namespace::Prohibited, true) => warnings.push(TypeWarning::ProhibitedNamespace(ty)),
+            _ => {}
+        }
+        if let Some(key) = qualifier.filter(|key| !self.qualifiers.contains_key(*key)) {
+            warnings.push(TypeWarning::MissingQualifier(key));
+        }
+        let (name_ok, version_ok) = match ty {
+            // An extension ID is 32 letters `a` to `p`; a version is one to
+            // four dot-separated numbers.
+            "chrome-extension" => (
+                self.name.len() == 32 && self.name.bytes().all(|b| (b'a'..=b'p').contains(&b)),
+                self.version.as_deref().is_none_or(|v| {
+                    let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+                    v.split('.').count() <= 4 && v.split('.').all(number)
+                }),
+            ),
+            // A distribution name, not a module name (`URI-PackageURL`).
+            "cpan" => (!self.name.contains("::"), true),
+            _ => (true, true),
+        };
+        if !name_ok {
+            warnings.push(TypeWarning::InvalidName(ty));
+        }
+        if !version_ok {
+            warnings.push(TypeWarning::InvalidVersion(ty));
+        }
+        warnings
+    }
 }
 
 impl FromStr for Purl {
@@ -411,7 +564,13 @@ impl fmt::Display for Purl {
                 f.write_str("/")?;
             }
         }
-        encode(f, &self.name)?;
+        for (i, segment) in self.name.split('/').enumerate() {
+            // Only a `git` name has more than one segment.
+            if i > 0 {
+                f.write_str("/")?;
+            }
+            encode(f, segment)?;
+        }
         if let Some(version) = &self.version {
             f.write_str("@")?;
             encode(f, version)?;
@@ -427,6 +586,20 @@ impl fmt::Display for Purl {
             }
         }
         Ok(())
+    }
+}
+
+/// Which components of a type are lowercased: `(namespace, name, version)`.
+fn case_rules(ty: &str) -> (bool, bool, bool) {
+    match ty {
+        "alpm" | "apk" | "bitbucket" | "brew" | "composer" | "deb" | "github" | "hex"
+        | "luarocks" => (true, true, false),
+        "vscode-extension" => (true, true, true),
+        "bitnami" | "chrome-extension" | "oci" | "otp" | "pub" => (false, true, false),
+        "pypi" => (false, true, true),
+        "qpkg" | "rpm" | "yocto" => (true, false, false),
+        "huggingface" => (false, false, true),
+        _ => (false, false, false),
     }
 }
 
@@ -582,6 +755,12 @@ mod tests {
                 "pkg:golang/github.com/Masterminds/semver",
                 "pkg:golang/github.com/Masterminds/semver",
             ),
+            ("pkg:pypi/Django@1.0RC1", "pkg:pypi/django@1.0rc1"),
+            (
+                "pkg:git/codeberg.org//forgejo/forgejo@a72d#docs",
+                "pkg:git/codeberg.org/forgejo/forgejo@a72d#docs",
+            ),
+            ("pkg:git/Host/Org/Repo", "pkg:git/Host/Org/Repo"),
             (
                 "PKG://generic//a//b/my%20file@",
                 "pkg:generic/a/b/my%20file",
@@ -635,6 +814,9 @@ mod tests {
             ("pkg:generic/a/..", PurlErrorKind::InvalidSegment),
             ("pkg:generic/%2E@1", PurlErrorKind::InvalidSegment),
             ("pkg:1npm/foo", PurlErrorKind::InvalidType),
+            ("pkg:c++/foo", PurlErrorKind::InvalidType),
+            ("pkg:git/host/a%2Fb", PurlErrorKind::InvalidSegment),
+            ("pkg:git/host/../b", PurlErrorKind::InvalidSegment),
             ("pkg:n%70m/foo", PurlErrorKind::InvalidType),
             ("pkg:npm/foo%zz", PurlErrorKind::InvalidEncoding),
             ("pkg:npm/foo%4", PurlErrorKind::InvalidEncoding),
@@ -645,6 +827,8 @@ mod tests {
             ("pkg:generic/../n", PurlErrorKind::InvalidSegment),
             ("pkg:npm/foo?bare", PurlErrorKind::InvalidQualifier),
             ("pkg:npm/foo?1a=b", PurlErrorKind::InvalidQualifier),
+            ("pkg:npm/foo?_a=b", PurlErrorKind::InvalidQualifier),
+            ("pkg:npm/foo?.a=b", PurlErrorKind::InvalidQualifier),
             ("pkg:npm/foo?a%62=b", PurlErrorKind::InvalidQualifier),
             ("pkg:npm/foo?a=1&A=2", PurlErrorKind::DuplicateQualifier),
             (&many_qualifiers, PurlErrorKind::TooManyQualifiers),
@@ -707,5 +891,122 @@ mod tests {
         assert!(!message.chars().any(char::is_control), "{message}");
         assert!(message.contains("\\u{1b}") && message.contains("\\n::error::"));
         assert!(message.len() < 200, "{message}");
+    }
+}
+
+#[cfg(test)]
+mod type_tests {
+    use super::{Purl, PurlErrorKind, TypeWarning};
+
+    #[test]
+    fn versions_compare_by_type() {
+        let pypi = Purl::parse("pkg:pypi/django@1.0RC1").ok();
+        let npm = Purl::parse("pkg:npm/foo@1.0RC1").ok();
+        let none = Purl::parse("pkg:pypi/django").ok();
+        let same = |p: &Option<Purl>, v: &str| p.as_ref().is_some_and(|p| p.same_version(v));
+        assert!(same(&pypi, "1.0RC1") && same(&pypi, "1.0rc1"));
+        assert!(!same(&pypi, "1.0rc2"));
+        assert!(same(&npm, "1.0RC1") && !same(&npm, "1.0rc1"));
+        assert!(!same(&none, "1.0"));
+    }
+
+    #[test]
+    fn git_namespace_is_the_host() {
+        let parsed = Purl::parse("pkg:git/codeberg.org/forgejo/forgejo@a72d").ok();
+        let built = Purl::new(
+            "git",
+            Some("codeberg.org/forgejo"),
+            "forgejo",
+            None,
+            [],
+            None,
+        );
+        let from_name = Purl::new("git", None, "codeberg.org/forgejo/forgejo", None, [], None);
+        for purl in [
+            parsed.as_ref(),
+            built.as_ref().ok(),
+            from_name.as_ref().ok(),
+        ] {
+            assert_eq!(purl.and_then(Purl::namespace), Some("codeberg.org"));
+            assert_eq!(purl.map(Purl::name), Some("forgejo/forgejo"));
+        }
+        assert_eq!(built, from_name);
+        for name in ["", "/"] {
+            let empty = Purl::new("git", Some("h"), name, None, [], None);
+            assert_eq!(empty.map_err(|e| e.kind()), Err(PurlErrorKind::MissingName));
+        }
+        let host_only = Purl::parse("pkg:git/codeberg.org").ok();
+        assert_eq!(host_only.as_ref().and_then(Purl::namespace), None);
+        assert_eq!(
+            host_only.map(|p| p.type_warnings()),
+            Some(vec![TypeWarning::MissingNamespace("git")])
+        );
+    }
+
+    #[test]
+    fn type_rules_are_warnings() {
+        let cases: [(&str, &[TypeWarning]); 14] = [
+            ("pkg:golang/stdlib@1.22.1", &[]),
+            (
+                "pkg:golang/uuid@1.0",
+                &[TypeWarning::MissingNamespace("golang")],
+            ),
+            (
+                "pkg:swift/Alamofire@5.4.3",
+                &[TypeWarning::MissingNamespace("swift")],
+            ),
+            ("pkg:swift/github.com/Alamofire/Alamofire@5.4.3", &[]),
+            (
+                "pkg:vcpkg/boost/asio@1.84.0",
+                &[TypeWarning::ProhibitedNamespace("vcpkg")],
+            ),
+            (
+                "pkg:otp/namespace/hex@2.1.1",
+                &[TypeWarning::ProhibitedNamespace("otp")],
+            ),
+            (
+                "pkg:vscode-extension/java@1.0",
+                &[TypeWarning::MissingNamespace("vscode-extension")],
+            ),
+            (
+                "pkg:julia/ns/Dates",
+                &[
+                    TypeWarning::ProhibitedNamespace("julia"),
+                    TypeWarning::MissingQualifier("uuid"),
+                ],
+            ),
+            (
+                "pkg:julia/Dates?uuid=ade2ca70-3891-5945-98fb-dc099432e06a",
+                &[],
+            ),
+            (
+                "pkg:swid/Acme/example.com/Enterprise+Server@1.0.0?tag_id=x",
+                &[],
+            ),
+            (
+                "pkg:cpan/LWP::UserAgent@6.7.6",
+                &[TypeWarning::InvalidName("cpan")],
+            ),
+            (
+                "pkg:chrome-extension/dogs@1.2.3-beta",
+                &[
+                    TypeWarning::InvalidName("chrome-extension"),
+                    TypeWarning::InvalidVersion("chrome-extension"),
+                ],
+            ),
+            (
+                "pkg:chrome-extension/dlpngalgnefjeiefhmpklpfiohadpglk@1.2.3.4",
+                &[],
+            ),
+            ("pkg:unregistered/a/b@1", &[]),
+        ];
+        for (input, expected) in cases {
+            let warnings = Purl::parse(input).map(|p| p.type_warnings());
+            assert_eq!(warnings.as_deref(), Ok(expected), "input: {input}");
+        }
+        assert_eq!(
+            TypeWarning::MissingQualifier("uuid").to_string(),
+            "the `uuid` qualifier is required for this type"
+        );
     }
 }

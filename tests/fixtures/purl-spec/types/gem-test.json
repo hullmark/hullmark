@@ -1,0 +1,145 @@
+{
+  "$schema": "https://packageurl.org/purl-schemas/purl-test.schema-0.2.json",
+  "tests": [
+    {
+      "test_case_id": "gem-001",
+      "description": "Ruby gems can use qualifiers. Roundtrip an input purl to canonical.",
+      "test_group": "recommended",
+      "test_type": "validate",
+      "input": "pkg:gem/jruby-launcher@1.1.2?Platform=java",
+      "expected_output": "pkg:gem/jruby-launcher@1.1.2?platform=java",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "gem-002",
+      "description": "Ruby gems can use qualifiers",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:gem/jruby-launcher@1.1.2?Platform=java",
+      "expected_failure": true,
+      "expected_message": "Should fail due to qualifier key not in lowercase"
+    },
+    {
+      "test_case_id": "gem-003",
+      "description": "Ruby gems can use qualifiers. Roundtrip a canonical input to canonical output.",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:gem/jruby-launcher@1.1.2?platform=java",
+      "expected_output": "pkg:gem/jruby-launcher@1.1.2?platform=java",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "gem-004",
+      "description": "Ruby gems can use qualifiers",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "gem",
+        "namespace": null,
+        "name": "jruby-launcher",
+        "version": "1.1.2",
+        "qualifiers": {
+          "platform": "java"
+        },
+        "subpath": null
+      },
+      "expected_output": "pkg:gem/jruby-launcher@1.1.2?platform=java",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "gem-005",
+      "description": "Parse test for PURL type: gem",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:gem/ruby-advisory-db-check@0.12.4",
+      "expected_output": {
+        "type": "gem",
+        "namespace": null,
+        "name": "ruby-advisory-db-check",
+        "version": "0.12.4",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "gem-006",
+      "description": "Roundtrip test for PURL type: gem",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:gem/ruby-advisory-db-check@0.12.4",
+      "expected_output": "pkg:gem/ruby-advisory-db-check@0.12.4",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "gem-007",
+      "description": "Build test  for PURL type: gem",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "gem",
+        "namespace": null,
+        "name": "ruby-advisory-db-check",
+        "version": "0.12.4",
+        "qualifiers": null,
+        "subpath": null
+      },
+      "expected_output": "pkg:gem/ruby-advisory-db-check@0.12.4",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "gem-008",
+      "description": "Parse test for PURL type: gem",
+      "test_group": "required",
+      "test_type": "parse",
+      "input": "pkg:gem/jruby-launcher@1.1.2?platform=java",
+      "expected_output": {
+        "type": "gem",
+        "namespace": null,
+        "name": "jruby-launcher",
+        "version": "1.1.2",
+        "qualifiers": {
+          "platform": "java"
+        },
+        "subpath": null
+      },
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "gem-009",
+      "description": "Roundtrip test for PURL type: gem",
+      "test_group": "required",
+      "test_type": "validate",
+      "input": "pkg:gem/jruby-launcher@1.1.2?platform=java",
+      "expected_output": "pkg:gem/jruby-launcher@1.1.2?platform=java",
+      "expected_failure": false,
+      "expected_message": null
+    },
+    {
+      "test_case_id": "gem-010",
+      "description": "Build test  for PURL type: gem",
+      "test_group": "required",
+      "test_type": "build",
+      "input": {
+        "type": "gem",
+        "namespace": null,
+        "name": "jruby-launcher",
+        "version": "1.1.2",
+        "qualifiers": {
+          "platform": "java"
+        },
+        "subpath": null
+      },
+      "expected_output": "pkg:gem/jruby-launcher@1.1.2?platform=java",
+      "expected_failure": false,
+      "expected_message": null
+    }
+  ]
+}

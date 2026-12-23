@@ -693,8 +693,11 @@ impl Builder {
             }
         }
         if let Some(version) = self.field(&label, "version", raw.version) {
-            if let Some(purl_version) = component.version.as_deref()
-                && purl_version != version
+            // Compared after the type's normalisation (pypi versions are
+            // lowercase in the package URL).
+            if let Some(purl) = component.purl.as_ref()
+                && let Some(purl_version) = purl.version()
+                && !purl.same_version(&version)
             {
                 self.warn(format!(
                     "component `{label}`: version `{}` differs from the package URL version `{}`",
