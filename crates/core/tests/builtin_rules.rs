@@ -135,18 +135,42 @@ fn obligation_questions_say_which_answers_are_met() {
             }
             RuleKind::Check => assert!(!context, "{}", rule.id),
         }
-        // "Not applicable" counts only with a documented risk assessment.
-        if rule.met_by.iter().any(|a| a == "not-applicable") {
-            let condition = rule.met_by_requires.get("not-applicable");
-            assert!(
-                condition.is_some_and(
-                    |c| c.question == "risk.assessment-documented" && c.answers == ["yes"]
-                ),
-                "{}",
-                rule.id
-            );
-        }
     }
+}
+
+/// "Not applicable" is an answer to these Annex I Part I(2) questions only,
+/// and counts only with a documented risk assessment.
+#[test]
+fn not_applicable_needs_the_risk_assessment() {
+    let rules = builtin();
+    let mut ids = Vec::new();
+    for rule in rules.rules() {
+        if !rule.answers.iter().any(|a| a.id == "not-applicable") {
+            continue;
+        }
+        ids.push(rule.id.as_str());
+        assert_eq!(rule.met_by, ["yes", "not-applicable"], "{}", rule.id);
+        let condition = rule.met_by_requires.get("not-applicable");
+        assert!(
+            condition.is_some_and(
+                |c| c.question == "risk.assessment-documented" && c.answers == ["yes"]
+            ),
+            "{}",
+            rule.id
+        );
+    }
+    ids.sort_unstable();
+    assert_eq!(
+        ids,
+        [
+            "annex1.attack-surface",
+            "annex1.data-and-availability",
+            "annex1.logging-and-erasure",
+            "annex1.protection",
+            "annex1.secure-by-default",
+            "annex1.security-updates",
+        ]
+    );
 }
 
 fn answers(pairs: &[(&str, &str)]) -> Answers {

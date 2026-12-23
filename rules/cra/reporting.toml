@@ -25,7 +25,7 @@ applies_if = { all = [
     { question = "scope.other-exclusions", in = ["none", "unsure"] },
     { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
 ] }
-evidence = ["The vulnerability response procedure.", "Access to the single reporting platform."]
+evidence = ["The vulnerability response procedure.", "An EU Login account for the person who submits notifications."]
 severity = "high"
 cra_ref = [
     { article = 14, paragraph = 1 },
@@ -80,7 +80,7 @@ id = "report.csirt-and-platform"
 title = "Coordinating CSIRT and access to the reporting platform"
 summary = "Notifications are sent through the single reporting platform to the CSIRT of the Member State of the manufacturer's main establishment in the EU. Without one, the order is: the Member State where the authorised representative acting for the highest number of the manufacturer's products is established, then where the importer placing the most of them on the market is established, then where the distributor making the most of them available is established, then where most users are located."
 kind = "question"
-question = "Has it been determined which Member State's CSIRT receives your notifications under Article 14(7), and is access to the ENISA single reporting platform set up in advance?"
+question = "Has it been determined which Member State's CSIRT receives your notifications under Article 14(7), and is it settled who will register on the ENISA single reporting platform when a notification is needed, with an EU Login account ready?"
 answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
@@ -97,11 +97,11 @@ applies_if = { all = [
     { question = "scope.other-exclusions", in = ["none", "unsure"] },
     { question = "scope.manufacturer-role", in = ["manufacturer", "substantial-modifier", "unsure"] },
 ] }
-evidence = ["A note naming the coordinating CSIRT.", "An account on the single reporting platform."]
+evidence = ["A note naming the coordinating CSIRT.", "An EU Login account with multi-factor authentication for the person who submits notifications."]
 severity = "medium"
 cra_ref = [{ article = 14, paragraph = 7 }, { article = 16 }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "The main establishment is where decisions on cybersecurity are mainly taken, or otherwise where the largest number of EU employees work. The order for manufacturers without a main establishment in the EU is set by Article 14(7)(a) to (d), based on the information available to the manufacturer; under point (d), later notifications may go to the same CSIRT as the first one. The ENISA FAQ on the single reporting platform (https://www.enisa.europa.eu/node/19439, FAQ 18, read on 2026-12-08) describes the same order and warns that a notification sent to the wrong CSIRT may be invalidated. ENISA announced the launch of the single reporting platform on 11 September 2026 (https://www.enisa.europa.eu/news/the-cra-single-reporting-platform-is-launched); registration steps were not checked. Article 14(10) lets the Commission set the format and procedure of notifications by implementing act; whether such an act has been adopted was not checked."
+notes = "The main establishment is where decisions on cybersecurity are mainly taken, or otherwise where the largest number of EU employees work. The order for manufacturers without a main establishment in the EU is set by Article 14(7)(a) to (d), based on the information available to the manufacturer; under point (d), later notifications may go to the same CSIRT as the first one. The ENISA FAQ on the single reporting platform (https://www.enisa.europa.eu/node/19439, FAQ 18, read on 2026-12-08) describes the same order and warns that a notification sent to the wrong CSIRT may be invalidated. ENISA announced the launch of the single reporting platform on 11 September 2026 (https://www.enisa.europa.eu/news/the-cra-single-reporting-platform-is-launched); ENISA advises creating an EU Login account in advance but registering on the platform only when a notification has to be submitted (FAQ 9, read on 2026-12-23); the regulation does not require registration in advance. Article 14(10) lets the Commission set the format and procedure of notifications by implementing act; whether such an act has been adopted was not checked."
 
 [[rule]]
 id = "report.inform-users"

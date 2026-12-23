@@ -7,7 +7,7 @@ id = "risk.assessment-documented"
 title = "Documented cybersecurity risk assessment"
 summary = "Manufacturers assess the cybersecurity risks of the product, document the assessment, keep it updated during the support period and include it in the technical documentation. It decides whether and how each requirement of Annex I Part I applies."
 kind = "question"
-question = "Is there a written cybersecurity risk assessment for this product that covers its intended and reasonably foreseeable use, operating environment, assets to protect and expected lifetime, and states whether and how each Annex I Part I requirement applies?"
+question = "Is there a written cybersecurity risk assessment for this product, kept up to date, that covers its intended purpose and reasonably foreseeable use, conditions of use such as the operating environment and the assets to protect, and expected time in use, and states whether and how each Annex I Part I requirement applies and how the vulnerability handling requirements of Annex I Part II are applied?"
 answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
@@ -43,7 +43,7 @@ id = "annex1.no-known-exploitable-vulns"
 title = "No known exploitable vulnerabilities at release"
 summary = "Products are made available on the market without known exploitable vulnerabilities."
 kind = "question"
-question = "Before each release, are the product's components checked against public vulnerability databases, and is every known vulnerability found assessed for exploitability and fixed or otherwise addressed?"
+question = "Before each release, are the known vulnerabilities in the product, in your own code and in its components (from public vulnerability databases, reports you received and your own tests), assessed for exploitability, and are the exploitable ones fixed or mitigated before the release?"
 answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
@@ -65,14 +65,14 @@ evidence = ["The vulnerability scan report for each release.", "Triage notes: no
 severity = "high"
 cra_ref = [{ annex = "I", part = "I", paragraph = 2, point = "a" }, { article = 3, paragraph = 41 }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "Article 3(41): an exploitable vulnerability is one that can be effectively used by an adversary under practical operational conditions. A scan of the SBOM against OSV, with entries in the CISA Known Exploited Vulnerabilities catalogue marked, can support this answer; a scan lists findings but cannot decide whether a finding is exploitable in the product. The Commission guidance C/2026/6013 (not binding) explains when a vulnerability counts as known."
+notes = "Article 3(41): an exploitable vulnerability is one that can be effectively used by an adversary under practical operational conditions. A scan of the SBOM against OSV, with entries in the CISA Known Exploited Vulnerabilities catalogue marked, can support this answer; a scan lists findings but cannot decide whether a finding is exploitable in the product. The Commission guidance C/2026/6013 (not binding, points 230 to 237) explains when a vulnerability counts as known, including through non-public reports and your own tests, and that the manufacturer decides on the basis of the risk assessment whether a release can be placed on the market."
 
 [[rule]]
 id = "annex1.secure-by-default"
 title = "Secure by default configuration"
 summary = "Products are made available with a secure by default configuration, including the possibility to reset the product to its original state, unless otherwise agreed with a business user for a tailor-made product."
 kind = "question"
-question = "Is the product shipped with a secure default configuration, and can users reset it to its original state?"
+question = "Is the product shipped with a secure default configuration that users can reset to its original state, unless agreed otherwise with a business user for a tailor-made product?"
 answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
@@ -108,8 +108,10 @@ answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
+    { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
 ]
-met_by = ["yes"]
+met_by = ["yes", "not-applicable"]
+met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -141,8 +143,10 @@ answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
+    { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
 ]
-met_by = ["yes"]
+met_by = ["yes", "not-applicable"]
+met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -174,8 +178,10 @@ answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
+    { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
 ]
-met_by = ["yes"]
+met_by = ["yes", "not-applicable"]
+met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -207,8 +213,10 @@ answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
+    { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
 ]
-met_by = ["yes"]
+met_by = ["yes", "not-applicable"]
+met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -239,7 +247,7 @@ answers = [
     { id = "yes", label = "Yes" },
     { id = "partial", label = "Partly" },
     { id = "no", label = "No" },
-    { id = "not-applicable", label = "Not applicable, justified in the risk assessment" },
+    { id = "not-applicable", label = "Some or all parts do not apply, justified in the risk assessment; the rest is met" },
 ]
 met_by = ["yes", "not-applicable"]
 met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
