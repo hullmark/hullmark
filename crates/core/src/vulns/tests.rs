@@ -337,7 +337,10 @@ fn sarif_has_the_required_structure() {
             locations[0]["physicalLocation"]["artifactLocation"]["uri"],
             "sboms/app.cdx.json"
         );
-        assert_eq!(locations[0]["physicalLocation"]["region"]["startLine"], 1);
+        let region = &locations[0]["physicalLocation"]["region"];
+        for key in ["startLine", "startColumn", "endLine", "endColumn"] {
+            assert_eq!(region[key], 1, "{key}");
+        }
         let fingerprints = result["partialFingerprints"].as_object().unwrap();
         assert!(!fingerprints.is_empty());
         assert!(fingerprints.values().all(serde_json::Value::is_string));
@@ -353,6 +356,27 @@ fn sarif_has_the_required_structure() {
         "{message}"
     );
     assert!(!message.chars().any(char::is_control), "{message}");
+}
+
+/// GitHub tells alerts apart by this hash only, so a record that affects two
+/// packages must give two values, and the same ones in every run and build.
+#[test]
+fn sarif_results_have_distinct_github_fingerprints() {
+    let mut osv = report();
+    osv.findings[0].packages = vec![0, 1];
+    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog()));
+    let log: serde_json::Value = serde_json::from_str(&r.to_sarif("a.json")).unwrap();
+    let results = log["runs"][0]["results"].as_array().unwrap();
+    let rules: BTreeSet<_> = results.iter().map(|r| r["ruleId"].as_str()).collect();
+    let hashes: BTreeSet<_> = results
+        .iter()
+        .map(|r| r["partialFingerprints"]["primaryLocationLineHash"].as_str())
+        .collect();
+    assert!(rules.len() < results.len(), "no rule with two packages");
+    assert_eq!(hashes.len(), results.len());
+    // Published FNV-1a test values.
+    assert_eq!(sarif::fnv1a(""), 0xcbf2_9ce4_8422_2325);
+    assert_eq!(sarif::fnv1a("a"), 0xaf63_dc4c_8601_ec8c);
 }
 
 #[test]

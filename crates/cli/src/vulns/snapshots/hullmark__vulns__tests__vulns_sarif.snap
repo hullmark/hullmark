@@ -41,6 +41,9 @@ expression: out.stdout
                   "uri": "sbom/handwritten/vulns.cdx.json"
                 },
                 "region": {
+                  "endColumn": 1,
+                  "endLine": 1,
+                  "startColumn": 1,
                   "startLine": 1
                 }
               }
@@ -50,7 +53,8 @@ expression: out.stdout
             "text": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1 is affected by GHSA-jfh8-c2jp-5v3q: Remote code injection in Log4j. Fixed in: 2.15.0, 2.3.1. Known exploited (CISA KEV)"
           },
           "partialFingerprints": {
-            "hullmark/vulnerability-package/v1": "GHSA-jfh8-c2jp-5v3q:pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+            "hullmark/vulnerability-package/v1": "GHSA-jfh8-c2jp-5v3q:pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+            "primaryLocationLineHash": "b76086d986c81f7d"
           },
           "ruleId": "GHSA-jfh8-c2jp-5v3q",
           "ruleIndex": 2
@@ -64,6 +68,9 @@ expression: out.stdout
                   "uri": "sbom/handwritten/vulns.cdx.json"
                 },
                 "region": {
+                  "endColumn": 1,
+                  "endLine": 1,
+                  "startColumn": 1,
                   "startLine": 1
                 }
               }
@@ -73,7 +80,8 @@ expression: out.stdout
             "text": "pkg:npm/lodash@4.17.20 is affected by GHSA-35jh-r3h4-6jhm: Command Injection in lodash. Fixed in: 4.17.21"
           },
           "partialFingerprints": {
-            "hullmark/vulnerability-package/v1": "GHSA-35jh-r3h4-6jhm:pkg:npm/lodash@4.17.20"
+            "hullmark/vulnerability-package/v1": "GHSA-35jh-r3h4-6jhm:pkg:npm/lodash@4.17.20",
+            "primaryLocationLineHash": "ab8415a73e525556"
           },
           "ruleId": "GHSA-35jh-r3h4-6jhm",
           "ruleIndex": 1
@@ -87,6 +95,9 @@ expression: out.stdout
                   "uri": "sbom/handwritten/vulns.cdx.json"
                 },
                 "region": {
+                  "endColumn": 1,
+                  "endLine": 1,
+                  "startColumn": 1,
                   "startLine": 1
                 }
               }
@@ -96,7 +107,8 @@ expression: out.stdout
             "text": "pkg:npm/lodash@4.17.20 is affected by GHSA-29mw-wpgm-hmr9: Regular Expression Denial of Service (ReDoS) in lodash. Fixed in: 4.17.21"
           },
           "partialFingerprints": {
-            "hullmark/vulnerability-package/v1": "GHSA-29mw-wpgm-hmr9:pkg:npm/lodash@4.17.20"
+            "hullmark/vulnerability-package/v1": "GHSA-29mw-wpgm-hmr9:pkg:npm/lodash@4.17.20",
+            "primaryLocationLineHash": "f419cfeb81ab41a8"
           },
           "ruleId": "GHSA-29mw-wpgm-hmr9",
           "ruleIndex": 0
@@ -110,6 +122,9 @@ expression: out.stdout
                   "uri": "sbom/handwritten/vulns.cdx.json"
                 },
                 "region": {
+                  "endColumn": 1,
+                  "endLine": 1,
+                  "startColumn": 1,
                   "startLine": 1
                 }
               }
@@ -119,7 +134,8 @@ expression: out.stdout
             "text": "pkg:npm/evil@1.0.0 is affected by TEST-HOSTILE-0001: <script>alert(1)</script> \\[x\\](javascript:alert(1)) ##\\\\\\[error\\]a ::error::b \\\\u{1b}\\[31mred | `c` *d* _e_\\\\n::warning::f. Fixed in: ::error::1.0.1\\\\n|<i>"
           },
           "partialFingerprints": {
-            "hullmark/vulnerability-package/v1": "TEST-HOSTILE-0001:pkg:npm/evil@1.0.0"
+            "hullmark/vulnerability-package/v1": "TEST-HOSTILE-0001:pkg:npm/evil@1.0.0",
+            "primaryLocationLineHash": "a6ea2176e5f215ab"
           },
           "ruleId": "TEST-HOSTILE-0001",
           "ruleIndex": 3
@@ -133,6 +149,9 @@ expression: out.stdout
                   "uri": "sbom/handwritten/vulns.cdx.json"
                 },
                 "region": {
+                  "endColumn": 1,
+                  "endLine": 1,
+                  "startColumn": 1,
                   "startLine": 1
                 }
               }
@@ -142,7 +161,8 @@ expression: out.stdout
             "text": "pkg:pypi/jinja2@2.11.2 is affected by TEST-V4-0001: A synthetic record with only a CVSS v4 vector. Fixed in: 2.11.3. Known exploited (CISA KEV)"
           },
           "partialFingerprints": {
-            "hullmark/vulnerability-package/v1": "TEST-V4-0001:pkg:pypi/jinja2@2.11.2"
+            "hullmark/vulnerability-package/v1": "TEST-V4-0001:pkg:pypi/jinja2@2.11.2",
+            "primaryLocationLineHash": "b1283fb135541b0f"
           },
           "ruleId": "TEST-V4-0001",
           "ruleIndex": 4
