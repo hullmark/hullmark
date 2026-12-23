@@ -1,0 +1,53 @@
+---
+source: crates/core/src/deadlines/tests.rs
+expression: "incident(\"2027-01-08T16:40Z\", None).to_json()"
+---
+{
+  "schema_version": 1,
+  "type": "incident",
+  "aware": {
+    "utc": "2027-01-08T16:40:00Z",
+    "local": "2027-01-08T16:40:00Z"
+  },
+  "measure_available": null,
+  "notified": null,
+  "deadlines": [
+    {
+      "step": "early-warning",
+      "limit": "24 hours",
+      "runs_from": "aware",
+      "reference": "Article 14(4)(a)",
+      "due": {
+        "kind": "time",
+        "utc": "2027-01-09T16:40:00Z",
+        "local": "2027-01-09T16:40:00Z"
+      }
+    },
+    {
+      "step": "notification",
+      "limit": "72 hours",
+      "runs_from": "aware",
+      "reference": "Article 14(4)(b)",
+      "due": {
+        "kind": "time",
+        "utc": "2027-01-11T16:40:00Z",
+        "local": "2027-01-11T16:40:00Z"
+      }
+    },
+    {
+      "step": "final-report",
+      "limit": "1 month",
+      "runs_from": "notified",
+      "reference": "Article 14(4)(c)",
+      "due": {
+        "kind": "start-not-given"
+      }
+    }
+  ],
+  "warnings": [],
+  "notes": [
+    "ENISA's platform may show an earlier or later due date for the notification. The limit in Article 14 is 72 hours after you became aware."
+  ],
+  "regulation": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng",
+  "disclaimer": "These dates are a planning aid, not legal advice. Do not wait for them: the CRA asks for the early warning and the notification without undue delay. The dates are not moved for weekends or public holidays."
+}
