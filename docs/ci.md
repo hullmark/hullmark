@@ -13,6 +13,7 @@ Hullmark is a tool, not legal advice. Its output helps you prepare and supports 
 
 ```console
 $ hullmark --offline sbom generate . -o sbom.cdx.json
+note: Syft leaves out npm development dependencies (devDependencies) by default; if any of them end up in your product, set SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true to include them
 wrote 3 components to sbom.cdx.json
 $ hullmark sbom inspect sbom.cdx.json
 Format:                CycloneDX 1.7
@@ -26,7 +27,7 @@ Ecosystem  Components
 npm                 3
 ```
 
-The example is a small npm project scanned with Syft 1.57.
+The example is a small npm project scanned with Syft 1.57. Syft can also miss other dependencies: see [What the SBOM may miss](commands/sbom.md#what-the-sbom-may-miss).
 
 - `--offline` turns off Syft's optional network features, such as license lookups in package registries. Syft's update check and `go list` are always off. See [External tools](privacy.md#external-tools).
 - `sbom generate` refuses to replace an existing file (exit code 2: `error: sbom.cdx.json already exists`). In a fresh checkout that is not a problem; if your job runs in a reused workspace, pass `--force`.

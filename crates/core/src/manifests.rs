@@ -3,23 +3,30 @@
 //! For a directory, Syft takes most dependencies from lock files. A project
 //! with, say, a `build.gradle.kts` but no `gradle.lockfile` gives an SBOM
 //! without its dependencies, and Syft says nothing. This module looks for
-//! such projects. Which files Syft reads was tried out with Syft 1.57.2 on
-//! small directories; the lists here are not taken from its documentation.
+//! such projects. The lists of files that Syft reads come from tests with
+//! Syft 1.57.2, not from its documentation.
 //!
 //! File names and contents are untrusted: the walk has limits, symbolic
 //! links are not followed, and files are read with a size limit.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::OsString;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use crate::file::read_limited;
+use crate::file::{ReadError, read_limited};
 
 /// Levels of directories searched below the root.
 pub const MAX_DEPTH: usize = 24;
 /// Files and directories looked at in one search.
 pub const MAX_ENTRIES: usize = 200_000;
+/// Bytes read in one search, over all files (256 MiB).
+pub const MAX_READ: u64 = 256 * 1024 * 1024;
+/// Bytes of all paths kept in one search (64 MiB).
+pub const MAX_PATHS: usize = 64 * 1024 * 1024;
+/// Names of Swift packages kept in one search.
+const MAX_SWIFT_NAMES: usize = 100_000;
 /// Largest manifest that is parsed (1 MiB).
 const MAX_MANIFEST: u64 = 1024 * 1024;
 /// Largest lock file or Xcode project that is searched as text (16 MiB).
@@ -27,13 +34,18 @@ const MAX_TEXT: u64 = 16 * 1024 * 1024;
 
 /// Directories not searched: version control, installed packages, build
 /// output, and the build logic of Gradle, which is not part of the product.
-const SKIPPED_DIRS: [&str; 21] = [
+const SKIPPED_DIRS: [&str; 27] = [
     ".build",
     ".dart_tool",
     ".git",
     ".gradle",
     ".hg",
+    ".next",
+    ".nox",
+    ".nuxt",
+    ".output",
     ".svn",
+    ".tox",
     ".venv",
     "Carthage",
     "DerivedData",
@@ -46,6 +58,7 @@ const SKIPPED_DIRS: [&str; 21] = [
     "buildSrc",
     "dist",
     "node_modules",
+    "site-packages",
     "target",
     "vendor",
     "venv",
@@ -86,6 +99,10 @@ pub struct Search {
     /// `false` if a limit was reached or a directory could not be read, so
     /// that there may be more.
     pub complete: bool,
+    /// Whether there is a lock file of npm, Yarn, pnpm or Bun. With
+    /// development dependencies only, an SBOM from Syft can have no npm
+    /// component although there is one.
+    pub npm_lock: bool,
 }
 
 /// Searches `root` for manifests that declare dependencies but have no lock
@@ -98,24 +115,50 @@ pub struct Search {
 ///
 /// - npm, Dart, Python and Cargo: in a parent directory (below `root`) whose
 ///   own manifest declares a workspace;
-/// - Gradle: all build files below the topmost one are one project, and one
-///   `gradle.lockfile` with a compile or runtime classpath covers it, since
-///   modules without dependencies of their own often have none;
+/// - Gradle: a directory with a settings file, or the topmost one with a
+///   build file, is one build with everything below it except other builds.
+///   One `gradle.lockfile` with a compile or runtime classpath covers it,
+///   since modules without dependencies of their own often have none;
 /// - Swift: anywhere, if it pins every package the manifest names, since the
 ///   packages of an app are pinned in its Xcode project;
-/// - NuGet: also below the project, where the build writes `*.deps.json`.
+/// - NuGet: also below the project, where the build writes `*.deps.json`;
+/// - Python: a virtual environment counts as a lock file, because Syft reads
+///   the packages installed in it.
 pub fn find_unlocked(root: &Path) -> Search {
-    find_with(root, MAX_DEPTH, MAX_ENTRIES)
+    find_with(root, &Limits::default())
 }
 
-fn find_with(root: &Path, max_depth: usize, max_entries: usize) -> Search {
-    let (files, complete) = walk(root, max_depth, max_entries);
+struct Limits {
+    depth: usize,
+    entries: usize,
+    paths: usize,
+    read: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            depth: MAX_DEPTH,
+            entries: MAX_ENTRIES,
+            paths: MAX_PATHS,
+            read: MAX_READ,
+        }
+    }
+}
+
+fn find_with(root: &Path, limits: &Limits) -> Search {
+    let (files, walked) = walk(root, limits);
+    let reader = Reader {
+        root,
+        left: Cell::new(limits.read),
+        exhausted: Cell::new(false),
+    };
     let mut found: BTreeMap<Manager, (PathBuf, usize)> = BTreeMap::new();
-    for (manager, manifest) in files.unlocked(root) {
+    for (manager, manifest) in files.unlocked(&reader) {
         found
             .entry(manager)
             .and_modify(|(_, others)| *others += 1)
-            .or_insert((manifest, 0));
+            .or_insert_with(|| (manifest.to_path_buf(), 0));
     }
     let unlocked = (found.into_iter())
         .map(|(manager, (example, others))| Unlocked {
@@ -124,22 +167,64 @@ fn find_with(root: &Path, max_depth: usize, max_entries: usize) -> Search {
             others,
         })
         .collect();
-    Search { unlocked, complete }
+    Search {
+        unlocked,
+        complete: walked && !reader.exhausted.get(),
+        npm_lock: files.locks.iter().any(|lock| lock.manager == Manager::Npm),
+    }
+}
+
+/// Reads files below the root until a total size is reached.
+struct Reader<'a> {
+    root: &'a Path,
+    left: Cell<u64>,
+    /// Set when a file did not fit; nothing is read after that.
+    exhausted: Cell<bool>,
+}
+
+impl Reader<'_> {
+    fn read(&self, path: &Path, max: u64) -> Option<String> {
+        if self.exhausted.get() {
+            return None;
+        }
+        let left = self.left.get();
+        match read_limited(&self.root.join(path), max.min(left), false) {
+            Ok(bytes) => {
+                self.left.set(left.saturating_sub(bytes.len() as u64));
+                Some(String::from_utf8_lossy(&bytes).into_owned())
+            }
+            Err(error) => {
+                if left < max && matches!(error, ReadError::TooLarge) {
+                    self.exhausted.set(true);
+                }
+                None
+            }
+        }
+    }
+}
+
+/// A lock file, relative to the root.
+struct Lock {
+    manager: Manager,
+    path: PathBuf,
+    /// The file to read if `path` is a symbolic link.
+    target: Option<PathBuf>,
 }
 
 /// Manifests and lock files, relative to the root, in the order found.
 #[derive(Default)]
 struct Files {
     manifests: Vec<(Manager, PathBuf)>,
-    locks: Vec<(Manager, PathBuf)>,
+    locks: Vec<Lock>,
 }
 
 /// Collects manifests and lock files breadth first, in name order, and
 /// whether everything was searched.
-fn walk(root: &Path, max_depth: usize, max_entries: usize) -> (Files, bool) {
+fn walk(root: &Path, limits: &Limits) -> (Files, bool) {
     let mut files = Files::default();
     let mut complete = true;
-    let mut left = max_entries;
+    let mut entries_left = limits.entries;
+    let mut paths_left = limits.paths;
     let mut queue = VecDeque::from([(PathBuf::new(), 0)]);
     while let Some((dir, depth)) = queue.pop_front() {
         let Ok(entries) = fs::read_dir(root.join(&dir)) else {
@@ -148,10 +233,10 @@ fn walk(root: &Path, max_depth: usize, max_entries: usize) -> (Files, bool) {
         };
         let mut names: Vec<(OsString, fs::FileType)> = Vec::new();
         for entry in entries {
-            if left == 0 {
+            if entries_left == 0 {
                 return (files, false);
             }
-            left -= 1;
+            entries_left -= 1;
             match entry.and_then(|e| Ok((e.file_name(), e.file_type()?))) {
                 Ok(named) => names.push(named),
                 Err(_) => complete = false,
@@ -163,25 +248,74 @@ fn walk(root: &Path, max_depth: usize, max_entries: usize) -> (Files, bool) {
             // Names that are not UTF-8 are no manifests but may be
             // directories with some.
             let name = name.to_str().unwrap_or_default();
+            let size = path.as_os_str().len();
+            let mut lock = None;
             if file_type.is_dir() {
-                if SKIPPED_DIRS.contains(&name) {
+                if matches!(name, ".venv" | "venv") {
+                    lock = Some((Manager::Python, None));
+                } else if SKIPPED_DIRS.contains(&name) {
+                    continue;
+                } else if depth == limits.depth {
+                    complete = false;
                     continue;
                 }
-                if depth == max_depth {
-                    complete = false;
-                } else {
-                    queue.push_back((path, depth + 1));
-                }
             } else if file_type.is_file() {
-                if let Some(manager) = manifest(name) {
-                    files.manifests.push((manager, path));
-                } else if let Some(manager) = lock_file(name) {
-                    files.locks.push((manager, path));
-                }
+                lock = lock_file(name).map(|manager| (manager, None));
+            } else if file_type.is_symlink()
+                && let Some(manager) = lock_file(name)
+                && let Some(target) = link_target(root, &path)
+            {
+                lock = Some((manager, Some(target)));
+            }
+            let manifest = manifest(name).filter(|_| file_type.is_file());
+            if lock.is_none() && manifest.is_none() && !file_type.is_dir() {
+                continue;
+            }
+            let target_size = (lock.as_ref())
+                .and_then(|(_, target)| Some(target.as_ref()?.as_os_str().len()))
+                .unwrap_or(0);
+            let Some(left) = paths_left.checked_sub(size + target_size) else {
+                return (files, false);
+            };
+            paths_left = left;
+            if let Some((manager, target)) = lock {
+                files.locks.push(Lock {
+                    manager,
+                    path,
+                    target,
+                });
+            } else if let Some(manager) = manifest {
+                files.manifests.push((manager, path));
+            } else {
+                queue.push_back((path, depth + 1));
             }
         }
     }
     (files, complete)
+}
+
+/// The file that the symbolic link `link` points to, relative to `root`, if
+/// it lies below `root`: Syft follows such links. Every step is checked
+/// before the next one, so that nothing outside `root` is touched; links to
+/// further links are not followed.
+fn link_target(root: &Path, link: &Path) -> Option<PathBuf> {
+    let mut path = parent(link).to_path_buf();
+    for component in fs::read_link(root.join(link)).ok()?.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir if path.pop() => {}
+            Component::Normal(name) => {
+                path.push(name);
+                let meta = fs::symlink_metadata(root.join(&path)).ok()?;
+                if meta.is_symlink() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    let meta = fs::symlink_metadata(root.join(&path)).ok()?;
+    meta.is_file().then_some(path)
 }
 
 fn manifest(name: &str) -> Option<Manager> {
@@ -231,88 +365,181 @@ fn lock_file(name: &str) -> Option<Manager> {
 
 /// `requirements.txt` and variants, but not those for development only.
 fn is_requirements(name: &str) -> bool {
+    const DEVELOPMENT: [&str; 7] = ["dev", "development", "doc", "docs", "lint", "test", "tests"];
     name.contains("requirements")
         && name.ends_with(".txt")
-        && !["dev", "doc", "lint", "test"]
-            .iter()
-            .any(|w| name.contains(w))
+        && !name
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| DEVELOPMENT.contains(&word))
+}
+
+/// What a requirements file means for an SBOM from Syft.
+#[derive(PartialEq, Eq)]
+enum Requirements {
+    /// Names no packages, only options such as `-r base.txt`.
+    Empty,
+    /// Names packages, none with an exact version: Syft takes none.
+    Unpinned,
+    /// At least one package has an exact version.
+    Pinned,
+}
+
+fn requirements(text: &str) -> Requirements {
+    let mut found = Requirements::Empty;
+    for line in text.lines() {
+        // Without the comment and the environment marker, which can hold a
+        // `==` of its own.
+        let requirement = line.split(['#', ';']).next().unwrap_or_default().trim();
+        if requirement.is_empty() || requirement.starts_with('-') {
+            continue;
+        }
+        // Syft skips `==1.*`.
+        if requirement.contains("==") && !requirement.contains(".*") {
+            return Requirements::Pinned;
+        }
+        found = Requirements::Unpinned;
+    }
+    found
 }
 
 fn parent(path: &Path) -> &Path {
     path.parent().unwrap_or(Path::new(""))
 }
 
-fn read(path: &Path, max: u64) -> Option<String> {
-    let bytes = read_limited(path, max, false).ok()?;
-    Some(String::from_utf8_lossy(&bytes).into_owned())
-}
-
 impl Files {
-    /// The manifests that declare dependencies without a lock file.
-    fn unlocked(&self, root: &Path) -> Vec<(Manager, PathBuf)> {
+    /// The manifests that declare dependencies without a lock file, the
+    /// least deeply nested ones first. Stops when `reader` is exhausted:
+    /// without the content nothing can be said.
+    fn unlocked(&self, reader: &Reader<'_>) -> Vec<(Manager, &Path)> {
+        // `None` if the manifest cannot be read.
+        let mut swift: BTreeMap<&Path, Option<BTreeSet<String>>> = BTreeMap::new();
+        let mut names_left = MAX_SWIFT_NAMES;
+        for (_, path) in self.manifests.iter().filter(|(m, _)| *m == Manager::Swift) {
+            let packages = (reader.read(path, MAX_TEXT)).map(|text| swift_packages(&text));
+            let names = packages.as_ref().map_or(0, BTreeSet::len);
+            let Some(left) = names_left.checked_sub(names) else {
+                reader.exhausted.set(true);
+                return Vec::new();
+            };
+            names_left = left;
+            swift.insert(path, packages);
+        }
+        // Only the pins that a manifest asks for are kept: a lock file can
+        // hold millions of strings.
+        let wanted: BTreeSet<&str> = (swift.values().flatten().flatten())
+            .map(String::as_str)
+            .collect();
+        let mut swift_pins: BTreeSet<String> = BTreeSet::new();
         // Directories of the lock files that list dependencies.
         let mut locked: BTreeSet<(Manager, &Path)> = BTreeSet::new();
-        let mut swift_pins: BTreeSet<String> = BTreeSet::new();
-        for (manager, path) in &self.locks {
-            let mut dir = parent(path);
-            let text = || read(&root.join(path), MAX_TEXT).unwrap_or_default();
-            match manager {
+        // Requirements files without exact versions, by project directory.
+        let mut unpinned: BTreeMap<&Path, &Path> = BTreeMap::new();
+        for lock in &self.locks {
+            let mut dir = parent(&lock.path);
+            let text = || {
+                let file = lock.target.as_ref().unwrap_or(&lock.path);
+                reader.read(file, MAX_TEXT).unwrap_or_default()
+            };
+            match lock.manager {
                 Manager::Gradle if !locks_app_dependencies(&text()) => continue,
-                Manager::Swift => swift_pins.extend(pins(&text())),
-                // Syft takes only exact versions from these files.
-                Manager::Python if path.extension().is_some_and(|e| e == "txt") => {
-                    if !text().contains("==") {
-                        continue;
-                    }
+                Manager::Swift => {
+                    swift_pins.extend(pins(&text()).filter(|p| wanted.contains(p.as_str())));
+                }
+                Manager::Python if lock.path.extension().is_some_and(|e| e == "txt") => {
                     if dir.ends_with("requirements") {
                         dir = parent(dir);
+                    }
+                    match requirements(&text()) {
+                        Requirements::Pinned => {}
+                        Requirements::Unpinned => {
+                            unpinned.entry(dir).or_insert(&lock.path);
+                            continue;
+                        }
+                        Requirements::Empty => continue,
                     }
                 }
                 _ => {}
             }
-            locked.insert((*manager, dir));
+            locked.insert((lock.manager, dir));
         }
-        let mut gradle_projects: BTreeSet<&Path> = BTreeSet::new();
+        if reader.exhausted.get() {
+            return Vec::new();
+        }
+        let builds = self.gradle_builds();
+        // A lock file belongs to the innermost build around it.
+        let locked_builds: BTreeSet<&Path> = (locked.iter())
+            .filter(|(manager, _)| *manager == Manager::Gradle)
+            .filter_map(|(_, dir)| dir.ancestors().find(|d| builds.contains_key(d)))
+            .collect();
         let mut workspaces: BTreeMap<(Manager, &Path), bool> = BTreeMap::new();
         let mut unlocked = Vec::new();
         for (manager, path) in &self.manifests {
+            let (manager, path) = (*manager, path.as_path());
             let dir = parent(path);
-            // Paths sort by component: what lies below `dir` follows it.
-            let below = || {
-                (locked.range((*manager, dir)..).next())
-                    .is_some_and(|(m, lock_dir)| m == manager && lock_dir.starts_with(dir))
-            };
             let missing = match manager {
-                Manager::Gradle => {
-                    // Breadth first: the topmost build file comes first.
-                    let nested = dir.ancestors().any(|d| gradle_projects.contains(d));
-                    if !nested {
-                        gradle_projects.insert(dir);
-                    }
-                    !nested && !below()
+                Manager::Gradle => builds.get(dir) == Some(&path) && !locked_builds.contains(dir),
+                Manager::Swift => (swift.get(path).and_then(Option::as_ref))
+                    .is_none_or(|packages| !packages.is_subset(&swift_pins)),
+                Manager::NuGet => {
+                    // Paths sort by component: what lies below `dir`
+                    // follows it.
+                    let below = (locked.range((manager, dir)..).next())
+                        .is_some_and(|(m, lock_dir)| *m == manager && lock_dir.starts_with(dir));
+                    !below && declares_dependencies(manager, path, reader)
                 }
-                Manager::Swift => read(&root.join(path), MAX_TEXT).is_none_or(|text| {
-                    swift_packages(&text)
-                        .iter()
-                        .any(|p| !swift_pins.contains(p))
-                }),
-                Manager::NuGet => !below() && declares_dependencies(*manager, &root.join(path)),
                 _ => {
                     let covered = dir.ancestors().any(|lock_dir| {
-                        locked.contains(&(*manager, lock_dir))
+                        locked.contains(&(manager, lock_dir))
                             && (lock_dir == dir
-                                || *workspaces.entry((*manager, lock_dir)).or_insert_with(|| {
-                                    is_workspace(*manager, &root.join(lock_dir))
-                                }))
+                                || *(workspaces.entry((manager, lock_dir)))
+                                    .or_insert_with(|| is_workspace(manager, lock_dir, reader)))
                     });
-                    !covered && declares_dependencies(*manager, &root.join(path))
+                    !covered && declares_dependencies(manager, path, reader)
                 }
             };
+            if reader.exhausted.get() {
+                break;
+            }
             if missing {
-                unlocked.push((*manager, path.clone()));
+                if manager == Manager::Python {
+                    // One warning for a project with both files.
+                    unpinned.remove(dir);
+                }
+                unlocked.push((manager, path));
             }
         }
+        unlocked.extend(
+            (unpinned.into_iter())
+                .filter(|(dir, _)| !locked.contains(&(Manager::Python, *dir)))
+                .map(|(_, path)| (Manager::Python, path)),
+        );
+        unlocked.sort_by_key(|(_, path)| path.components().count());
         unlocked
+    }
+
+    /// The directories of Gradle builds, each with its first build file.
+    fn gradle_builds(&self) -> BTreeMap<&Path, &Path> {
+        let files = || {
+            (self.manifests.iter())
+                .filter(|(manager, _)| *manager == Manager::Gradle)
+                .map(|(_, path)| path.as_path())
+        };
+        let with_settings: BTreeSet<&Path> = files()
+            .filter(|path| {
+                path.file_stem()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("settings"))
+            })
+            .map(parent)
+            .collect();
+        let mut builds: BTreeMap<&Path, &Path> = BTreeMap::new();
+        // Breadth first: the topmost file comes first.
+        for path in files() {
+            let dir = parent(path);
+            if with_settings.contains(dir) || !dir.ancestors().any(|d| builds.contains_key(d)) {
+                builds.entry(dir).or_insert(path);
+            }
+        }
+        builds
     }
 }
 
@@ -320,22 +547,27 @@ impl Files {
 /// its lock file. A search for the word is enough: `"workspaces"` in
 /// `package.json`, `workspace:` in `pubspec.yaml`, `[tool.uv.workspace]`
 /// and `[workspace]`.
-fn is_workspace(manager: Manager, dir: &Path) -> bool {
+fn is_workspace(manager: Manager, dir: &Path, reader: &Reader<'_>) -> bool {
     let name = match manager {
-        Manager::Npm if dir.join("pnpm-workspace.yaml").is_file() => return true,
-        Manager::Npm => "package.json",
+        Manager::Npm => {
+            let pnpm = reader.root.join(dir).join("pnpm-workspace.yaml");
+            if fs::symlink_metadata(pnpm).is_ok_and(|m| m.is_file()) {
+                return true;
+            }
+            "package.json"
+        }
         Manager::Dart => "pubspec.yaml",
         Manager::Python => "pyproject.toml",
         Manager::Cargo => "Cargo.toml",
         _ => return false,
     };
-    read(&dir.join(name), MAX_MANIFEST).is_some_and(|text| text.contains("workspace"))
+    (reader.read(&dir.join(name), MAX_MANIFEST)).is_some_and(|text| text.contains("workspace"))
 }
 
 /// Whether the manifest names packages that a lock file would list. `true`
 /// if it cannot be read or parsed.
-fn declares_dependencies(manager: Manager, path: &Path) -> bool {
-    let Some(text) = read(path, MAX_MANIFEST) else {
+fn declares_dependencies(manager: Manager, path: &Path, reader: &Reader<'_>) -> bool {
+    let Some(text) = reader.read(path, MAX_MANIFEST) else {
         return true;
     };
     let line_starts = |prefixes: &[&str]| {
@@ -353,9 +585,8 @@ fn declares_dependencies(manager: Manager, path: &Path) -> bool {
             .any(|l| l.starts_with("dependencies:") || l.starts_with("dev_dependencies:")),
         Manager::Bundler => line_starts(&["gem ", "gem(", "gemspec"]),
         Manager::NuGet => text.contains("<PackageReference"),
-        Manager::Python | Manager::Cargo => text
-            .parse::<toml::Table>()
-            .map_or(true, |t| toml_has_dependencies(&t)),
+        Manager::Python => (text.parse::<toml::Table>()).map_or(true, |t| python_dependencies(&t)),
+        Manager::Cargo => (text.parse::<toml::Table>()).map_or(true, |t| cargo_dependencies(&t)),
         Manager::Gradle | Manager::CocoaPods | Manager::Swift => true,
     }
 }
@@ -371,31 +602,58 @@ fn json_has(text: &str, keys: &[&str], is_package: fn(&str) -> bool) -> bool {
         .any(|packages| packages.keys().any(|k| is_package(k)))
 }
 
-/// Dependencies in a `Cargo.toml`, `pyproject.toml` or `Pipfile`, except
-/// local ones (`path`) and the Python version.
-fn toml_has_dependencies(manifest: &toml::Table) -> bool {
-    let table = |path: &[&str]| {
-        path.iter()
-            .try_fold(manifest, |t, key| t.get(*key)?.as_table())
-    };
-    let has_packages = |t: &toml::Table| {
-        (t.iter()).any(|(name, spec)| name != "python" && spec.get("path").is_none())
-    };
-    let requirements = table(&["project"])
-        .and_then(|t| t.get("dependencies")?.as_array())
-        .is_some_and(|list| !list.is_empty());
+fn table<'a>(manifest: &'a toml::Table, path: &[&str]) -> Option<&'a toml::Table> {
+    path.iter()
+        .try_fold(manifest, |t, key| t.get(*key)?.as_table())
+}
+
+/// Whether a table of packages names any, except local ones (`path`) and
+/// the Python version.
+fn has_packages(packages: &toml::Table) -> bool {
+    (packages.iter()).any(|(name, spec)| name != "python" && spec.get("path").is_none())
+}
+
+fn cargo_dependencies(manifest: &toml::Table) -> bool {
     let kinds = ["dependencies", "dev-dependencies", "build-dependencies"];
-    let targets = table(&["target"]).into_iter().flat_map(|t| t.values());
-    requirements
+    let targets = (table(manifest, &["target"]).into_iter())
+        .flat_map(|t| t.values())
+        .filter_map(toml::Value::as_table);
+    std::iter::once(manifest)
+        .chain(targets)
+        .flat_map(|t| kinds.map(|kind| table(t, &[kind])))
+        .flatten()
+        .any(has_packages)
+}
+
+/// Dependencies in a `pyproject.toml` (also optional ones, groups, and a
+/// list that the build takes from elsewhere) or a `Pipfile`.
+fn python_dependencies(manifest: &toml::Table) -> bool {
+    let is_filled = |list: &toml::Value| list.as_array().is_some_and(|l| !l.is_empty());
+    let project = table(manifest, &["project"]);
+    let dynamic = (project.and_then(|p| p.get("dynamic")?.as_array()))
+        .is_some_and(|fields| fields.iter().any(|f| f.as_str() == Some("dependencies")));
+    let poetry_groups = (table(manifest, &["tool", "poetry", "group"]).into_iter())
+        .flat_map(|groups| groups.values())
+        .filter_map(|group| group.get("dependencies")?.as_table());
+    dynamic
+        || project
+            .and_then(|p| p.get("dependencies"))
+            .is_some_and(is_filled)
         || [
-            table(&["tool", "poetry", "dependencies"]),
-            table(&["packages"]),
-            table(&["dev-packages"]),
+            table(manifest, &["project", "optional-dependencies"]),
+            table(manifest, &["dependency-groups"]),
         ]
         .into_iter()
-        .chain(kinds.map(|kind| table(&[kind])))
-        .chain(targets.flat_map(|t| kinds.map(|kind| t.get(kind)?.as_table())))
         .flatten()
+        .any(|lists| lists.values().any(is_filled))
+        || [
+            table(manifest, &["tool", "poetry", "dependencies"]),
+            table(manifest, &["packages"]),
+            table(manifest, &["dev-packages"]),
+        ]
+        .into_iter()
+        .flatten()
+        .chain(poetry_groups)
         .any(has_packages)
 }
 
@@ -436,6 +694,7 @@ fn swift_packages(manifest: &str) -> BTreeSet<String> {
         // Binary targets are downloads, not packages.
         .filter(|(url, _)| !url.ends_with(".zip"))
         .map(|(url, _)| swift_identity(url))
+        .take(MAX_SWIFT_NAMES + 1)
         .collect()
 }
 

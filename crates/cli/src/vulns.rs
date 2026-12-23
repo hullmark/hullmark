@@ -71,11 +71,11 @@ struct Output {
 
 /// Runs `hullmark vulns`.
 pub fn run(args: &VulnsArgs, settings: &Settings) -> Result<Exit, CliError> {
-    let sbom = load(args, settings)?;
+    let (sbom, gaps) = load(args, settings)?;
     if let Some(line) = progress(&sbom, settings, std::io::stderr().is_terminal()) {
         eprintln!("{line}");
     }
-    let output = check(&net::client(settings), &sbom, args, settings)?;
+    let output = check(&net::client(settings), &sbom, &gaps, args, settings)?;
     for line in &output.stderr {
         eprintln!("{line}");
     }
@@ -84,7 +84,9 @@ pub fn run(args: &VulnsArgs, settings: &Settings) -> Result<Exit, CliError> {
 }
 
 /// Reads the SBOM file, or generates an SBOM for a directory with Syft.
-fn load(args: &VulnsArgs, settings: &Settings) -> Result<Sbom, CliError> {
+/// Also returns the warnings about dependencies that the SBOM of the
+/// directory lacks; they are printed here, before the lookup can fail.
+fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), CliError> {
     let limits = args.size.limits();
     let (sbom, warnings) = if args.target.is_dir() {
         let exe = syft::find().ok_or(CliError::ToolNotFound("syft"))?;
@@ -105,10 +107,12 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<Sbom, CliError> {
             eprintln!("warning: {warning}");
         }
     }
-    if args.target.is_dir() {
-        gaps::report(&args.target, &sbom, settings.verbosity == Verbosity::Quiet);
-    }
-    Ok(sbom)
+    let gaps = if args.target.is_dir() {
+        gaps::report(&args.target, &sbom, settings.verbosity == Verbosity::Quiet)
+    } else {
+        Vec::new()
+    };
+    Ok((sbom, gaps))
 }
 
 /// A line to print before the lookup, which can take many seconds: only
@@ -124,10 +128,12 @@ fn progress(sbom: &Sbom, settings: &Settings, terminal: bool) -> Option<String> 
 
 /// Looks up `sbom` in OSV and KEV through `client` and renders the result.
 /// A KEV catalog that cannot be fetched or read only turns the KEV flags
-/// off, with a warning.
+/// off, with a warning. `gaps` are already printed and only go into the
+/// report.
 fn check(
     client: &Client,
     sbom: &Sbom,
+    gaps: &[String],
     args: &VulnsArgs,
     settings: &Settings,
 ) -> Result<Output, CliError> {
@@ -164,6 +170,7 @@ fn check(
     let mut stderr: Vec<String> = (result.warnings.iter())
         .map(|w| format!("warning: {}", escape_for_log_line(w)))
         .collect();
+    result.add_sbom_gaps(gaps);
     let t = &result.summary;
     // The product itself is expected not to be checked: it is listed in
     // the output, but alone it is no reason for a warning.

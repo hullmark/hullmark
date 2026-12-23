@@ -15,10 +15,11 @@ Scans the directory `PATH` (default: the current directory) with Syft and writes
 
 ```console
 $ hullmark sbom generate my-app -o sbom.json
+note: Syft leaves out npm development dependencies (devDependencies) by default; if any of them end up in your product, set SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true to include them
 wrote 4 components to sbom.json
 ```
 
-The example output is from Syft 1.57, which writes CycloneDX 1.7.
+The example is a small npm project scanned with Syft 1.57, which writes CycloneDX 1.7. The note is explained [below](#npm-development-dependencies).
 
 How Syft is found and run:
 
@@ -41,15 +42,15 @@ Writing the file:
 
 ## What the SBOM may miss
 
-An SBOM from `sbom generate` lists what Syft finds in the files of the directory. Dependencies that are not in the SBOM are not checked by `vulns` either. The statements about Syft here were tried out with Syft 1.57.2.
+An SBOM from `sbom generate` lists what Syft finds in the files of the directory. Dependencies that are not in the SBOM are not checked by `vulns` either. Tested with Syft 1.57.2.
 
 ### Projects without a lock file
 
-For most package managers, Syft reads lock files only. After `sbom generate`, and for `vulns` with a directory, hullmark looks for projects that have dependencies but no lock file that Syft reads, and warns about them on standard error, also with `--quiet`. The exit code does not change. There is one warning per package manager, with one of the projects as an example:
+For most package managers, Syft reads lock files only. `sbom generate`, and `vulns` with a directory, warn about projects that have dependencies but no lock file that Syft reads. Gradle builds and Podfiles always count as having dependencies, and so do manifests that cannot be read. There is one warning per package manager, with one project as an example. Warnings go to standard error, also with `--quiet`, and do not change the exit code:
 
 ```console
-$ hullmark sbom generate my-app -o sbom.json
-warning: the SBOM does not include the Gradle dependencies of settings.gradle.kts: Syft reads them only from gradle.lockfile, and there is none that lists the libraries of the app. Vulnerabilities in them are not found. Turn on dependency locking (https://docs.gradle.org/current/userguide/dependency_locking.html), or create the SBOM with the CycloneDX Gradle plugin (https://github.com/CycloneDX/cyclonedx-gradle-plugin) and pass that file to `hullmark vulns`.
+$ hullmark sbom generate android-app -o sbom.json
+warning: the SBOM lacks Gradle dependencies of build.gradle.kts, so `hullmark vulns` cannot check them: Syft needs a gradle.lockfile, and none lists the libraries of the app. Turn on dependency locking: https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md#gradle-and-android
 wrote 1 component to sbom.json
 ```
 
@@ -61,17 +62,20 @@ wrote 1 component to sbom.json
 | Dart and Flutter: `pubspec.yaml` | `pubspec.lock` |
 | npm, Yarn, pnpm, Bun: `package.json` | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `deno.lock`; not `npm-shrinkwrap.json` or `bun.lockb` |
 | .NET: `*.csproj`, `*.fsproj`, `*.vbproj` with `PackageReference` | `packages.lock.json`, or `*.deps.json` in the build output |
-| Python: `pyproject.toml`, `Pipfile` | `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `*requirements*.txt` (only entries with an exact version, `==`) |
+| Python: `pyproject.toml`, `Pipfile`, `*requirements*.txt` without exact versions | `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `*requirements*.txt` (only entries with an exact version, `==`), or an installed `.venv` or `venv` |
 | Composer: `composer.json` | `composer.lock` |
 | Bundler: `Gemfile` | `Gemfile.lock` |
 | Cargo: `Cargo.toml` | `Cargo.lock` |
 
 No warning does not mean that the SBOM is complete:
 
-- Only the package managers in the table are covered. For Maven, for example, Syft reads `pom.xml`, which names only direct dependencies.
-- One `gradle.lockfile` with libraries of the app is enough for a whole Gradle build. If only some of its app modules are locked, there is no warning about the others.
-- hullmark does not compare a lock file with the manifest, so an outdated lock file goes unnoticed. For Swift it only checks that every package is pinned by name.
-- Directories such as `.git`, `node_modules`, `vendor`, `Pods`, `build`, `dist` and `target` are not searched, and symbolic links are not followed. The search stops at 24 levels and 200000 entries; a warning says so if a limit is reached or a directory cannot be read.
+- Only the files in the table are looked at. There is no warning for `setup.py`, `setup.cfg`, `packages.config`, `PackageReference` in `Directory.Build.props`, `gems.rb` or Carthage. For Maven, Syft reads `pom.xml`, which names only direct dependencies.
+- The content of a lock file is hardly checked: an empty, damaged or outdated one goes unnoticed. For Swift, every package must be pinned by name.
+- One exact version is enough for a requirements file, although Syft skips its other entries. Files with `dev`, `docs`, `lint` or `test` as a word in the name do not count as lock files.
+- One `gradle.lockfile` with libraries of the app is enough for a whole Gradle build (a directory with a settings file). If only some of its app modules are locked, there is no warning about the others.
+- A package in a directory below a workspace root counts as part of the workspace, even if the workspace does not list it.
+- Directories such as `.git`, `node_modules`, `vendor`, `Pods`, `build`, `dist` and `target` are not searched, and symbolic links are not followed, except from a lock file to another file in the scanned directory.
+- The search ends at 24 levels of directories, 200000 entries, 64 MiB of paths or 256 MiB read. A warning says so if a limit is reached or a directory cannot be read.
 
 The search does not take Syft's `exclude` setting into account, so it can warn about a project that you left out on purpose.
 
@@ -79,7 +83,7 @@ The search does not take Syft's `exclude` setting into account, so it can warn a
 
 Syft does not read `build.gradle`, version catalogs (`libs.versions.toml`) or `verification-metadata.xml`. There are two ways to get the libraries of an Android app into the SBOM:
 
-- [Dependency locking](https://docs.gradle.org/current/userguide/dependency_locking.html): turn it on in the build file of the app module, write the lock file and commit it. Update it whenever dependencies change.
+- [Dependency locking](https://docs.gradle.org/current/userguide/dependency_locking.html): add this to the build file of the app module (the same in Kotlin and Groovy):
 
   ```kotlin
   dependencyLocking {
@@ -87,22 +91,37 @@ Syft does not read `build.gradle`, version catalogs (`libs.versions.toml`) or `v
   }
   ```
 
+  Then write the lock file, `app/gradle.lockfile` for a module named `app`, and commit it. The task covers only the project it is run for, so name the module. Run it again whenever dependencies change.
+
   ```sh
   ./gradlew :app:dependencies --write-locks
   ```
 
   The lock file also lists test libraries and build tools, and Syft puts them all into the SBOM.
-- The [CycloneDX Gradle plugin](https://github.com/CycloneDX/cyclonedx-gradle-plugin) creates an SBOM from the build itself. Pass its JSON file to `sbom inspect` and `vulns`.
+- The [CycloneDX Gradle plugin](https://github.com/CycloneDX/cyclonedx-gradle-plugin) creates an SBOM from the build itself. Version 3.6.1 needs Gradle 8.4 or later. Add it to the build file in the root directory:
+
+  ```kotlin
+  plugins {
+      id("org.cyclonedx.bom") version "3.6.1"
+  }
+  ```
+
+  Then create the SBOM and check it:
+
+  ```sh
+  ./gradlew cyclonedxBom
+  hullmark vulns build/reports/cyclonedx/bom.json
+  ```
 
 ### npm development dependencies
 
-Syft leaves out npm development dependencies (`devDependencies` and what only they need) by default. If you use a bundler, code from them can still end up in your product. When the SBOM contains npm packages, a note says so, unless `--quiet` is given or the variable is set. To include them:
+Syft leaves out npm development dependencies (`devDependencies` and what only they need) by default. If you use a bundler, code from them can still end up in your product. When the SBOM contains npm packages, or the directory an npm, Yarn, pnpm or Bun lock file, a note says so, unless `--quiet` is given. Set the variable below to `true` to include them, or to `false` to only hide the note:
 
 ```sh
 SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true hullmark sbom generate . -o sbom.cdx.json
 ```
 
-For a large Yarn monorepo we tried, Syft without this setting listed a slightly different set of packages on each run, and some packages needed at run time were missing. With the setting, three runs gave the same result.
+In our test with a large Yarn monorepo, Syft without this setting also missed some packages needed at run time, and the result varied between runs.
 
 ### Test projects and fixtures
 
@@ -111,10 +130,6 @@ Syft also reads lock files in test directories, so packages of test projects can
 ```sh
 SYFT_EXCLUDE='./tests/**' hullmark sbom generate . -o sbom.cdx.json
 ```
-
-### Licenses and direct dependencies
-
-`sbom inspect` often shows many components "without a license" and `unknown` direct dependencies for an SBOM from Syft. This is not a defect of your project: most lock files contain no licenses, and for some of them, such as `gradle.lockfile`, `Package.resolved` and `go.mod`, Syft writes no dependency graph.
 
 ## `sbom inspect`
 
@@ -127,7 +142,7 @@ Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 - the format and its version;
 - the number of components, and how many there are per ecosystem (package URL type), most common first;
 - components without a package URL or without a version: the count and the first 10 names. `UNKNOWN`, which Syft writes when it finds no version, counts as no version;
-- the number of components without any license;
+- the number of components without any license (often high for an SBOM from Syft, since most lock files contain no licenses);
 - the number of direct dependencies, or `unknown` if the SBOM does not say (see below);
 - warnings found while reading the SBOM.
 
@@ -141,7 +156,7 @@ Direct dependencies are the ones the SBOM's subject declares: the dependencies o
 
 For any other subject (a package, application, container, firmware or device) nothing is inferred. If it has no dependencies in the graph, the number is `unknown`; this includes a CycloneDX entry with an empty `dependsOn` list. An SPDX `DEPENDS_ON NONE` relationship of the subject, on the other hand, says that there are none, and the number is `0`.
 
-This is a heuristic, not information from the SBOM. If the graph is incomplete, a transitive dependency whose parents are missing is taken for a project and what it depends on is counted as direct. Syft writes no graph for some project types, such as `go.mod` and `requirements.txt`; there the number stays `unknown`.
+This is a heuristic, not information from the SBOM. If the graph is incomplete, a transitive dependency whose parents are missing is taken for a project and what it depends on is counted as direct. Syft writes no graph for some project types, such as `go.mod`, `gradle.lockfile`, `Package.resolved` and `requirements.txt`; there the number stays `unknown`.
 
 `FILE` must be a regular file; directories, FIFOs and devices are rejected. Files larger than `--max-size` (default 50 MiB) are rejected; the other [safety limits](../exit-codes.md) stay in force.
 

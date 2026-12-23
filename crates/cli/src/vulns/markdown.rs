@@ -22,6 +22,9 @@ pub(super) fn markdown(report: &VulnReport) -> String {
     if let Some(error) = &report.kev.error {
         let _ = writeln!(out, "> **CISA KEV flags unavailable:** {}\n", md(error));
     }
+    for gap in &report.sbom_gaps {
+        let _ = writeln!(out, "> **Warning:** {}\n", md(gap));
+    }
     if report.findings.is_empty() {
         if report.summary.checked > 0 {
             out.push_str("No known vulnerabilities in the checked components.\n");

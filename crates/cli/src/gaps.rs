@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use hullmark_core::escape_for_log_line;
-use hullmark_core::manifests::{MAX_DEPTH, MAX_ENTRIES, Manager, Search, Unlocked, find_unlocked};
+use hullmark_core::manifests::{
+    MAX_DEPTH, MAX_ENTRIES, MAX_READ, Manager, Search, Unlocked, find_unlocked,
+};
 use hullmark_core::sbom::{Ecosystem, Sbom};
 
 /// Syft's setting for npm development dependencies (Syft 1.57).
@@ -11,27 +13,33 @@ const NPM_DEV_ENV: &str = "SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES";
 
 /// Prints what `sbom`, which Syft made for `dir`, leaves out: warnings
 /// about projects without a lock file, also with `quiet`, because the
-/// vulnerability check says nothing about their dependencies, and a note
-/// about npm development dependencies.
-pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) {
-    for line in warnings(dir, &find_unlocked(dir)) {
-        eprintln!("{line}");
+/// vulnerability check cannot see their dependencies, and a note about npm
+/// development dependencies. Returns the warnings, escaped and without
+/// `warning: `.
+pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) -> Vec<String> {
+    let search = find_unlocked(dir);
+    let warnings = warnings(dir, &search);
+    for warning in &warnings {
+        eprintln!("warning: {warning}");
     }
     // Whoever has set the variable, to any value, knows about it.
     let decided = std::env::var_os(NPM_DEV_ENV).is_some_and(|v| !v.is_empty());
-    if !quiet && !decided && (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Npm) {
+    let npm = search.npm_lock || (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Npm);
+    if !quiet && !decided && npm {
         eprintln!(
-            "note: Syft leaves out npm development dependencies (devDependencies) by default; if your bundler ships any of them, set {NPM_DEV_ENV}=true to include them"
+            "note: Syft leaves out npm development dependencies (devDependencies) by default; if any of them end up in your product, set {NPM_DEV_ENV}=true to include them"
         );
     }
+    warnings
 }
 
 fn warnings(dir: &Path, search: &Search) -> Vec<String> {
     let mut lines: Vec<String> = search.unlocked.iter().map(warning).collect();
     if !search.complete {
         lines.push(format!(
-            "warning: {} was searched only in part for projects without a lock file (a directory cannot be read, or there are more than {MAX_ENTRIES} entries or {MAX_DEPTH} levels); the SBOM may lack dependencies of other projects",
-            escape_for_log_line(&dir.display().to_string())
+            "{} was searched only in part for projects without a lock file (unreadable directory, or over a limit such as {MAX_ENTRIES} entries, {MAX_DEPTH} levels or {} MiB read); the SBOM may lack more dependencies",
+            escape_for_log_line(&dir.display().to_string()),
+            MAX_READ / (1024 * 1024)
         ));
     }
     lines
@@ -45,7 +53,7 @@ fn warning(unlocked: &Unlocked) -> String {
         n => format!(" and {n} more projects"),
     };
     format!(
-        "warning: the SBOM does not include the {name} dependencies of {}{more}: {reason}. Vulnerabilities in them are not found. {fix}",
+        "the SBOM lacks {name} dependencies of {}{more}, so `hullmark vulns` cannot check them: {reason}. {fix}",
         escape_for_log_line(&unlocked.example.display().to_string())
     )
 }
@@ -55,53 +63,53 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
     match manager {
         Manager::Gradle => (
             "Gradle",
-            "Syft reads them only from gradle.lockfile, and there is none that lists the libraries of the app",
-            "Turn on dependency locking (https://docs.gradle.org/current/userguide/dependency_locking.html), or create the SBOM with the CycloneDX Gradle plugin (https://github.com/CycloneDX/cyclonedx-gradle-plugin) and pass that file to `hullmark vulns`.",
+            "Syft needs a gradle.lockfile, and none lists the libraries of the app",
+            "Turn on dependency locking: https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md#gradle-and-android",
         ),
         Manager::CocoaPods => (
             "CocoaPods",
-            "Syft reads them from Podfile.lock, which is missing",
-            "Run `pod install` to create it.",
+            "Syft needs Podfile.lock, which is missing",
+            "Run `pod install`.",
         ),
         Manager::Swift => (
             "Swift package",
-            "Syft reads them from Package.resolved, and there is none that lists all of them",
-            "Resolve the packages in Xcode or with `swift package resolve` to create it.",
+            "Syft needs a Package.resolved, and none lists all of them",
+            "Resolve the packages in Xcode or run `swift package resolve`.",
         ),
         Manager::Dart => (
             "Dart",
-            "Syft reads them from pubspec.lock, which is missing",
-            "Run `dart pub get` or `flutter pub get` to create it. If it lies above the scanned directory, scan that directory instead.",
+            "Syft needs pubspec.lock, which is missing",
+            "Run `dart pub get` or `flutter pub get`, or scan the directory that has the lock file.",
         ),
         Manager::Npm => (
             "npm",
-            "Syft reads them from package-lock.json, yarn.lock, pnpm-lock.yaml or bun.lock, and there is none",
-            "Install the packages with your package manager to create it. If it lies above the scanned directory, scan that directory instead.",
+            "Syft needs package-lock.json, yarn.lock, pnpm-lock.yaml or bun.lock, and there is none",
+            "Install the packages with your package manager, or scan the directory that has the lock file.",
         ),
         Manager::NuGet => (
             "NuGet",
-            "Syft reads them from packages.lock.json, which is missing",
-            "Set `RestorePackagesWithLockFile` to `true` in the project file and run `dotnet restore` to create it.",
+            "Syft needs packages.lock.json, which is missing",
+            "Set `RestorePackagesWithLockFile` to `true` in the project file and run `dotnet restore`.",
         ),
         Manager::Python => (
             "Python",
-            "Syft reads them from uv.lock, poetry.lock, pdm.lock, Pipfile.lock or requirements.txt with exact versions, and there is none",
-            "Create one with your package manager. If it lies above the scanned directory, scan that directory instead.",
+            "Syft needs uv.lock, poetry.lock, pdm.lock, Pipfile.lock or a requirements.txt with exact versions (==), and there is none",
+            "Create one with your package manager, or scan the directory that has it.",
         ),
         Manager::Composer => (
             "Composer",
-            "Syft reads them from composer.lock, which is missing",
-            "Run `composer update` to create it.",
+            "Syft needs composer.lock, which is missing",
+            "Run `composer update`.",
         ),
         Manager::Bundler => (
             "Bundler",
-            "Syft reads them from Gemfile.lock, which is missing",
-            "Run `bundle lock` to create it.",
+            "Syft needs Gemfile.lock, which is missing",
+            "Run `bundle lock`.",
         ),
         Manager::Cargo => (
             "Cargo",
-            "Syft reads them from Cargo.lock, which is missing",
-            "Run `cargo generate-lockfile` to create it. If it lies above the scanned directory, scan that directory instead.",
+            "Syft needs Cargo.lock, which is missing",
+            "Run `cargo generate-lockfile`, or scan the directory that has the lock file.",
         ),
     }
 }
@@ -120,11 +128,14 @@ mod tests {
         let line = warning(&unlocked);
         assert!(!line.contains(char::is_control), "{line}");
         assert!(!line.contains("##["), "{line}");
-        assert!(line.contains("package.json: Syft reads"), "{line}");
+        assert!(
+            line.contains("package.json, so `hullmark vulns` cannot"),
+            "{line}"
+        );
         unlocked.others = 1;
-        assert!(warning(&unlocked).contains("package.json and 1 more project: "));
+        assert!(warning(&unlocked).contains("package.json and 1 more project, so "));
         unlocked.others = 2;
-        assert!(warning(&unlocked).contains("package.json and 2 more projects: "));
+        assert!(warning(&unlocked).contains("package.json and 2 more projects, so "));
     }
 
     #[test]
@@ -132,11 +143,12 @@ mod tests {
         let mut search = Search {
             unlocked: Vec::new(),
             complete: true,
+            npm_lock: false,
         };
         assert!(warnings(Path::new("app"), &search).is_empty());
         search.complete = false;
         let lines = warnings(Path::new("app"), &search);
         assert_eq!(lines.len(), 1);
-        assert!(lines[0].starts_with("warning: app was searched only in part"));
+        assert!(lines[0].starts_with("app was searched only in part"));
     }
 }

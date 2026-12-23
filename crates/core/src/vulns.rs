@@ -370,6 +370,10 @@ pub struct VulnReport {
     pub not_checked: Vec<NotChecked>,
     /// Warnings from the lookup, escaped for the terminal.
     pub warnings: Vec<String>,
+    /// The first of `warnings`, about dependencies that the SBOM lacks: see
+    /// [`VulnReport::add_sbom_gaps`].
+    #[serde(skip)]
+    pub sbom_gaps: Vec<String>,
 }
 
 impl VulnReport {
@@ -439,7 +443,17 @@ impl VulnReport {
             findings,
             not_checked,
             warnings: report.warnings.clone(),
+            sbom_gaps: Vec::new(),
         }
+    }
+
+    /// Adds warnings about dependencies that the SBOM lacks, escaped for the
+    /// terminal, before the other `warnings`. The Markdown and SARIF reports
+    /// show them too: without them, a report on an incomplete SBOM looks
+    /// clean.
+    pub fn add_sbom_gaps(&mut self, gaps: &[String]) {
+        self.warnings.splice(0..0, gaps.iter().cloned());
+        self.sbom_gaps.extend_from_slice(gaps);
     }
 
     /// Whether any of `fail_on` is reached by a record that is not

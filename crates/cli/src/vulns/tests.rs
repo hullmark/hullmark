@@ -147,7 +147,7 @@ fn run_with(fake: &Fake, argv: &[&str], cache: Option<&Path>) -> Output {
     }
     let path = Path::new(ROOT).join(SBOM);
     let (sbom, _) = Sbom::read_file(&path, &Limits::default()).unwrap();
-    check(&client, &sbom, vulns, &settings).unwrap()
+    check(&client, &sbom, &[], vulns, &settings).unwrap()
 }
 
 fn run(fake: &Fake, argv: &[&str]) -> Output {
@@ -222,7 +222,7 @@ fn fail_on_thresholds() {
         let settings = resolve(&cli.global, &Config::default()).unwrap();
         let client = Client::with_transport(Box::new(fake), false).with_sleep(|_| {});
         let (sbom, _) = Sbom::read_file(&Path::new(ROOT).join(SBOM), &Limits::default()).unwrap();
-        let out = check(&client, &sbom, vulns, &settings).unwrap();
+        let out = check(&client, &sbom, &[], vulns, &settings).unwrap();
         assert_eq!(exit(&out), code, "{flags:?}");
         if flags[1] != "kev" {
             assert!(
@@ -299,7 +299,7 @@ fn check_argv(fake: Fake, argv: &[&str], sbom: &Path) -> Output {
     let settings = resolve(&cli.global, &Config::default()).unwrap();
     let client = Client::with_transport(Box::new(fake), settings.offline).with_sleep(|_| {});
     let (sbom, _) = Sbom::read_file(sbom, &Limits::default()).unwrap();
-    check(&client, &sbom, vulns, &settings).unwrap()
+    check(&client, &sbom, &[], vulns, &settings).unwrap()
 }
 
 #[test]
@@ -754,7 +754,7 @@ fn golden_projects_match_the_lookup() {
         let settings = resolve(&cli.global, &Config::default()).unwrap();
         let client = Client::with_transport(Box::new(Golden::load(project)), false);
         let (sbom, _) = Sbom::read_file(&file, &Limits::default()).unwrap();
-        let out = check(&client, &sbom, vulns, &settings).unwrap();
+        let out = check(&client, &sbom, &[], vulns, &settings).unwrap();
         let shown: BTreeSet<&str> = (out.stdout.lines())
             .filter_map(|l| l.strip_prefix("      \"id\": \"")?.strip_suffix("\","))
             .collect();
