@@ -122,7 +122,31 @@ impl From<FormatArg> for OutputFormat {
     }
 }
 
+/// Stack of the thread that does the work. The parser limits the length of
+/// a dotted key and the depth of inline tables to 80 each, but together
+/// they give values more than 6000 levels deep, which are read and freed
+/// recursively. That takes up to 32 MiB in a debug build; the main thread
+/// has 8 MiB on Linux and 1 MiB on Windows.
+const STACK_SIZE: usize = 64 * 1024 * 1024;
+
 fn main() -> ExitCode {
+    let worker = std::thread::Builder::new()
+        // Panic messages name the thread.
+        .name("main".to_owned())
+        .stack_size(STACK_SIZE)
+        .spawn(run_program);
+    match worker {
+        Ok(worker) => worker
+            .join()
+            // The panic was already reported in the thread.
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        // For example, under a tight memory limit. Only extremely nested
+        // files need the larger stack.
+        Err(_) => run_program(),
+    }
+}
+
+fn run_program() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
     if let Err(err) = check_arguments(&args) {
         eprint!("{}", err.report());
