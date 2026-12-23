@@ -30,7 +30,7 @@ use sha2::{Digest, Sha256};
 
 use super::{MAX_HEADER_VALUE, Method, Request, Response, is_reserved};
 use crate::error::{Error, Result};
-use crate::file::{ReadError, read_limited_with_metadata};
+use crate::file::{ReadError, random, read_limited_with_metadata};
 
 /// How long a cached response is used without asking the server again
 /// (24 hours).
@@ -116,13 +116,6 @@ impl Cache {
             uid: OnceLock::new(),
             swept: AtomicBool::new(false),
         }
-    }
-
-    /// Sets how long an entry is used without asking the server again.
-    #[must_use]
-    pub fn with_ttl(mut self, ttl: Duration) -> Self {
-        self.ttl = ttl;
-        self
     }
 
     /// Replaces the clock (by default [`SystemTime::now`]).
@@ -502,19 +495,6 @@ fn create_temp(dir: &Path, name: &str) -> std::io::Result<(PathBuf, File)> {
         }
     }
     Err(last)
-}
-
-/// A hard-to-guess number without a random number crate: the time in
-/// nanoseconds and `n`, hashed with the random keys of `RandomState`.
-fn random(n: u32) -> u64 {
-    use std::hash::{BuildHasher, Hasher};
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let mut hasher = std::hash::RandomState::new().build_hasher();
-    hasher.write_u128(nanos);
-    hasher.write_u32(n);
-    hasher.finish()
 }
 
 /// Whether `name` has the form [`create_temp`] uses:

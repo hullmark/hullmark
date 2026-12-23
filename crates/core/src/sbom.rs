@@ -4,7 +4,7 @@
 //! [`crate::escape_for_terminal`] (or the Markdown/HTML equivalent) before
 //! rendering.
 //!
-//! [`Sbom::from_json_bytes`] reads CycloneDX JSON documents.
+//! [`Sbom::from_json_bytes`] reads CycloneDX and SPDX JSON documents.
 
 mod cyclonedx;
 mod graph;

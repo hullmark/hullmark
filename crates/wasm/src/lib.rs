@@ -7,11 +7,3 @@
 pub fn core_version() -> &'static str {
     hullmark_core::VERSION
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn reports_core_version() {
-        assert_eq!(super::core_version(), hullmark_core::VERSION);
-    }
-}

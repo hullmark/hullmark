@@ -13,8 +13,8 @@ use hullmark_core::net::{
     TransportError,
 };
 use hullmark_core::osv::{
-    self, MAX_BATCH_QUERIES, MAX_MATCHES, MAX_PAGES, Options, QUERYBATCH_URL, Report, SkipReason,
-    VULNS_URL,
+    self, Event, Finding, MAX_BATCH_QUERIES, MAX_MATCHES, MAX_PAGES, Options, QUERYBATCH_URL,
+    Report, SkipReason, VULNS_URL, Vulnerability,
 };
 use hullmark_core::purl::Purl;
 use hullmark_core::sbom::{Component, Product, Sbom};
@@ -27,6 +27,24 @@ const REDOS: &str = "GHSA-29mw-wpgm-hmr9";
 #[allow(clippy::unwrap_used)]
 fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(Path::new(FIXTURES).join(name)).unwrap()
+}
+
+/// Indices of the components `finding` affects, sorted, without duplicates.
+fn affected_components(report: &Report, finding: &Finding) -> Vec<usize> {
+    let mut components: Vec<usize> = (finding.packages.iter())
+        .flat_map(|p| report.packages[*p].components.iter().copied())
+        .collect();
+    components.sort_unstable();
+    components.dedup();
+    components
+}
+
+/// Whether a range of `vuln` names `version` as fixed.
+fn has_fix(vuln: &Vulnerability, version: &str) -> bool {
+    (vuln.affected.iter())
+        .flat_map(|a| &a.ranges)
+        .flat_map(|r| &r.events)
+        .any(|e| matches!(e, Event::Fixed(v) if v == version))
 }
 
 type Reply = Result<Response, TransportError>;
@@ -208,11 +226,11 @@ fn check_lodash_report(report: &Report) {
     for finding in &report.findings {
         // One finding per vulnerability, listing every affected package.
         assert_eq!(finding.packages, [1, 2], "{}", finding.vulnerability.id);
-        assert_eq!(report.components(finding), [0, 3, 6]);
+        assert_eq!(affected_components(report, finding), [0, 3, 6]);
     }
     let injection = &report.findings[1].vulnerability;
     assert_eq!(injection.aliases, ["CVE-2021-23337"]);
-    assert_eq!(injection.fixed_versions(), ["4.17.21"]);
+    assert!(has_fix(injection, "4.17.21"));
     let skipped: Vec<(usize, SkipReason)> = (report.skipped.iter())
         .map(|s| (s.component, s.reason))
         .collect();
@@ -763,7 +781,7 @@ fn dropped_values_are_warnings() {
             ),
         );
     let report = run(&fake.client(false), vec![component("pkg:npm/a@1.0.0")]).unwrap();
-    assert_eq!(report.findings[0].vulnerability.severity_text(), "unknown");
+    assert_eq!(report.findings[0].vulnerability.cvss(), None);
     assert_eq!(report.warnings.len(), 2, "{:?}", report.warnings);
 }
 
@@ -977,7 +995,7 @@ fn live_lodash_lookup() {
             .any(|a| a == "CVE-2021-23337")
     );
     assert!(finding.vulnerability.cvss().is_some());
-    assert!(finding.vulnerability.fixed_versions().contains(&"4.17.21"));
+    assert!(has_fix(&finding.vulnerability, "4.17.21"));
 }
 
 /// Every purl type with an OSV ecosystem is accepted in one batch, and
@@ -1003,7 +1021,7 @@ fn live_ecosystems() {
     assert!(report.skipped.is_empty());
     assert_eq!(report.checked, purls.len());
     let mut affected: Vec<usize> = (report.findings.iter())
-        .flat_map(|f| report.components(f))
+        .flat_map(|f| affected_components(&report, f))
         .collect();
     affected.sort_unstable();
     affected.dedup();

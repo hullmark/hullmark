@@ -70,6 +70,8 @@ fn version_exits_with_0_and_shows_commit_and_date() {
     );
     // build.rs validates the full YYYY-MM-DD shape.
     assert!(date == "unknown" || date.len() == 10, "{stdout}");
+    // The User-Agent and SARIF output use the version of the core crate.
+    assert_eq!(hullmark_core::VERSION, env!("CARGO_PKG_VERSION"));
 }
 
 #[test]

@@ -8,9 +8,9 @@
 ///
 /// Temporal and environmental metrics may follow; they do not change the
 /// base score, but unknown or repeated metric names make the vector
-/// invalid. Both versions use the rounding of CVSS 3.1 (`Roundup`, section
-/// 7.4), which avoids floating-point errors; CVSS 3.0 calculators round up
-/// directly and may give 0.1 more in rare cases.
+/// invalid. Both versions use the rounding of CVSS 3.1 (`Roundup`,
+/// Appendix A), which avoids floating-point errors; CVSS 3.0 calculators
+/// round up directly and may give 0.1 more in rare cases.
 pub fn base_score_v3(vector: &str) -> Option<u8> {
     let metrics =
         (vector.strip_prefix("CVSS:3.1/")).or_else(|| vector.strip_prefix("CVSS:3.0/"))?;
@@ -114,7 +114,6 @@ pub fn base_score_v3(vector: &str) -> Option<u8> {
 /// tenths that is at least `x`, computed on integers.
 fn roundup(x: f64) -> u8 {
     // `x` is between 0 and 10, so these conversions cannot overflow.
-    #[allow(clippy::cast_possible_truncation)] // see above
     let int_input = (x * 100_000.0).round() as i64;
     let tenths = if int_input % 10_000 == 0 {
         int_input / 10_000

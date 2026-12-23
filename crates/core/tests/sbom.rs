@@ -498,6 +498,13 @@ fn broken_input_is_an_error() {
         let err = parse(bytes).unwrap_err();
         assert!(matches!(err, Error::SbomUnsupported { .. }), "{err:?}");
     }
+    let xml = parse(b"<bom/>").unwrap_err().to_string();
+    assert_eq!(xml, "unsupported SBOM: XML; export the SBOM as JSON");
+    let tag_value = parse(b"SPDXVersion: SPDX-2.3\n").unwrap_err().to_string();
+    assert_eq!(
+        tag_value,
+        "unsupported SBOM: SPDX tag-value; export the SBOM as JSON"
+    );
 }
 
 #[test]

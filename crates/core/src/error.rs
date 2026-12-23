@@ -68,8 +68,7 @@ pub enum Error {
     /// An SBOM exceeds a safety limit (see [`crate::sbom::Limits`]).
     #[error("SBOM exceeds the limit of {limit} {what}")]
     SbomTooLarge {
-        /// What is limited: `bytes`, `components` or
-        /// `levels of nested components`.
+        /// What is limited, such as `bytes` or `components`.
         what: &'static str,
         /// The limit.
         limit: usize,

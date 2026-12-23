@@ -38,8 +38,6 @@ fn parses_a_record_and_ignores_unknown_fields() {
     let cvss = vuln.cvss().unwrap();
     assert_eq!(cvss.version, "3.1");
     assert_eq!(cvss.vector, "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H");
-    assert_eq!(vuln.severity_text(), cvss.vector);
-    assert_eq!(vuln.fixed_versions(), ["4.17.21"]);
     assert_eq!(vuln.affected.len(), 2);
     let package = vuln.affected[0].package.as_ref().unwrap();
     assert_eq!(
@@ -97,11 +95,9 @@ fn a_minimal_record_has_unknown_severity() {
     let vuln = parse(br#"{"id":"PYSEC-2021-1"}"#, "PYSEC-2021-1");
     assert!(vuln.aliases.is_empty() && vuln.affected.is_empty());
     assert_eq!(vuln.cvss(), None);
-    assert_eq!(vuln.severity_text(), "unknown");
-    assert!(vuln.fixed_versions().is_empty());
     let ubuntu = r#"{"id":"UBUNTU-CVE-2024-1","severity":[{"type":"Ubuntu","score":"medium"}]}"#;
     let vuln = parse(ubuntu.as_bytes(), "UBUNTU-CVE-2024-1");
-    assert_eq!(vuln.severity_text(), "unknown");
+    assert_eq!(vuln.cvss(), None);
 }
 
 #[test]
@@ -185,7 +181,7 @@ fn invalid_cvss_vectors_are_dropped_with_a_warning() {
         assert_eq!(cvss_version(kind, score), None, "{score}");
         let parsed = parse_vulnerability(&with_severity(kind, score), "X-1").unwrap();
         assert!(parsed.vulnerability.severity.is_empty(), "{score}");
-        assert_eq!(parsed.vulnerability.severity_text(), "unknown");
+        assert_eq!(parsed.vulnerability.cvss(), None);
         assert_eq!(parsed.warnings.len(), 1, "{score}");
         let warning = &parsed.warnings[0];
         assert!(warning.starts_with("X-1: dropped invalid `"), "{warning}");

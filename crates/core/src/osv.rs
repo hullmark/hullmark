@@ -120,20 +120,6 @@ pub struct Report {
     pub warnings: Vec<String>,
 }
 
-impl Report {
-    /// Indices of the components `finding` affects, sorted, without
-    /// duplicates.
-    pub fn components(&self, finding: &Finding) -> Vec<usize> {
-        let mut components: Vec<usize> = (finding.packages.iter())
-            .filter_map(|p| self.packages.get(*p))
-            .flat_map(|p| p.components.iter().copied())
-            .collect();
-        components.sort_unstable();
-        components.dedup();
-        components
-    }
-}
-
 /// A package URL that was looked up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LookedUp {
@@ -148,8 +134,7 @@ pub struct LookedUp {
 pub struct Finding {
     /// The OSV record.
     pub vulnerability: Vulnerability,
-    /// Indices into [`Report::packages`], sorted; see
-    /// [`Report::components`] for the components.
+    /// Indices into [`Report::packages`], which list the components; sorted.
     pub packages: Vec<usize>,
 }
 
@@ -321,26 +306,6 @@ impl Vulnerability {
                 })
             })
             .max_by_key(|c| c.version)
-    }
-
-    /// The CVSS vector from [`Vulnerability::cvss`], or `unknown`.
-    pub fn severity_text(&self) -> &str {
-        self.cvss().map_or("unknown", |c| c.vector)
-    }
-
-    /// Versions named as `fixed` in any range, sorted, without duplicates.
-    pub fn fixed_versions(&self) -> Vec<&str> {
-        let mut fixed: Vec<&str> = (self.affected.iter())
-            .flat_map(|a| &a.ranges)
-            .flat_map(|r| &r.events)
-            .filter_map(|e| match e {
-                Event::Fixed(v) => Some(v.as_str()),
-                _ => None,
-            })
-            .collect();
-        fixed.sort_unstable();
-        fixed.dedup();
-        fixed
     }
 
     /// An estimate of the memory this record holds, in bytes: the length of
