@@ -73,11 +73,13 @@ jobs:
     name: build (${{ matrix.target }})
     needs: prepare
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Windows compiles two tools first.
+    timeout-minutes: 45
     permissions:
       contents: read
     strategy:
-      fail-fast: true
+      # Show the result for every target; the later jobs need all of them.
+      fail-fast: false
       matrix:
         include:
           - { target: x86_64-unknown-linux-musl,  os: ubuntu-24.04,     run: true }
@@ -103,8 +105,13 @@ jobs:
         if: contains(matrix.target, 'linux-musl')
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        if: ${{ !contains(matrix.target, 'windows') }}
         with:
           tool: cargo-auditable@0.7.7,cargo-audit@0.23.0
+      # install-action needs unzip, which the Windows runner does not have.
+      - name: Install the cargo tools on Windows
+        if: contains(matrix.target, 'windows')
+        run: cargo install --locked cargo-auditable@0.7.7 cargo-audit@0.23.0
       - name: Build
         run: |
           set -euo pipefail
