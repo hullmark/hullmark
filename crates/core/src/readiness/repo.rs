@@ -56,6 +56,9 @@ pub enum ProblemKind {
     SecurityTxt(security_txt::Problem),
     /// The path, or a symbolic link on it, leads outside the repository.
     OutsideRepository,
+    /// The system did not say where the opened file lies, so it may be
+    /// outside the repository. On Linux this needs `/proc`.
+    LocationUnknown,
     /// A symbolic link on the path points to nothing.
     BrokenLink,
     /// A directory, FIFO, device or socket, not a regular file.
@@ -181,22 +184,27 @@ impl Repo {
         // `real` has no links left; a final link swapped in now is refused.
         // A directory on the path can still be swapped for a link between
         // the check and the open: on Linux the opened file's own path
-        // (from /proc) must be inside the repository; elsewhere the path
-        // is resolved again after reading, which is only best effort.
-        let outside = std::cell::Cell::new(false);
-        let verify = |file: &std::fs::File| {
-            let inside = opened_inside(file, &self.root);
-            outside.set(!inside);
-            inside
+        // (from /proc) must be known and inside the repository; elsewhere
+        // the path is resolved again after reading, which is only best
+        // effort.
+        let refused = std::cell::Cell::new(None);
+        let verify = |file: &std::fs::File| match opened_inside(file, &self.root) {
+            Ok(()) => true,
+            Err(problem) => {
+                refused.set(Some(problem));
+                false
+            }
         };
-        match read_limited_verified(&real, MAX_CHECKED_FILE_SIZE, false, verify) {
-            Ok(_) if outside.get() => Err(ProblemKind::OutsideRepository),
+        let read = read_limited_verified(&real, MAX_CHECKED_FILE_SIZE, false, verify);
+        if let Some(problem) = refused.take() {
+            return Err(problem);
+        }
+        match read {
             Ok((bytes, _)) => match std::fs::canonicalize(&real) {
                 Ok(again) if again == real && again.starts_with(&self.root) => Ok(Some(bytes)),
                 Ok(_) => Err(ProblemKind::OutsideRepository),
                 Err(e) => Err(ProblemKind::Unreadable(e.kind())),
             },
-            Err(ReadError::Changed) if outside.get() => Err(ProblemKind::OutsideRepository),
             Err(ReadError::NotFound) => Ok(None),
             Err(ReadError::NotRegular) => Err(ProblemKind::NotRegular),
             Err(ReadError::TooLarge) => Err(ProblemKind::TooLarge),
@@ -208,21 +216,30 @@ impl Repo {
     }
 }
 
-/// Whether the opened file lies inside `root`, by the path the kernel has
-/// for the open file. Without `/proc` (or on other systems) this cannot
-/// be checked and the caller's checks of the path name have to do.
+/// Checks that the opened file lies inside `root`, by the path the kernel
+/// has for the open file. If that path cannot be read (for example because
+/// `/proc` is not mounted), the file is refused.
 #[cfg(target_os = "linux")]
-fn opened_inside(file: &std::fs::File, root: &Path) -> bool {
+fn opened_inside(file: &std::fs::File, root: &Path) -> Result<(), ProblemKind> {
     use std::os::fd::AsRawFd;
-    match std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())) {
-        Ok(path) => path.starts_with(root),
-        Err(_) => true,
+    let link = format!("/proc/self/fd/{}", file.as_raw_fd());
+    location_inside(std::fs::read_link(link), root)
+}
+
+#[cfg(target_os = "linux")]
+fn location_inside(location: std::io::Result<PathBuf>, root: &Path) -> Result<(), ProblemKind> {
+    match location {
+        Ok(path) if path.starts_with(root) => Ok(()),
+        Ok(_) => Err(ProblemKind::OutsideRepository),
+        Err(_) => Err(ProblemKind::LocationUnknown),
     }
 }
 
+/// Other systems have no such path: the caller's checks of the path name
+/// have to do.
 #[cfg(not(target_os = "linux"))]
-fn opened_inside(_file: &std::fs::File, _root: &Path) -> bool {
-    true
+fn opened_inside(_file: &std::fs::File, _root: &Path) -> Result<(), ProblemKind> {
+    Ok(())
 }
 
 /// Whether an error means that a path does not exist: a missing file or a
@@ -331,4 +348,29 @@ fn contains(haystack: &[u8], needle: &[u8], ignore_case: bool) -> bool {
                 w == needle
             }
         })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_with_an_unknown_location_is_refused() {
+        let root = Path::new("/repo");
+        assert_eq!(location_inside(Ok("/repo/a.md".into()), root), Ok(()));
+        for outside in ["/repo-2/a.md", "/etc/passwd", "(unreachable)/repo/a.md"] {
+            assert_eq!(
+                location_inside(Ok(outside.into()), root),
+                Err(ProblemKind::OutsideRepository),
+                "{outside}"
+            );
+        }
+        for kind in [ErrorKind::NotFound, ErrorKind::PermissionDenied] {
+            assert_eq!(
+                location_inside(Err(kind.into()), root),
+                Err(ProblemKind::LocationUnknown),
+                "{kind}"
+            );
+        }
+    }
 }

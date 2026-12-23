@@ -361,6 +361,19 @@ fn builtin() -> RuleSet {
     RuleSet::builtin().unwrap()
 }
 
+/// A paid product made available in the EU by its manufacturer.
+const PAID_EU: &[(&str, &str)] = &[
+    ("scope.digital-element", "yes"),
+    ("scope.data-connection", "yes"),
+    ("scope.eu-market", "yes"),
+    ("scope.commercial-activity", "paid"),
+    ("scope.web-only", "no"),
+    ("scope.sector-exclusion", "none"),
+    ("scope.other-exclusions", "none"),
+    ("scope.manufacturer-role", "manufacturer"),
+    ("scope.placed-before-2027", "new-versions"),
+];
+
 fn answers(pairs: &[(&str, &str)]) -> Answers {
     pairs
         .iter()
@@ -386,20 +399,12 @@ fn report_scores_the_builtin_rules() {
     assert_eq!(empty.percent(), 0);
     assert_eq!(empty.context.len(), 15);
 
-    let mut given = answers(&[
-        ("scope.digital-element", "yes"),
-        ("scope.data-connection", "yes"),
-        ("scope.eu-market", "yes"),
-        ("scope.commercial-activity", "paid"),
-        ("scope.web-only", "no"),
-        ("scope.sector-exclusion", "none"),
-        ("scope.other-exclusions", "none"),
-        ("scope.manufacturer-role", "manufacturer"),
-        ("scope.placed-before-2027", "new-versions"),
+    let more = [
         ("vuln.testing", "yes"),
         ("annex1.secure-by-default", "not-applicable"),
         ("docs.declaration-of-conformity", "planned"),
-    ]);
+    ];
+    let mut given = answers(&[PAID_EU, &more].concat());
     let report = readiness::evaluate(&rules, &given, &repo, now());
     assert_eq!(report.applicable_count(), 30);
     assert!(report.unknown.is_empty());
@@ -455,4 +460,42 @@ fn report_scores_the_builtin_rules() {
     assert_eq!(saas.applicable_count(), 0);
     assert_eq!(saas.not_applicable, 30);
     assert_eq!(saas.percent(), 100);
+}
+
+/// Every built-in question with "Not applicable": a gap that names the
+/// risk assessment unless that question is answered "yes".
+#[test]
+#[allow(clippy::unwrap_used)]
+fn not_applicable_without_a_risk_assessment_is_a_gap() {
+    let dir = TestDir::new();
+    let repo = Repo::open(&dir.repo()).unwrap();
+    let rules = builtin();
+    let ids: Vec<&str> = rules
+        .rules()
+        .iter()
+        .filter(|r| r.answers.iter().any(|a| a.id == "not-applicable"))
+        .map(|r| r.id.as_str())
+        .collect();
+    assert_eq!(ids.len(), 6, "{ids:?}");
+    let mut given = answers(PAID_EU);
+    for id in &ids {
+        given.insert((*id).to_owned(), "not-applicable".to_owned());
+    }
+    for assessment in [None, Some("no"), Some("partial"), Some("yes")] {
+        given.remove("risk.assessment-documented");
+        if let Some(answer) = assessment {
+            given.insert("risk.assessment-documented".to_owned(), answer.to_owned());
+        }
+        let report = readiness::evaluate(&rules, &given, &repo, now());
+        for id in &ids {
+            let met = report.met.iter().any(|i| i.rule.id == *id);
+            assert_eq!(met, assessment == Some("yes"), "{id} {assessment:?}");
+            let gap = report.gaps.iter().find(|i| i.rule.id == *id);
+            let expected = (!met).then(|| Status::GapRequires {
+                answer: "not-applicable".to_owned(),
+                question: "risk.assessment-documented".to_owned(),
+            });
+            assert_eq!(gap.map(|i| i.status.clone()), expected, "{id}");
+        }
+    }
 }
