@@ -18,11 +18,10 @@ mod ureq_transport;
 
 pub use cache::{Cache, CacheLocation, CacheSource, DEFAULT_TTL};
 
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
 use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
+use crate::file::random;
 use crate::text::{escape_for_terminal, snippet};
 
 /// The hosts `hullmark` may contact. See `docs/privacy.md`.
@@ -393,7 +392,7 @@ impl Client {
     ///   file is not an error: it is treated as missing.
     /// - The errors of [`Client::send`].
     pub fn get(&self, request: &Request) -> Result<Fetched> {
-        self.get_with(request, |_, _| Ok(()))
+        self.get_checked(request, |_, _| Ok(Checked::Store(())))
             .map(|((), fetched)| fetched)
     }
 
@@ -411,25 +410,12 @@ impl Client {
     /// by `parse`), so that `parse` can compare the two; it is `None` for
     /// cached data, without a cache and when nothing was cached.
     ///
-    /// # Errors
-    /// The errors of [`Client::get`] and those returned by `parse`.
-    pub fn get_with<T>(
-        &self,
-        request: &Request,
-        parse: impl Fn(&Response, Option<&Response>) -> Result<T>,
-    ) -> Result<(T, Fetched)> {
-        self.get_checked(request, |response, previous| {
-            parse(response, previous).map(Checked::Store)
-        })
-    }
-
-    /// Like [`Client::get_with`], but `parse` can also decide to keep the
-    /// cached response: with [`Checked::KeepCached`] for a response from
-    /// the network, that response is not stored, and the returned
-    /// [`Fetched`] holds the cached response it was compared with, with
-    /// its age, as [`Origin::Cache`]. Without a cached response to keep,
-    /// [`Checked::KeepCached`] only means that the response from the
-    /// network is not stored. For cached data both variants mean the same.
+    /// With [`Checked::KeepCached`] for a response from the network, that
+    /// response is not stored, and the returned [`Fetched`] holds the
+    /// cached response it was compared with, with its age, as
+    /// [`Origin::Cache`]. Without a cached response to keep, it only means
+    /// that the response from the network is not stored. For cached data
+    /// both variants mean the same.
     ///
     /// # Errors
     /// The errors of [`Client::get`] and those returned by `parse`.
@@ -578,7 +564,7 @@ impl Client {
                 Ok(response) => response,
                 Err(TransportError::Connect(reason)) if !connect_retried => {
                     connect_retried = true;
-                    if self.wait(start, retry_delay(1, None, random())) {
+                    if self.wait(start, retry_delay(1, None, random(1))) {
                         continue;
                     }
                     return Err(transport_error(
@@ -600,7 +586,7 @@ impl Client {
             let retryable = status == 429 || (500..=599).contains(&status);
             if retryable
                 && attempt < MAX_ATTEMPTS
-                && self.wait(start, retry_delay(attempt, retry_after, random()))
+                && self.wait(start, retry_delay(attempt, retry_after, random(attempt)))
             {
                 attempt += 1;
                 continue;
@@ -689,13 +675,6 @@ fn retry_delay(attempt: u32, retry_after: Option<u64>, random: u64) -> Option<Du
             Some(delay.min(MAX_RETRY_DELAY))
         }
     }
-}
-
-/// A random number for jitter, from the hasher keys std seeds per process.
-fn random() -> u64 {
-    let mut hasher = RandomState::new().build_hasher();
-    hasher.write_u64(0);
-    hasher.finish()
 }
 
 /// Keeps a response header if it is listed in [`KEPT_HEADERS`].

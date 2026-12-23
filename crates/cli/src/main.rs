@@ -126,7 +126,7 @@ fn main() -> ExitCode {
     }
     let no_color_env = std::env::var_os("NO_COLOR");
     match parse(args, no_color_env.as_deref()) {
-        Ok(cli) => match run(&cli, no_color_env.as_deref()) {
+        Ok(cli) => match run(&cli) {
             Ok(exit) => exit.into(),
             Err(err) => {
                 eprint!("{}", err.report());
@@ -192,13 +192,13 @@ fn parse(args: Vec<OsString>, no_color_env: Option<&OsStr>) -> Result<Cli, clap:
     Cli::from_arg_matches(&matches)
 }
 
-fn run(cli: &Cli, no_color_env: Option<&OsStr>) -> Result<Exit, CliError> {
+fn run(cli: &Cli) -> Result<Exit, CliError> {
     let file = match &cli.global.config {
         Some(path) => Config::load(path)?,
         // An empty path means the current directory.
         None => Config::discover_in(Path::new(""))?.unwrap_or_default(),
     };
-    let settings = settings::resolve(&cli.global, &file, no_color_env)?;
+    let settings = settings::resolve(&cli.global, &file)?;
     if settings.format == OutputFormat::Sarif && !matches!(cli.command, Command::Vulns(_)) {
         return Err(CliError::FormatNotSupported(cli.command.name(), "sarif"));
     }

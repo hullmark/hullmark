@@ -86,20 +86,11 @@ impl RuleSet {
         build(entries, Vec::new(), Path::new("rules/cra"))
     }
 
-    /// Reads the rules from the `*.toml` files directly in `dir`, without
-    /// the built-in rules. The suffix is matched in any letter case; files
-    /// whose names start with `.`, other files and subdirectories are
-    /// ignored.
-    ///
-    /// # Errors
-    /// See [`RuleSet::with_overrides`].
-    pub fn load_dir(dir: &Path) -> Result<Self> {
-        build(read_dir(dir)?, Vec::new(), dir)
-    }
-
     /// Adds the rules from the `*.toml` files directly in `dir`. A rule
     /// with the id of an existing rule replaces it, and its id is listed in
-    /// [`RuleSet::overridden`]. Symbolic links to files are not followed.
+    /// [`RuleSet::overridden`]. The suffix is matched in any letter case;
+    /// files whose names start with `.`, other files and subdirectories are
+    /// ignored.
     ///
     /// # Errors
     /// - [`Error::RulesDir`] if `dir` does not exist or is not a directory;

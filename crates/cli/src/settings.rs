@@ -16,8 +16,6 @@ pub enum Verbosity {
 }
 
 /// Settings after merging flags, the configuration file and defaults.
-// Fields are read by subcommands once they are implemented.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub format: OutputFormat,
@@ -26,7 +24,6 @@ pub struct Settings {
     pub offline_source: Option<OfflineSource>,
     /// `--cache-dir`, else the system's; `None` with `--no-cache`.
     pub cache: Option<CacheLocation>,
-    pub color: bool,
     pub verbosity: Verbosity,
 }
 
@@ -35,11 +32,7 @@ pub struct Settings {
 ///
 /// Fails if `--no-cache` meets offline mode from the file (the flags
 /// themselves conflict in clap): offline mode reads only the cache.
-pub fn resolve(
-    args: &GlobalArgs,
-    file: &Config,
-    no_color_env: Option<&OsStr>,
-) -> Result<Settings, CliError> {
+pub fn resolve(args: &GlobalArgs, file: &Config) -> Result<Settings, CliError> {
     let offline_source = if args.offline {
         Some(OfflineSource::Flag)
     } else if file.offline == Some(true) {
@@ -64,7 +57,6 @@ pub fn resolve(
             (Some(dir), false) => Some(CacheLocation::Flag(dir.clone())),
             (None, false) => Some(CacheLocation::System),
         },
-        color: color_enabled(args.no_color, no_color_env),
         verbosity: if args.quiet {
             Verbosity::Quiet
         } else {
@@ -95,12 +87,11 @@ mod tests {
 
     #[test]
     fn defaults_without_flags_or_file() {
-        let s = resolve(&GlobalArgs::default(), &Config::default(), None).unwrap();
+        let s = resolve(&GlobalArgs::default(), &Config::default()).unwrap();
         assert_eq!(s.format, OutputFormat::Table);
         assert!(!s.offline);
         assert_eq!(s.offline_source, None);
         assert_eq!(s.cache, Some(CacheLocation::System));
-        assert!(s.color);
         assert_eq!(s.verbosity, Verbosity::Normal);
     }
 
@@ -110,7 +101,7 @@ mod tests {
             format: Some(OutputFormat::Markdown),
             offline: Some(true),
         };
-        let s = resolve(&GlobalArgs::default(), &file, None).unwrap();
+        let s = resolve(&GlobalArgs::default(), &file).unwrap();
         assert_eq!(s.format, OutputFormat::Markdown);
         assert!(s.offline);
         assert_eq!(s.offline_source, Some(OfflineSource::ConfigFile));
@@ -130,7 +121,7 @@ mod tests {
             quiet: true,
             ..GlobalArgs::default()
         };
-        let s = resolve(&args, &file, Some(OsStr::new("1"))).unwrap();
+        let s = resolve(&args, &file).unwrap();
         assert_eq!(s.format, OutputFormat::Json);
         assert!(s.offline);
         assert_eq!(s.offline_source, Some(OfflineSource::Flag));
@@ -138,7 +129,6 @@ mod tests {
             s.cache,
             Some(CacheLocation::Flag(PathBuf::from("from-flag")))
         );
-        assert!(!s.color);
         assert_eq!(s.verbosity, Verbosity::Quiet);
     }
 
@@ -148,13 +138,13 @@ mod tests {
             no_cache: true,
             ..GlobalArgs::default()
         };
-        let s = resolve(&args, &Config::default(), None).unwrap();
+        let s = resolve(&args, &Config::default()).unwrap();
         assert_eq!(s.cache, None);
         let offline_file = Config {
             offline: Some(true),
             ..Config::default()
         };
-        let err = resolve(&args, &offline_file, None).unwrap_err();
+        let err = resolve(&args, &offline_file).unwrap_err();
         assert!(matches!(err, CliError::NoCacheOffline), "{err}");
     }
 }

@@ -24,7 +24,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn settings(args: GlobalArgs, file: &Config) -> Settings {
-        resolve(&args, file, None).unwrap()
+        resolve(&args, file).unwrap()
     }
 
     #[test]
