@@ -27,7 +27,7 @@ How Syft is found and run:
 - Syft runs in a new, empty directory under the system temporary directory (readable only by you on Unix), removed afterwards; not in the current, the scanned or Syft's own directory. Syft reads `.syft.yaml` and `.syft/config.yaml` from its working directory, and in a repository such a file could make Syft overwrite files through its log, skip packages (`exclude`) or use the network (`enrich`). Your own configuration (`~/.syft.yaml`, `~/.config/syft/config.yaml` and the other XDG locations) and `SYFT_*` environment variables still apply.
 - These variables are always set (names as of Syft 1.57): `SYFT_CHECK_FOR_APP_UPDATE=false` (no update check), `SYFT_GOLANG_USE_PACKAGES_LIB=false` (otherwise Syft runs `go list` in a Go project, which can run the project's toolchain and download modules) and `SYFT_CPP_VCPKG_ALLOW_GIT_CLONE=false`.
 - With `--offline` (or `offline = true` in `hullmark.toml`), the other Syft features that use the network are turned off as well: `SYFT_ENRICH` is set to empty, and `SYFT_GOLANG_SEARCH_REMOTE_LICENSES`, `SYFT_JAVA_USE_NETWORK`, `SYFT_JAVA_RESOLVE_TRANSITIVE_DEPENDENCIES`, `SYFT_JAVASCRIPT_SEARCH_REMOTE_LICENSES` and `SYFT_PYTHON_SEARCH_REMOTE_LICENSES` to `false`. Syft does not use these for directory scans by default, unless your configuration turns them on.
-- Syft may run for up to 10 minutes; then it is stopped and the command exits with code 3. Only the `syft` process is stopped; processes it started itself are not (stopping a whole process group needs platform APIs we do not use). The test suite shortens this limit with the `HULLMARK_TEST_SYFT_TIMEOUT_MS` environment variable; it cannot make the limit longer.
+- Syft may run for up to 10 minutes; then it is stopped and the command exits with code 3. Processes that Syft started itself are not stopped.
 - If Syft fails, the command exits with code 3 and shows the last 20 lines of Syft's error output, with colour codes removed, control characters escaped and CI service messages broken up (see below).
 - The SBOM is read back with the same reader as `sbom inspect` before it is written. If it cannot be read (for example, it exceeds `--max-size`, 50 MiB by default), nothing is written. Problems found while reading it are printed as warnings.
 
@@ -68,7 +68,7 @@ This is a heuristic, not information from the SBOM. If the graph is incomplete, 
 
 `FILE` must be a regular file; directories, FIFOs and devices are rejected. Files larger than `--max-size` (default 50 MiB) are rejected; the other [safety limits](../exit-codes.md) stay in force.
 
-Names come from the SBOM, which is untrusted input: control and invisible characters are escaped in every format, CI service messages are broken up: a backslash goes before the `[` of GitHub Actions `##[command]`, Azure Pipelines `##vso[` and TeamCity `##teamcity[` (any `##` followed by ASCII letters and `[`, in any letter case; in JSON the `[` is written as `\u005b`), and a name at the start of a table line never starts with GitHub Actions' `::command::` form, and Markdown output also escapes Markdown punctuation.
+Names come from the SBOM, which is untrusted input. In every format, control and invisible characters are escaped and CI service messages are broken up (see [exit codes](../exit-codes.md)); Markdown output also escapes Markdown punctuation.
 
 The output format follows the global `--format` option.
 

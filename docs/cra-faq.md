@@ -1,6 +1,6 @@
 # EU Cyber Resilience Act: questions from small makers
 
-Short answers to the questions we hear most from small makers of paid apps, plugins and connected devices about the EU Cyber Resilience Act (CRA), Regulation (EU) 2024/2847.
+Short answers for small makers of paid apps, plugins and connected devices about the EU Cyber Resilience Act (CRA), Regulation (EU) 2024/2847.
 
 **Disclaimer:** Hullmark is a tool, not legal advice and not a certification. This page summarises the Regulation and the Commission's guidance to help you prepare; it does not say whether the CRA applies to your product or what you must do. For a decision about a specific product, read the sources and, where needed, ask a lawyer.
 
@@ -209,9 +209,10 @@ Sources: the articles named in each item.
 Hullmark helps you prepare. Today it can:
 
 - generate a CycloneDX SBOM with [Syft](https://github.com/anchore/syft), if Syft is installed, and summarise CycloneDX and SPDX SBOMs ([`hullmark sbom`](commands/sbom.md));
+- check SBOM components for known vulnerabilities in [OSV](https://osv.dev) and flag those in the CISA Known Exploited Vulnerabilities catalog ([`hullmark vulns`](commands/vulns.md));
 - draft `SECURITY.md`, `.well-known/security.txt` and a support period section for your README ([`hullmark init`](commands/init.md)).
 
-Two commands are in development: `hullmark vulns` will check SBOM components against [OSV](https://osv.dev) and mark entries from the CISA Known Exploited Vulnerabilities catalog, and `hullmark check` will run a readiness checklist that supports self-assessment, with a reference to the Regulation for every item.
+`hullmark check` is in development: it will run a readiness checklist that supports self-assessment, with a reference to the Regulation for every item.
 
 Hullmark does not:
 
