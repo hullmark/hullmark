@@ -4,7 +4,7 @@
 
 [[rule]]
 id = "support.period-declared"
-title = "End of the support period is stated"
+title = "Support period section is published"
 summary = "The end date of the support period, at least the month and year, is clearly specified at the time of purchase, in an easily accessible way, and, where applicable, on the product, its packaging or by digital means. Where technically feasible, users are notified when support ends."
 kind = "check"
 applies_if = { all = [
@@ -23,25 +23,26 @@ check = { type = "file_contains", paths = [
     ".github/SECURITY.md",
     "docs/SECURITY.md",
     "README.md",
-], text = "Support period" }
+], text = "Support period", ignore_case = true, heading = true }
 evidence = ["The product or shop page that shows the end date.", "The user information under Annex II(7)."]
 severity = "high"
 cra_ref = [{ article = 13, paragraph = 19 }, { annex = "II", paragraph = 7 }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "The check only finds a 'Support period' section in the repository, which shows that an end date is defined. The regulation requires the date at the time of purchase and with the product; the check cannot see a shop page or app store listing. Each substantially modified version that is placed on the market needs its own support period."
+notes = "The check only finds a heading that starts with 'Support period' in the repository; it does not check that the section states an end date with month and year. The regulation requires the date at the time of purchase and with the product; the check cannot see a shop page or app store listing. The Commission guidance C/2026/6013 (not binding, points 128 and 131 to 135) says that each substantially modified version placed on the market needs a declared support period, but that the period does not restart if the modification does not change the expected time of use."
 
 [[rule]]
 id = "support.period-length"
 title = "Length of the support period"
 summary = "The support period reflects the time the product is expected to be in use and is at least five years, unless the product is expected to be in use for less time. The information used to determine it goes into the technical documentation."
 kind = "question"
-question = "Is the declared support period at least five years, or, if it is shorter, is the product expected to be in use for less time; and is it documented how the period was determined (user expectations, nature of the product, relevant EU law on product lifetime, comparable products, support periods of key components)?"
+question = "Does the support period reflect the time the product is expected to be in use, and is it at least five years unless that time is shorter; and is it documented how the period was determined (user expectations, nature and intended purpose of the product, relevant EU law on product lifetime and, optionally, comparable products and support periods of key components)?"
 answers = [
-    { id = "five-years-or-more", label = "At least five years, and the basis is documented" },
+    { id = "five-years-or-more", label = "Matches the expected time of use and is at least five years; basis documented" },
     { id = "shorter-expected-use", label = "Shorter, matching a shorter expected time of use, and documented" },
     { id = "not-documented", label = "A period is set, but how it was determined is not documented" },
     { id = "not-determined", label = "No support period set yet" },
 ]
+met_by = ["five-years-or-more", "shorter-expected-use"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },
@@ -70,6 +71,7 @@ answers = [
     { id = "no", label = "No" },
     { id = "unsure", label = "Not sure yet" },
 ]
+met_by = ["yes"]
 applies_if = { all = [
     { question = "scope.digital-element", in = ["yes", "unsure"] },
     { question = "scope.data-connection", in = ["yes", "unsure"] },

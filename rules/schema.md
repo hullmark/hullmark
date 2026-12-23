@@ -72,6 +72,8 @@ Unknown keys are errors, at every level.
 | `kind` | yes | `"question"` (the user answers) or `"check"` (the repository is checked). |
 | `question` | questions only | The question text, at most 4000 characters. |
 | `answers` | questions only | 2 to 16 answers, each `{ id = "...", label = "..." }`. The answer `id` follows the rules for rule ids and is unique within the question; the `label` is one line of at most 200 characters. |
+| `met_by` | no, questions only | 1 to 16 answer ids of the question that count as met in the readiness score; see below. |
+| `met_by_requires` | no, questions only | Answers from `met_by` that count as met only if a condition on another question holds; see below. |
 | `applies_if` | no | When the rule applies; see below. Without it the rule always applies. |
 | `check` | checks only | The automatic check; see below. |
 | `evidence` | no | Up to 16 descriptions of what a manufacturer can keep as evidence. |
@@ -80,8 +82,31 @@ Unknown keys are errors, at every level.
 | `severity` | yes | `"high"`, `"medium"` or `"low"`. |
 | `notes` | no | Further remarks, at most 4000 characters. |
 
-A question must not have `check`, and a check must not have `question` or
-`answers`.
+A question must not have `check`, and a check must not have `question`,
+`answers`, `met_by` or `met_by_requires`.
+
+### `met_by`
+
+Questions come in two kinds. A question about an obligation ("Is there a
+written risk assessment?") lists in `met_by` the answers that count as met,
+for example `met_by = ["yes"]` or `met_by = ["yes", "not-applicable"]`.
+The `check` command will score such questions like checks: an applicable question
+is met if its answer is in `met_by`, and a gap otherwise, including when it
+is not answered. Questions without `met_by`, such as the scope and category
+questions, only decide which rules apply; they are listed with their
+answers but not scored.
+
+`met_by_requires` maps an answer from `met_by` to one condition in the form
+of `applies_if` (`{ question = "Q", in = ["A", ...] }`, up to 16 entries).
+The answer counts as met only if the condition holds as in `applies_if`:
+question `Q` applies and is answered with one of the listed answers;
+otherwise it is a gap that names the condition. For example,
+"Not applicable" counts only with a documented risk assessment:
+
+```toml
+met_by = ["yes", "not-applicable"]
+met_by_requires = { not-applicable = { question = "risk.assessment-documented", in = ["yes"] } }
+```
 
 ### Text
 
@@ -130,14 +155,31 @@ applicable" on its own.
 
 ### `check`
 
-A declarative description of an automatic check of the repository. Checks
-are only described and validated for now; running them will come with the
-`check` command.
+A declarative description of an automatic check of the repository. The
+`check` command will run it.
 
 | `type` | Other keys | Passes if |
 |---|---|---|
 | `"file_exists"` | `paths` | one of the files exists |
-| `"file_contains"` | `paths`, `text` | one of the files contains `text` (literal, case-sensitive, one line of at most 200 characters) |
+| `"file_contains"` | `paths`, `text`, optional `ignore_case`, `heading` | one of the files contains `text` (literal, one line of at most 200 characters) |
+
+`file_contains` matches case-sensitively unless `ignore_case = true`, which
+matches ASCII letters in any case (`text = "Contact:"` then also finds the
+equally valid `contact:` in `security.txt`). With `heading = true` the text
+counts only at the start of a Markdown heading: a line that starts with `#`
+after leading spaces, whose text after the `#` marks, spaces and an optional
+number such as `2.` begins with `text` (`## Support period` and
+`### 2. Support period` count, `## No support period yet` does not). Lines
+inside fenced code blocks (```` ``` ```` or `~~~`) are not headings. The
+check only finds the heading; it does not check what the section says, for
+example whether it gives a month and year.
+
+When checks run, for both types a file will only count if it is a regular file of at most 1 MiB
+inside the repository and does not contain the placeholder `[REPLACE:` left
+by `hullmark init` (a draft that is not filled in yet). A file named
+`security.txt` must also pass the format checks of RFC 9116 (an `Expires`
+more than a year ahead and a signed file only give warnings). Symbolic links
+are followed only while they stay inside the repository.
 
 `paths` lists 1 to 16 paths relative to the repository root, separated by
 `/`. Each path component uses only `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`;

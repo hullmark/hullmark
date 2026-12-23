@@ -220,6 +220,59 @@ fn checks_kind_specific_fields() {
     assert!(error(&[&one_answer]).contains("at least 2"));
     let bad_type = check("c", "").replace("file_exists", "command");
     assert!(error(&[&bad_type]).contains("unknown variant"));
+    let check_met_by = check("c", "met_by = [\"yes\"]");
+    assert!(error(&[&check_met_by]).contains("only allowed when `kind` is \"question\""));
+}
+
+#[test]
+fn checks_met_by() {
+    let set = load(&[&question("q", "met_by = [\"yes\"]")]).unwrap();
+    assert_eq!(set.get("q").unwrap().met_by, ["yes"]);
+    let unknown = question("q", "met_by = [\"maybe\"]");
+    assert!(error(&[&unknown]).contains("no answer `maybe`"));
+    let many = format!("met_by = [{}]", vec!["\"yes\""; 17].join(", "));
+    assert!(error(&[&question("q", &many)]).contains("more than 16"));
+    let requires = |q: &str, a: &str| {
+        format!(
+            "met_by = [\"yes\"]\nmet_by_requires = {{ yes = {{ question = \"{q}\", in = [\"{a}\"] }} }}"
+        )
+    };
+    let set = load(&[&question("q", &requires("r", "yes")), &question("r", "")]).unwrap();
+    let condition = &set.get("q").unwrap().met_by_requires["yes"];
+    assert_eq!(
+        (condition.question.as_str(), condition.answers.as_slice()),
+        ("r", &["yes".to_owned()][..])
+    );
+    let msg = error(&[&question("q", &requires("nope", "yes"))]);
+    assert!(
+        msg.contains("refers to `nope`, which is not a question"),
+        "{msg}"
+    );
+    let msg = error(&[&question("q", &requires("r", "maybe")), &question("r", "")]);
+    assert!(msg.contains("has no answer `maybe`"), "{msg}");
+    let msg = error(&[&question("q", &requires("q", "yes"))]);
+    assert!(msg.contains("refers to the question itself"), "{msg}");
+    let twice = "met_by = [\"yes\", \"yes\"]";
+    assert!(error(&[&question("q", twice)]).contains("`yes` is listed twice"));
+    let twice_in = "met_by = [\"yes\"]\nmet_by_requires = { yes = { question = \"r\", in = [\"no\", \"no\"] } }";
+    let msg = error(&[&question("q", twice_in), &question("r", "")]);
+    assert!(msg.contains("`no` is listed twice"), "{msg}");
+    let empty_in = "met_by = [\"yes\"]\nmet_by_requires = { yes = { question = \"r\", in = [] } }";
+    let msg = error(&[&question("q", empty_in), &question("r", "")]);
+    assert!(msg.contains("at least 1"), "{msg}");
+    let on_check = check(
+        "c",
+        "met_by_requires = { yes = { question = \"r\", in = [\"yes\"] } }",
+    );
+    let msg = error(&[&on_check, &question("r", "")]);
+    assert!(
+        msg.contains("only allowed when `kind` is \"question\""),
+        "{msg}"
+    );
+    let not_met =
+        "met_by = [\"yes\"]\nmet_by_requires = { no = { question = \"r\", in = [\"yes\"] } }";
+    let msg = error(&[&question("q", not_met), &question("r", "")]);
+    assert!(msg.contains("`no` is not listed in `met_by`"), "{msg}");
 }
 
 #[test]

@@ -111,6 +111,75 @@ fn builtin_rules_do_not_promise_compliance() {
     }
 }
 
+/// Every obligation question is scored (`met_by`); scope and category
+/// questions only decide which rules apply and are not.
+#[test]
+fn obligation_questions_say_which_answers_are_met() {
+    for rule in builtin().rules() {
+        let context = rule.id.starts_with("scope.") || rule.id.starts_with("category.");
+        match rule.kind {
+            RuleKind::Question if context => assert!(rule.met_by.is_empty(), "{}", rule.id),
+            RuleKind::Question => {
+                assert!(!rule.met_by.is_empty(), "{} has no met_by", rule.id);
+                // "No" and "Not sure yet" never count as met.
+                for answer in [
+                    "no",
+                    "partial",
+                    "unsure",
+                    "not-determined",
+                    "planned",
+                    "not-documented",
+                ] {
+                    assert!(!rule.met_by.iter().any(|a| a == answer), "{}", rule.id);
+                }
+            }
+            RuleKind::Check => assert!(!context, "{}", rule.id),
+        }
+    }
+}
+
+/// "Not applicable" is an answer to these Annex I Part I(2) questions only,
+/// and counts only with a documented risk assessment.
+#[test]
+fn not_applicable_needs_the_risk_assessment() {
+    let rules = builtin();
+    let mut ids = Vec::new();
+    for rule in rules.rules() {
+        let Some(answer) = rule.answers.iter().find(|a| a.id == "not-applicable") else {
+            continue;
+        };
+        ids.push(rule.id.as_str());
+        // The other questions combine several requirements.
+        let label = if rule.id == "annex1.secure-by-default" {
+            "Not applicable, justified in the risk assessment"
+        } else {
+            "Some or all parts do not apply, justified in the risk assessment; the rest is met"
+        };
+        assert_eq!(answer.label, label, "{}", rule.id);
+        assert_eq!(rule.met_by, ["yes", "not-applicable"], "{}", rule.id);
+        let condition = rule.met_by_requires.get("not-applicable");
+        assert!(
+            condition.is_some_and(
+                |c| c.question == "risk.assessment-documented" && c.answers == ["yes"]
+            ),
+            "{}",
+            rule.id
+        );
+    }
+    ids.sort_unstable();
+    assert_eq!(
+        ids,
+        [
+            "annex1.attack-surface",
+            "annex1.data-and-availability",
+            "annex1.logging-and-erasure",
+            "annex1.protection",
+            "annex1.secure-by-default",
+            "annex1.security-updates",
+        ]
+    );
+}
+
 fn answers(pairs: &[(&str, &str)]) -> Answers {
     pairs
         .iter()
