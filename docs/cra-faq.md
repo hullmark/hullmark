@@ -132,6 +132,7 @@ Also:
 - After either event, you inform the affected users, and where appropriate all users, about it and about what they can do (Article 14(8)).
 - Micro and small enterprises are not fined for missing the 24-hour early warning deadlines (Article 64(10)(a), as corrected in the [corrigendum of 2 July 2025](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555)). The duty to report, and the other deadlines, remain.
 - The guidance says you do not have to report retroactively an exploitation you were already aware of before 11 September 2026. If you become aware of active exploitation on or after that date, the duty applies even if the vulnerability was known earlier (Guidance point 217).
+- [`hullmark deadlines`](commands/deadlines.md) calculates these dates from the times you enter.
 
 Sources: CRA Articles 3(42), 14(1) to 14(8), 64(10)(a), 69(3), 71(2); Guidance points 211 to 217; ENISA FAQ 13.
 
@@ -215,7 +216,8 @@ Hullmark helps you prepare. Today it can:
 - generate a CycloneDX SBOM with [Syft](https://github.com/anchore/syft), if Syft is installed, and summarise CycloneDX and SPDX SBOMs ([`hullmark sbom`](commands/sbom.md));
 - check SBOM components for known vulnerabilities in [OSV](https://osv.dev) and flag those in the CISA Known Exploited Vulnerabilities catalog ([`hullmark vulns`](commands/vulns.md));
 - draft `SECURITY.md`, `.well-known/security.txt` and a support period section for your README ([`hullmark init`](commands/init.md));
-- run a readiness checklist that supports self-assessment, with a reference to the Regulation for every item ([`hullmark check`](commands/check.md)).
+- run a readiness checklist that supports self-assessment, with a reference to the Regulation for every item ([`hullmark check`](commands/check.md));
+- calculate the reporting deadlines of Article 14 from the times you enter ([`hullmark deadlines`](commands/deadlines.md)).
 
 Hullmark does not:
 

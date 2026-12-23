@@ -1,6 +1,7 @@
 //! Command-line entry point for Hullmark.
 
 mod check;
+mod deadlines;
 mod diff;
 mod error;
 mod generate;
@@ -53,6 +54,8 @@ enum Command {
     Vulns(vulns::VulnsArgs),
     /// Create draft SECURITY.md and .well-known/security.txt files
     Init(init::InitArgs),
+    /// Calculate the reporting deadlines of CRA Article 14
+    Deadlines(deadlines::DeadlinesArgs),
 }
 
 impl Command {
@@ -62,6 +65,7 @@ impl Command {
             Self::Sbom(_) => "sbom",
             Self::Vulns(_) => "vulns",
             Self::Init(_) => "init",
+            Self::Deadlines(_) => "deadlines",
         }
     }
 }
@@ -207,6 +211,7 @@ fn run(cli: &Cli) -> Result<Exit, CliError> {
         Command::Sbom(command) => sbom::run(command, &settings).map(|()| Exit::Ok),
         Command::Init(args) => init::run(args, &settings).map(|()| Exit::Ok),
         Command::Vulns(args) => vulns::run(args, &settings),
+        Command::Deadlines(args) => deadlines::run(args, &settings).map(|()| Exit::Ok),
     }
 }
 
@@ -308,6 +313,7 @@ mod tests {
             "sbom",
             "vulns",
             "init",
+            "deadlines",
             "sbom generate",
             "sbom inspect",
         ] {

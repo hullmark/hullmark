@@ -1,0 +1,22 @@
+---
+source: crates/cli/tests/deadlines.rs
+expression: "stdout(&INCIDENT, format)"
+---
+## Reporting deadlines for a severe incident
+
+- **Aware:** Thu 2026-09-10 16:40 UTC
+
+> **Warning:** You became aware before Article 14 applied (11 September 2026, Article 71(2)). The Commission's CRA FAQ (5.3, not binding) says the duty to notify applies if you become aware after the reporting rules started to apply.
+
+| Report | No later than (UTC) | Article |
+|---|---|---|
+| Early warning (24 h) | Fri 2026-09-11 16:40 | 14(4)(a) |
+| Notification (72 h) | Sun 2026-09-13 16:40 | 14(4)(b) |
+| Final report (1 month) | needs --notified | 14(4)(c) |
+
+- Final report: 1 month after you submit the 72-hour notification; add --notified to get the date.
+- ENISA's platform may show an earlier or later due date for the notification. The limit in Article 14 is 72 hours after you became aware.
+
+_These dates are a planning aid, not legal advice. Do not wait for them: the CRA asks for the early warning and the notification without undue delay. The dates are not moved for weekends or public holidays._
+
+[Regulation (EU) 2024/2847](https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng)
