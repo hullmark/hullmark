@@ -4,7 +4,8 @@
 //! [`KevCatalog::known_exploited`] matches the IDs of a vulnerability
 //! against it; neither uses the network. With the `net` feature, `fetch`
 //! downloads the catalog through the cache of the network client
-//! (`net::Client::get_with`).
+//! (`net::Client::get_checked`) and holds back a download that lacks too
+//! many CVE IDs of the cached copy.
 //!
 //! The catalog is untrusted input, read as a stream with limits on size
 //! ([`MAX_KEV_SIZE`]) and number of entries ([`MAX_KEV_ENTRIES`]). Only
@@ -24,6 +25,9 @@ use serde::de::{self, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use crate::error::{Error, Result};
 use crate::text::snippet;
+
+#[cfg(feature = "net")]
+mod removals;
 
 /// Where the catalog is downloaded from.
 pub const KEV_URL: &str =
@@ -164,15 +168,8 @@ impl KevCatalog {
             )),
             _ => warnings.push("KEV catalog: count is missing or invalid".to_owned()),
         }
-        entries.sort_unstable_by(|a, b| a.cve_id.cmp(&b.cve_id));
         let before = entries.len();
-        entries.dedup_by(|later, kept| {
-            let same = later.cve_id == kept.cve_id;
-            if same {
-                merge(kept, later);
-            }
-            same
-        });
+        merge_repeated(&mut entries);
         if entries.len() < before {
             warnings.push(format!(
                 "KEV catalog: {} entries repeat a CVE ID; they were merged",
@@ -261,16 +258,29 @@ pub fn normalize_cve_id(id: &str) -> Option<String> {
 /// A catalog with fewer than [`MIN_KEV_ENTRIES`] entries is rejected and
 /// not stored in the cache.
 ///
-/// A download with fewer than 90 % of the entries of the cached copy it
-/// would replace is not used at first: the cached copy is returned (as
-/// [`crate::net::Origin::Cache`]) with a warning in
-/// [`KevCatalog::warnings`], and a note of the shorter download is kept in
-/// the cache. A later download that is still that short (not below 90 % of
-/// the noted one) replaces the cached copy once the note is
-/// [`KEV_SHRINK_GRACE`] old, again with a warning. Any download that is not
-/// much shorter replaces the cached copy and removes the note. A note made
-/// for another cached copy is ignored. Without a cache (`--no-cache`) there
-/// is nothing to compare with, so only [`MIN_KEV_ENTRIES`] applies.
+/// A download is compared by CVE ID with the cached copy it would replace.
+/// IDs that are gone give a warning in [`KevCatalog::warnings`] with their
+/// number and up to 10 of them, however many entries were added. The limit
+/// is 0.5 % of the entries of the cached copy, at least 5 and at most 10:
+/// - Up to the limit, the download is used and stored. Its missing IDs
+///   count towards the limit of later downloads until 30 days pass without
+///   an accepted removal; a wait (below) that ends without acceptance
+///   starts these 30 days again.
+/// - Over the limit, the download is held back: not stored, and returned
+///   together with the entries of the cached copy (as
+///   [`crate::net::Origin::Cache`]). Entries with the same ID are merged
+///   like repeated ones and none is dropped, so there can be up to twice
+///   [`MAX_KEV_ENTRIES`].
+///
+/// The wait ends with a download that is within the limit again, or with
+/// one at least [`KEV_REMOVAL_GRACE`] after the first held one that lacks
+/// the same IDs or some of them. That one is stored, and the count starts
+/// at zero. Other missing IDs are tolerated up to the limit; more of them,
+/// another cached copy or a wait of over 30 days start the wait again.
+///
+/// The missing IDs and the time are kept in a note in the cache; if it
+/// cannot be stored, the wait does not end. Without a cache (`--no-cache`)
+/// or a usable cached copy, only [`MIN_KEV_ENTRIES`] applies.
 ///
 /// # Errors
 /// The errors of [`crate::net::Client::get_checked`], with
@@ -280,129 +290,57 @@ pub fn normalize_cve_id(id: &str) -> Option<String> {
 /// reported in [`crate::net::Fetched::cache_error`].
 #[cfg(feature = "net")]
 pub fn fetch(client: &crate::net::Client) -> Result<(KevCatalog, crate::net::Fetched)> {
-    use crate::net::{Checked, Origin, format_age};
+    use crate::net::{Checked, Origin};
 
+    let usable = |body: &[u8]| {
+        let catalog = KevCatalog::from_json_bytes(body)?;
+        check_min_entries(&catalog)?;
+        Ok(catalog)
+    };
     let request = crate::net::Request::get(KEV_URL).with_max_response_size(MAX_KEV_SIZE);
     let cache = client.cache().filter(|_| !client.is_offline());
-    let note = cache
-        .and_then(|c| c.load_note(SHRINK_NOTE, MAX_NOTE_SIZE).ok().flatten())
-        .and_then(|(body, age)| ShrinkNote::decode(&body).map(|note| (note, age)));
-    let ((catalog, new_note), mut fetched) =
+    let note = cache.and_then(removals::Note::load);
+    let ((mut catalog, decision), mut fetched) =
         client.get_checked(&request, |response, previous| {
-            let catalog = KevCatalog::from_json_bytes(&response.body)?;
-            check_min_entries(&catalog)?;
-            let n = catalog.entries.len();
-            let old = previous.and_then(|p| {
-                let old = KevCatalog::from_json_bytes(&p.body).ok()?;
-                check_min_entries(&old).ok()?;
-                Some((old, p))
-            });
-            let Some((mut old, previous)) = old.filter(|(old, _)| shrank(n, old.entries.len()))
-            else {
+            let catalog = usable(&response.body)?;
+            let old = previous.and_then(|p| Some((usable(&p.body).ok()?, p)));
+            let Some((old, previous)) = old else {
                 return Ok(Checked::Store((catalog, None)));
             };
-            let cached = old.entries.len();
-            let digest = crate::net::cache::sha256_hex(&previous.body);
-            let seen = (note.as_ref())
-                .filter(|(note, _)| note.cached == digest && !shrank(n, note.entries))
-                .map(|(_, age)| *age);
-            if let Some(age) = seen.filter(|age| *age >= KEV_SHRINK_GRACE) {
-                let mut catalog = catalog;
-                catalog.warnings.push(format!(
-                    "KEV catalog: shrank from {cached} to {n} entries; accepted after \
-                     downloads showed the shorter catalog for {}",
-                    format_age(age)
-                ));
-                return Ok(Checked::Store((catalog, None)));
-            }
-            let first = seen.map_or("just now".to_owned(), |a| format!("{} ago", format_age(a)));
-            old.warnings.push(format!(
-                "KEV catalog: a download has only {n} usable entries, fewer than 90% of the \
-                 {cached} in the cached copy, so the cached copy is used; a shorter catalog is \
-                 accepted once downloads have shown it for {} (first seen {first})",
-                format_age(KEV_SHRINK_GRACE)
-            ));
-            let new_note = seen.is_none().then_some(ShrinkNote {
-                cached: digest,
-                entries: n,
-            });
-            Ok(Checked::KeepCached((old, new_note)))
+            let decision = removals::compare(&catalog, &old, &previous.body, note.as_ref());
+            Ok(if decision.holds() {
+                let both = removals::combine(old, catalog);
+                Checked::KeepCached((both, Some(decision)))
+            } else {
+                Checked::Store((catalog, Some(decision)))
+            })
         })?;
-    if let Some(cache) = cache {
-        let result = match (fetched.origin, new_note) {
-            (Origin::Network, _) if fetched.cache_error.is_none() => cache.remove_note(SHRINK_NOTE),
-            (Origin::Cache { .. }, Some(note)) => cache.store_note(SHRINK_NOTE, &note.encode()),
-            _ => Ok(()),
+    let cached_age = match fetched.origin {
+        Origin::Cache { age, .. } => age,
+        Origin::Network => std::time::Duration::ZERO,
+    };
+    catalog
+        .warnings
+        .extend(decision.as_ref().and_then(|d| d.warning(cached_age)));
+    // The note describes the cached copy: if the download could not be
+    // stored, both stay as they were.
+    if let Some(cache) = cache.filter(|_| fetched.cache_error.is_none()) {
+        let result = match (&decision, fetched.origin) {
+            (Some(decision), _) => decision.update_note(cache),
+            (None, Origin::Network) => removals::remove_note(cache),
+            (None, Origin::Cache { .. }) => Ok(()),
         };
-        if let Err(e) = result {
-            fetched.cache_error.get_or_insert(e);
-        }
+        fetched.cache_error = result.err();
     }
     fetched.response.body = Vec::new();
     Ok((catalog, fetched))
 }
 
-/// How long downloads must keep showing a much shorter catalog before
-/// `fetch` (with the `net` feature) accepts it: 3 days. A catalog that
-/// really shrank is then used; a cut file served for a short time is not.
-pub const KEV_SHRINK_GRACE: std::time::Duration = std::time::Duration::from_secs(3 * 24 * 60 * 60);
-
-/// Name of the cache note about a much shorter download.
-#[cfg(feature = "net")]
-const SHRINK_NOTE: &str = "kev-shrink";
-
-/// Largest accepted note, in bytes.
-#[cfg(feature = "net")]
-const MAX_NOTE_SIZE: u64 = 256;
-
-/// The cache note about a much shorter download: which cached copy it was
-/// compared with and how many entries it had. When it was first seen is
-/// the age of the note.
-#[cfg(any(feature = "net", test))]
-#[derive(Debug, PartialEq, Eq)]
-struct ShrinkNote {
-    /// SHA-256 of the cached response body, in lowercase hex.
-    cached: String,
-    /// Usable entries in the shorter download.
-    entries: usize,
-}
-
-#[cfg(any(feature = "net", test))]
-impl ShrinkNote {
-    const MAGIC: &'static str = "hullmark-kev-shrink 1\n";
-
-    fn encode(&self) -> Vec<u8> {
-        format!(
-            "{}cached {}\nentries {}\n",
-            Self::MAGIC,
-            self.cached,
-            self.entries
-        )
-        .into_bytes()
-    }
-
-    /// Parses a note written by [`ShrinkNote::encode`]; `None` if anything
-    /// is off.
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        let text = std::str::from_utf8(bytes).ok()?.strip_prefix(Self::MAGIC)?;
-        let mut lines = text.strip_suffix('\n')?.split('\n');
-        let cached = lines.next()?.strip_prefix("cached ")?;
-        let entries = lines.next()?.strip_prefix("entries ")?;
-        let hex = cached.len() == 64
-            && cached
-                .bytes()
-                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-        let digits =
-            (1..=10).contains(&entries.len()) && entries.bytes().all(|b| b.is_ascii_digit());
-        if !hex || !digits || lines.next().is_some() {
-            return None;
-        }
-        Some(Self {
-            cached: cached.to_owned(),
-            entries: entries.parse().ok()?,
-        })
-    }
-}
+/// How long ago a download that lacks many CVE IDs of the cached copy must
+/// have been first seen before `fetch` (with the `net` feature) accepts
+/// one: 3 days. A real change of the catalog is then used; a damaged or
+/// changed file served for a short time is not.
+pub const KEV_REMOVAL_GRACE: std::time::Duration = std::time::Duration::from_secs(3 * 24 * 60 * 60);
 
 /// Rejects a catalog with fewer than [`MIN_KEV_ENTRIES`] entries.
 #[cfg(any(feature = "net", test))]
@@ -414,12 +352,6 @@ fn check_min_entries(catalog: &KevCatalog) -> Result<()> {
         )));
     }
     Ok(())
-}
-
-/// Whether `n` entries are fewer than 90 % of `cached`.
-#[cfg(any(feature = "net", test))]
-fn shrank(n: usize, cached: usize) -> bool {
-    n.saturating_mul(10) < cached.saturating_mul(9)
 }
 
 fn invalid(message: String) -> Error {
@@ -492,6 +424,18 @@ fn is_timestamp(text: &str) -> bool {
         Some(offset) => offset.len() == 5 && clock(offset),
         None => rest == "Z",
     }
+}
+
+/// Sorts `entries` by CVE ID and merges those with the same one.
+fn merge_repeated(entries: &mut Vec<KevEntry>) {
+    entries.sort_unstable_by(|a, b| a.cve_id.cmp(&b.cve_id));
+    entries.dedup_by(|later, kept| {
+        let same = later.cve_id == kept.cve_id;
+        if same {
+            merge(kept, later);
+        }
+        same
+    });
 }
 
 /// Merges `other` into `kept`, an entry with the same CVE ID, so that the

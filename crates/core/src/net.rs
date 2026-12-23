@@ -204,6 +204,7 @@ pub enum Origin {
 
 /// What the `parse` function of [`Client::get_checked`] decided about a
 /// response.
+#[must_use]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Checked<T> {
     /// Use the value; a response from the network is stored in the cache.
