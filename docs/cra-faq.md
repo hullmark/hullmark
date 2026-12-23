@@ -210,9 +210,8 @@ Hullmark helps you prepare. Today it can:
 
 - generate a CycloneDX SBOM with [Syft](https://github.com/anchore/syft), if Syft is installed, and summarise CycloneDX and SPDX SBOMs ([`hullmark sbom`](commands/sbom.md));
 - check SBOM components for known vulnerabilities in [OSV](https://osv.dev) and flag those in the CISA Known Exploited Vulnerabilities catalog ([`hullmark vulns`](commands/vulns.md));
-- draft `SECURITY.md`, `.well-known/security.txt` and a support period section for your README ([`hullmark init`](commands/init.md)).
-
-`hullmark check` is in development: it will run a readiness checklist that supports self-assessment, with a reference to the Regulation for every item.
+- draft `SECURITY.md`, `.well-known/security.txt` and a support period section for your README ([`hullmark init`](commands/init.md));
+- run a readiness checklist that supports self-assessment, with a reference to the Regulation for every item ([`hullmark check`](commands/check.md)).
 
 Hullmark does not:
 

@@ -2,7 +2,7 @@
 
 Hullmark runs on your machine. It has no telemetry, analytics, crash reporting or update checks, and it never uploads your files.
 
-[`hullmark vulns`](commands/vulns.md) is the one command of hullmark itself that sends requests: to OSV and for the CISA KEV catalog, as described below (`hullmark check` will too). Commands that run Syft (`sbom generate`, and `vulns` with a directory) can also reach the network through it: see [External tools](#external-tools).
+[`hullmark vulns`](commands/vulns.md) is the one command of hullmark itself that sends requests: to OSV and for the CISA KEV catalog, as described below. Commands that run Syft (`sbom generate`, and `vulns` with a directory) can also reach the network through it: see [External tools](#external-tools).
 
 ## Where requests go
 
@@ -20,7 +20,7 @@ Redirects are never followed: a redirect response is reported as an error, so a 
 
 ## What is sent to OSV
 
-The vulnerability lookup in the core library (`hullmark_core::osv`), which `hullmark vulns` uses (and `hullmark check` will), makes two kinds of requests:
+The vulnerability lookup in the core library (`hullmark_core::osv`), which `hullmark vulns` uses, makes two kinds of requests:
 
 1. `POST https://api.osv.dev/v1/querybatch` with a JSON body that holds only package URLs, for example `{"queries":[{"package":{"purl":"pkg:npm/lodash@4.17.20"}}]}`: one per different package version, sorted, at most 1000 per request. Each purl is the canonical form of the one in your SBOM, with type, namespace, name and version only; qualifiers (such as `repository_url` or `distro`) and the subpath are not sent. When OSV has more results for a package, the same query is sent again with the `page_token` that OSV returned.
 2. `GET https://api.osv.dev/v1/vulns/<id>` for each vulnerability ID that OSV returned, with up to 8 requests at a time. These requests contain nothing from your SBOM except what the IDs themselves reveal.

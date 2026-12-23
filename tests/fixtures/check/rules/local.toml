@@ -1,0 +1,24 @@
+# Overrides for the tests of `hullmark check`: replaces a built-in rule and
+# adds one whose text tries to break out of Markdown.
+
+[[rule]]
+id = "vuln.sbom"
+title = "SBOM in the release folder"
+summary = "An SBOM is kept with each release."
+kind = "check"
+check = { type = "file_exists", paths = ["release/sbom.cdx.json"] }
+severity = "high"
+cra_ref = [{ annex = "I", part = "II", paragraph = 1 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
+
+[[rule]]
+id = "local.markup"
+title = "Title with <b>HTML</b>, `code`, [a link](https://example.com) and | pipes"
+summary = "Summary with ::error::injection and ##[group] markers."
+kind = "question"
+question = "Is *this* a [question](javascript:alert(1))?"
+answers = [{ id = "yes", label = "Yes <script>" }, { id = "no", label = "No" }]
+met_by = ["yes"]
+severity = "low"
+cra_ref = [{ article = 13 }]
+source = { url = "https://example.com/rules", retrieved = "2026-12-01" }

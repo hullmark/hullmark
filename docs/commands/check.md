@@ -1,0 +1,76 @@
+# `hullmark check`
+
+Run the CRA readiness checklist for a project: answer the questions about your product, let hullmark check a few files in the project, and get a score, the gaps and what to do about them, with references to Regulation (EU) 2024/2847 (the Cyber Resilience Act).
+
+The checklist helps you prepare and supports self-assessment. It is not legal advice, and the report does not by itself show that a product meets the Regulation. The report says so at the beginning and at the end.
+
+```text
+hullmark check [DIR] [--answers FILE] [--init-answers FILE] [--force]
+               [--rules-dir DIR] [--fail-under N]
+```
+
+| Option | Meaning |
+|---|---|
+| `DIR` | Project directory whose files are checked (default: the current directory). |
+| `--answers FILE` | Read the answers from a file instead of asking. Use this in CI. |
+| `--init-answers FILE` | Write a template answers file with every question, its answers and `unsure` everywhere, then stop. |
+| `--force` | Replace an existing template file. Without it, an existing file is an error and nothing is written. |
+| `--rules-dir DIR` | Add or replace rules with the `*.toml` files in DIR (see [the rule schema](../../rules/schema.md)). Every added or replaced rule is listed in the report with the name of its file in that directory. Rules are never read from the project or from `hullmark.toml`. |
+| `--fail-under N` | Exit with 1 if the score is below N percent (0 to 100). Without it, `check` exits with 0 even when there are gaps. |
+
+The report is printed to standard output as text. `--format json` and `--format markdown` are not supported yet (exit code 2).
+
+## Questions
+
+Without `--answers`, `check` asks the questions in the terminal, scope questions first, and skips questions that no longer apply. Type the number (or the id) of an answer; Enter skips a question; end of input (Ctrl-D) stops asking. If standard input is not a terminal and `--answers` is not given, `check` stops with exit code 2 instead of waiting, so a CI job cannot hang.
+
+## Answers file
+
+```sh
+hullmark check --init-answers answers.toml   # once; then edit the file
+hullmark check --answers answers.toml --fail-under 60
+```
+
+The file has one table, `[answers]`, from question ids to answer ids:
+
+```toml
+[answers]
+"scope.eu-market" = "yes"
+"vuln.testing" = "partial"
+```
+
+The file is read as untrusted input: at most 256 KiB, UTF-8 TOML. An unknown question, an answer the question does not have, a repeated key, a value that is not a string or any key outside `[answers]` is an error (exit code 2); the message names the expected answers. Every question accepts `unsure`. For scope questions it is the answer "Not sure yet", which keeps the rules that depend on the question applicable, so open questions do not hide obligations; for other questions it means "not answered yet".
+
+## Score
+
+Rules are scored if they are automatic checks or questions about an obligation (questions with `met_by` in the rule schema). Scope and category questions only decide which rules apply; the report lists their answers.
+
+- **Y**, the applicable rules: scored rules that apply given your answers. Rules that do not apply are counted separately.
+- **X**, the met rules: checks that pass, and questions whose answer is one of the answers that count as met. For the built-in rules that is "Yes"; for the support period, a documented period that matches the expected time of use (at least five years, or shorter for a shorter expected use). An answer that a requirement, or a part of it, does not apply counts only if the risk assessment question is answered "Yes"; otherwise it is a gap that says so. "Partly", "No", "Planned" and unanswered questions are gaps.
+- **May apply**: scored rules whose applicability depends on unanswered scope questions are listed separately.
+
+The report shows "X of Y applicable rules met (P%)". The percentage P is X divided by Y plus the rules that may apply, rounded down, so unanswered scope questions cannot raise it; when no scored rule applies or may apply, the report says so instead of a score, and `--fail-under` counts it as 100. `--fail-under N` compares P with N. Gaps are sorted by severity (high first), then by id.
+
+## Automatic checks
+
+Checks look for files in the project directory:
+
+- the security policy (`SECURITY.md`, `.github/SECURITY.md` or `docs/SECURITY.md`);
+- a `security.txt` with a `Contact:` field (`.well-known/security.txt` and a few other places);
+- a support period section (a "Support period" heading in `SECURITY.md` or `README.md`);
+- an SBOM at one of a list of common paths.
+
+A file counts only if:
+
+- it is a regular file of at most 1 MiB inside the project. Symbolic links are followed only while they stay inside; other links are reported and not read. On Linux this is also checked for the opened file through `/proc`: without `/proc`, for example in some containers, no file counts, and the report says why.
+- it has no `[REPLACE:` placeholder left from [`hullmark init`](init.md): a draft that is not filled in is a gap.
+- it contains the text the check looks for: a `Contact:` field, or a Markdown heading that starts with "Support period", both in any letter case. The [rule schema](../../rules/schema.md#check) describes how headings are matched. The check does not read what the support period section says, for example whether it gives the end date with month and year, which Article 13(19) asks for.
+- a `security.txt` passes the format checks of RFC 9116. An `Expires` more than a year ahead and an OpenPGP signature (not checked) are only warnings.
+
+The update mechanism and the length of the support period cannot be seen in the files; they are questions.
+
+## Output and exit codes
+
+The report has no date and no absolute paths, so the same answers and files give the same report. Text from rules is escaped for the terminal and CI logs, because rules from `--rules-dir` are untrusted.
+
+Exit codes: 0 when the report was produced (also with gaps); 1 only with `--fail-under` and a lower score; 2 for usage errors (invalid answers file, no answers without a terminal, an existing template file without `--force`, invalid rules, a project directory that does not exist); 3 when a file cannot be read or written. See [exit codes](../exit-codes.md).

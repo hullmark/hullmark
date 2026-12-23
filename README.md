@@ -5,7 +5,7 @@ Hullmark is an open-source command-line tool that helps small software and devic
 - [`hullmark sbom`](docs/commands/sbom.md) generates an SBOM (a list of the components in your product) with [Syft](https://github.com/anchore/syft), or summarises a CycloneDX or SPDX JSON file you already have.
 - [`hullmark vulns`](docs/commands/vulns.md) checks those components for known vulnerabilities in [OSV](https://osv.dev) and flags the ones in the [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog.
 - [`hullmark init`](docs/commands/init.md) drafts `SECURITY.md` and `security.txt`.
-- `hullmark check`, a readiness checklist that supports self-assessment, is in progress and does not work yet.
+- [`hullmark check`](docs/commands/check.md) runs a readiness checklist that supports self-assessment: it asks about your product, checks a few files, and lists the gaps with a reference to the Regulation for each.
 
 **Status:** early development. There is no release yet, and the command-line interface will change.
 
@@ -32,11 +32,12 @@ Run these in your project directory:
 hullmark sbom generate . -o sbom.cdx.json
 hullmark vulns sbom.cdx.json
 hullmark init
+hullmark check
 ```
 
 Without Syft, skip the first command and pass an SBOM you already have to `hullmark vulns`.
 
-`init` never replaces existing files unless you pass `--force`. Its drafts contain `[REPLACE: ...]` placeholders: fill them in and review every line before you publish.
+`init` never replaces existing files unless you pass `--force`. Its drafts contain `[REPLACE: ...]` placeholders: fill them in and review every line before you publish. `check` asks its questions in the terminal.
 
 ## Example output
 
@@ -82,11 +83,10 @@ These open-source tools do more than Hullmark in their own area. The description
 | [Trivy](https://github.com/aquasecurity/trivy) | Scan container images, Git repositories, virtual machine images and Kubernetes for vulnerabilities, misconfigurations, secrets and licenses, or create SBOMs. |
 | [Dependency-Track](https://github.com/DependencyTrack/dependency-track) | Run a server where an organisation collects the SBOMs of its products and monitors them for new vulnerabilities. |
 
-Hullmark puts an SBOM summary, a vulnerability check and security policy drafts in one command-line tool for small makers. It does not scan container images or check Linux distribution packages, and it does not score CVSS v4 yet.
+Hullmark puts an SBOM summary, a vulnerability check, security policy drafts and a readiness checklist in one command-line tool for small makers. It does not scan container images or check Linux distribution packages, and it does not score CVSS v4 yet.
 
 ## Roadmap
 
-- The `check` command, with a reference to the Regulation for every question.
 - Prebuilt binaries for Linux, macOS and Windows.
 - A GitHub Action.
 - A checker that runs in the browser.
@@ -94,9 +94,9 @@ Hullmark puts an SBOM summary, a vulnerability check and security policy drafts 
 ## Documentation
 
 - [CRA FAQ](docs/cra-faq.md): short answers for small makers, with references to the Regulation.
-- [Using Hullmark in CI](docs/ci.md): SBOMs, vulnerability checks, GitHub code scanning and caching.
+- [Using Hullmark in CI](docs/ci.md): SBOMs, vulnerability checks, the readiness checklist, GitHub code scanning and caching.
 - [Releases and verifying downloads](docs/releasing.md): what a release contains and how to check checksums and build provenance.
-- Commands: [`sbom`](docs/commands/sbom.md), [`vulns`](docs/commands/vulns.md), [`init`](docs/commands/init.md).
+- Commands: [`sbom`](docs/commands/sbom.md), [`vulns`](docs/commands/vulns.md), [`init`](docs/commands/init.md), [`check`](docs/commands/check.md).
 - Reference: [exit codes](docs/exit-codes.md), [configuration](docs/configuration.md), [privacy and network use](docs/privacy.md).
 
 ## Contributing

@@ -1,6 +1,6 @@
 # Using Hullmark in CI
 
-Run Hullmark in your CI pipeline to create an SBOM for every build, check it for known vulnerabilities, and preview the security policy drafts. This page covers [`sbom generate`, `sbom inspect`](commands/sbom.md), [`vulns`](commands/vulns.md) and [`init --dry-run`](commands/init.md). The readiness checklist (`check`) is not implemented yet.
+Run Hullmark in your CI pipeline to create an SBOM for every build, check it for known vulnerabilities, preview the security policy drafts, and score the readiness checklist. This page covers [`sbom generate`, `sbom inspect`](commands/sbom.md), [`vulns`](commands/vulns.md), [`init --dry-run`](commands/init.md) and [`check`](commands/check.md).
 
 Hullmark is a tool, not legal advice. Its output helps you prepare and supports self-assessment; it does not make a product meet any regulation.
 
@@ -103,8 +103,8 @@ This also finds placeholders in commented-out `security.txt` lines such as `# Po
 | Code | Meaning | What a CI job can do |
 |---:|---|---|
 | 0 | Success | Continue. |
-| 1 | Findings above the threshold | `vulns --fail-on` found a record at or above a threshold. Review the findings. |
-| 2 | Usage or configuration error | Fix the command, the options or `hullmark.toml`; running again will not help. Also returned for an invalid or unsupported SBOM, a missing Syft, `vulns --fail-on` when no component could be checked, and the placeholder command `check`. |
+| 1 | Findings above the threshold | `vulns --fail-on` found a record at or above a threshold, or the score is below `check --fail-under`. Review the findings or the gaps. |
+| 2 | Usage or configuration error | Fix the command, the options or `hullmark.toml`; running again will not help. Also returned for an invalid or unsupported SBOM, a missing Syft, `vulns --fail-on` when no component could be checked, and an invalid or missing answers file for `check`. |
 | 3 | Network or I/O error | A file could not be read or written, Syft failed or timed out, or a lookup failed. A retry may help. |
 
 The full list is in [exit codes](exit-codes.md). Errors go to standard error as a message and a hint:
@@ -233,4 +233,20 @@ jobs:
 
 ## Run the readiness checklist
 
-Coming in v0.1: `hullmark check` will run the readiness checklist from [`rules/cra/`](../rules/cra/), which supports self-assessment against the CRA.
+[`hullmark check`](commands/check.md) scores the answers in a file and a few files of the project. It sends nothing over the network. Create the answers file once on your machine, fill it in and commit it (if the repository is public, so are your answers):
+
+```sh
+hullmark check --init-answers cra-answers.toml
+```
+
+In CI, pass the file with `--answers`. Without it `check` exits with 2, because a job has no terminal to ask the questions in. With `--fail-under N` it exits with 1 when the score is below N percent; without that option gaps do not fail the job:
+
+```console
+$ hullmark check --answers cra-answers.toml --fail-under 20 > check.txt
+$ echo $?
+1
+$ grep Score check.txt
+Score: 4 of 30 applicable rules met (13%).
+```
+
+Start with a threshold just below your current score and raise it as you close gaps. The score supports self-assessment; it does not show that the product meets the CRA.

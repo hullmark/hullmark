@@ -90,7 +90,7 @@ A question must not have `check`, and a check must not have `question`,
 Questions come in two kinds. A question about an obligation ("Is there a
 written risk assessment?") lists in `met_by` the answers that count as met,
 for example `met_by = ["yes"]` or `met_by = ["yes", "not-applicable"]`.
-The `check` command will score such questions like checks: an applicable question
+`hullmark check` scores such questions like checks: an applicable question
 is met if its answer is in `met_by`, and a gap otherwise, including when it
 is not answered. Questions without `met_by`, such as the scope and category
 questions, only decide which rules apply; they are listed with their
@@ -155,8 +155,8 @@ applicable" on its own.
 
 ### `check`
 
-A declarative description of an automatic check of the repository. The
-`check` command will run it.
+A declarative description of an automatic check of the repository, run by
+`hullmark check`.
 
 | `type` | Other keys | Passes if |
 |---|---|---|
@@ -174,7 +174,7 @@ inside fenced code blocks (```` ``` ```` or `~~~`) are not headings. The
 check only finds the heading; it does not check what the section says, for
 example whether it gives a month and year.
 
-When checks run, for both types a file will only count if it is a regular file of at most 1 MiB
+For both types, a file only counts if it is a regular file of at most 1 MiB
 inside the repository and does not contain the placeholder `[REPLACE:` left
 by `hullmark init` (a draft that is not filled in yet). A file named
 `security.txt` must also pass the format checks of RFC 9116 (an `Expires`

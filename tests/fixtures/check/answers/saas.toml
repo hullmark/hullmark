@@ -1,0 +1,8 @@
+# A web service used only through the browser: outside the checklist.
+
+[answers.scope]
+digital-element = "yes"
+data-connection = "yes"
+eu-market = "yes"
+commercial-activity = "paid"
+web-only = "yes"

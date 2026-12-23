@@ -22,4 +22,3 @@ Global options:
       --config <PATH>     Configuration file [default: ./hullmark.toml if it exists]
       --no-color          Disable colored output (also when NO_COLOR is set)
   -q, --quiet             Print only results and errors
-  -v, --verbose           Print extra progress details

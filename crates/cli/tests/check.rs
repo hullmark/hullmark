@@ -1,0 +1,311 @@
+//! `hullmark check`: reports for different answers, the answers file, the
+//! template, overrides and exit codes.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use assert_cmd::Command;
+
+const DISCLAIMER_END: &str = "does not by itself show that a product meets the Regulation.";
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/check")
+}
+
+/// A copy of the fixture project, with a valid `.well-known/security.txt`
+/// that expires in about half a year (dates are not part of the report).
+struct Project(PathBuf);
+
+// Setup failures in the helpers must fail the test loudly.
+#[allow(clippy::unwrap_used)]
+impl Project {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("cli-check-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".well-known")).unwrap();
+        for name in ["SECURITY.md", "README.md"] {
+            std::fs::copy(fixtures().join("project").join(name), dir.join(name)).unwrap();
+        }
+        let project = Self(dir);
+        project.write(".well-known/security.txt", &security_txt(180));
+        project
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        std::fs::write(self.path(name), text).unwrap();
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.path(name)).unwrap()
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        let mut cmd = Command::cargo_bin("hullmark").unwrap();
+        cmd.env_remove("NO_COLOR")
+            .current_dir(&self.0)
+            .arg("check")
+            .args(args)
+            .output()
+            .unwrap()
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A security.txt that expires in `days` days, in RFC 3339 form.
+fn security_txt(days: u64) -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+        + days * 86_400;
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    format!(
+        "Contact: mailto:security@example.com\nExpires: {year:04}-{month:02}-{day:02}T{:02}:00:00Z\n",
+        rest / 3600
+    )
+}
+
+fn answers(name: &str) -> String {
+    fixtures()
+        .join("answers")
+        .join(name)
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn paid_eu_product_with_a_partly_prepared_project() {
+    let project = Project::new();
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let terminal = stdout(&output);
+    assert!(terminal.contains("Your answer: \"Not applicable, justified in the risk assessment\". It counts as met only if \"Documented cybersecurity risk assessment\" (risk.assessment-documented) is answered \"Yes\""), "{terminal}");
+    assert!(terminal.starts_with("CRA readiness check\n\nhullmark helps you prepare"));
+    assert!(terminal.trim_end().ends_with(DISCLAIMER_END));
+    assert!(terminal.contains("Score: 5 of 30 applicable rules met (16%)."));
+    insta::assert_snapshot!("paid-eu-terminal", terminal);
+}
+
+#[test]
+fn template_answers_keep_every_obligation() {
+    let project = Project::new();
+    let output = project.run(&["--init-answers", "answers.toml"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let output = project.run(&["--answers", "answers.toml"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let terminal = stdout(&output);
+    assert!(terminal.contains("Score: 3 of 30 applicable rules met (10%)."));
+    insta::assert_snapshot!("all-unsure-terminal", terminal);
+}
+
+#[test]
+fn web_only_service_is_outside_the_checklist() {
+    let project = Project::new();
+    let output = project.run(&["--answers", &answers("saas.toml"), "--fail-under", "100"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stdout(&output)
+            .contains("Score: none of the 30 scored rules apply, based on your answers.")
+    );
+    assert!(stdout(&output).contains("\nGaps (0)\n"));
+}
+
+#[test]
+fn fail_under_sets_the_exit_code() {
+    let project = Project::new();
+    let paid = answers("paid-eu-partial.toml");
+    for (threshold, code) in [("16", 0), ("17", 1), ("0", 0)] {
+        let output = project.run(&["--answers", &paid, "--fail-under", threshold]);
+        assert_eq!(output.status.code(), Some(code), "{threshold}");
+        assert!(stdout(&output).contains("Score: 5 of 30"));
+    }
+    for bad in ["101", "-1", "x"] {
+        let output = project.run(&["--answers", &paid, "--fail-under", bad]);
+        assert_eq!(output.status.code(), Some(2), "{bad}");
+    }
+}
+
+#[test]
+fn drafts_from_init_are_gaps() {
+    let project = Project::new();
+    project.write(
+        "SECURITY.md",
+        "Reply within [REPLACE: number] days.\n## Support period\n",
+    );
+    project.write(".well-known/security.txt", &security_txt(400));
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    let terminal = stdout(&output);
+    assert!(
+        terminal.contains("SECURITY.md: still contains [REPLACE: placeholders"),
+        "{terminal}"
+    );
+    assert!(
+        terminal.contains("Expires is more than a year ahead"),
+        "{terminal}"
+    );
+    assert!(terminal.contains("Score: 3 of 30"), "{terminal}");
+}
+
+#[test]
+fn missing_text_and_files_say_what_to_write() {
+    let project = Project::new();
+    project.write("SECURITY.md", "Support period: until 2031-12.\n");
+    std::fs::remove_file(project.path(".well-known/security.txt")).unwrap_or_default();
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    let terminal = stdout(&output);
+    for text in [
+        "SECURITY.md: does not have a Markdown heading that starts with \"Support period\" (for example \"## Support period\")",
+        "One of them should contain \"Contact:\".",
+        "if one of them exists, use --dry-run",
+    ] {
+        assert!(terminal.contains(text), "{text}: {terminal}");
+    }
+    for name in ["SECURITY.md", "README.md"] {
+        std::fs::remove_file(project.path(name)).unwrap_or_default();
+    }
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    let terminal = stdout(&output);
+    assert!(
+        terminal.contains("One of them should have a Markdown heading that starts with"),
+        "{terminal}"
+    );
+}
+
+#[test]
+fn without_answers_and_a_terminal_check_stops() {
+    let project = Project::new();
+    let output = project.run(&[]);
+    assert_eq!(output.status.code(), Some(2));
+    let err = stderr(&output);
+    assert!(
+        err.contains("error: no answers: standard input is not a terminal"),
+        "{err}"
+    );
+    assert!(err.contains("hint: pass --answers FILE"), "{err}");
+    assert!(!project.path("CRA-READINESS.md").exists());
+}
+
+#[test]
+fn invalid_answers_exit_with_2() {
+    let project = Project::new();
+    for (text, message) in [
+        (
+            "[answers]\nscope.nope = \"yes\"\n",
+            "unknown question `scope.nope`",
+        ),
+        (
+            "[answers]\nvuln.testing = \"maybe\"\n",
+            "has no answer `maybe`",
+        ),
+        (
+            "[answers]\nvuln.testing = \"yes\"\nvuln.testing = \"no\"\n",
+            "duplicate key",
+        ),
+        (
+            "[answers]\n\"vuln.testing\" = \"yes\"\nvuln.testing = \"no\"\n",
+            "answered twice",
+        ),
+        ("answers = \"yes\"\n", "must be a table"),
+    ] {
+        project.write("answers.toml", text);
+        let output = project.run(&["--answers", "answers.toml"]);
+        assert_eq!(output.status.code(), Some(2), "{text}");
+        let err = stderr(&output);
+        assert!(err.contains(message), "{err}");
+        assert!(err.contains("hint: write a template"), "{err}");
+    }
+    project.write("answers.toml", &"#".repeat(256 * 1024 + 1));
+    let output = project.run(&["--answers", "answers.toml"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("larger than 256 KiB"));
+    let output = project.run(&["--answers", "missing.toml"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!project.path("CRA-READINESS.md").exists());
+}
+
+#[test]
+fn files_are_not_replaced_without_force() {
+    let project = Project::new();
+    project.write("answers.toml", "keep\n");
+    let output = project.run(&["--init-answers", "answers.toml"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(project.read("answers.toml"), "keep\n");
+    let output = project.run(&["--init-answers", "answers.toml", "--force"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        project
+            .read("answers.toml")
+            .contains("\"scope.eu-market\" = \"unsure\"")
+    );
+}
+
+#[test]
+fn overrides_are_shown_and_escaped() {
+    let project = Project::new();
+    std::fs::create_dir_all(project.path("local-rules")).unwrap_or_default();
+    std::fs::copy(
+        fixtures().join("rules/local.toml"),
+        project.path("local-rules/local.toml"),
+    )
+    .unwrap_or_default();
+    let output = project.run(&[
+        "--answers",
+        &answers("paid-eu-partial.toml"),
+        "--rules-dir",
+        "local-rules",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let terminal = stdout(&output);
+    assert!(terminal.contains("Rules from --rules-dir, not part of hullmark (2):"));
+    assert!(terminal.contains("  local.markup added by local.toml"));
+    assert!(terminal.contains("  vuln.sbom replaced by local.toml"));
+    assert!(terminal.lines().all(|l| !l.trim_start().starts_with("::")));
+    assert!(!terminal.contains("##[group]"));
+    // A rules directory in the project is not read without the flag.
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    assert!(!stdout(&output).contains("--rules-dir"));
+}
+
+#[test]
+fn json_and_missing_directories_are_usage_errors() {
+    let project = Project::new();
+    let paid = answers("paid-eu-partial.toml");
+    let output = project.run(&["--answers", &paid, "--format", "json"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("does not support --format json"));
+    let output = project.run(&["missing-dir", "--answers", &paid]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("cannot check missing-dir"));
+}
