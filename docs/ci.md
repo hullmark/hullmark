@@ -117,7 +117,7 @@ hint: pass the path of a CycloneDX or SPDX JSON file
 
 ## Network, offline mode and the cache
 
-`vulns` sends package URLs from your SBOM to OSV and downloads the CISA KEV catalog. `sbom generate` reaches the network only through Syft, as described above. [Privacy](privacy.md) lists exactly what is sent and what never is. If a new KEV catalog lacks many entries of the cached one, hullmark uses both together, with a warning, for at least 3 days.
+`vulns` sends package URLs from your SBOM to OSV and downloads the CISA KEV catalog. `sbom generate` reaches the network only through Syft, as described above. [Privacy](privacy.md) lists exactly what is sent and what never is. If a new KEV catalog lacks many entries of the cached one, Hullmark uses both together, with a warning, for at least 3 days.
 
 These options control the lookups:
 
@@ -129,9 +129,11 @@ Cached entries are used for 24 hours, then fetched again. See [Cache](privacy.md
 
 ### Keep the cache between runs
 
-To reuse responses between jobs, keep the cache directory with your CI system's cache. The directory must not be a symbolic link and, on Unix, must belong to the user that runs Hullmark and must not be writable by group or others. Anyone who can write to it can change what Hullmark reports, so restore it only from jobs you trust.
+To reuse responses between jobs, keep the cache directory with your CI system's cache. The directory must not be a symbolic link and, on Unix, must belong to the user that runs Hullmark and must not be writable by group or others.
 
-The [workflow below](#github-actions-with-code-scanning) does this with `actions/cache`. It saves the cache in a step of its own, so that a run that fails because of findings saves it too. Each run that reaches the check saves a new entry; GitHub evicts old ones.
+Restore the cache only from jobs you trust. Whoever can save an entry that your job restores can change what Hullmark reports. They can also change what the job runs: `actions/cache` writes files outside the cache directory if the entry contains them, and GitHub does not verify cache contents and [warns](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#best-practices-for-using-caches-securely) that restored files may replace files that the workflow runs later. If you cannot limit who saves entries, leave out the steps that restore, prepare and save the cache, and replace `--cache-dir` and its value with `--no-cache`.
+
+The [workflow below](#github-actions-with-code-scanning) keeps the cache with `actions/cache`. It saves the cache in a step of its own, so that a run that fails because of findings saves it too. Each run that reaches the check saves a new entry; GitHub evicts old ones.
 
 ## Check for known vulnerabilities
 
@@ -183,8 +185,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Install pinned versions of Syft and Hullmark here; see "Install the tools".
-
       - name: Restore the cache
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -199,6 +199,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/hullmark-cache"
           chmod 700 "$RUNNER_TEMP/hullmark-cache"
+
+      # Install pinned versions of Syft and Hullmark here; see "Install the tools".
+      # Install them after the restore, so that a cache entry cannot overwrite them.
 
       - name: Create the SBOM
         run: hullmark --offline sbom generate . -o sbom.cdx.json

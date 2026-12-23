@@ -100,7 +100,7 @@ cra_ref = [
     { article = 33, paragraph = 5 },
 ]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "Without technical documentation, no EU declaration of conformity can be drawn up, so in practice this blocks placing on the market. Article 33(5): micro and small enterprises may provide the Annex VII elements in a simplified format set by implementing act; whether that act has been adopted was not checked. Article 31(3): one set of documentation where other EU acts also require it."
+notes = "Without technical documentation, no EU declaration of conformity can be drawn up, so in practice this blocks placing on the market. Article 33(5): micro and small enterprises may provide the Annex VII elements in a simplified format set by implementing act; no such act was found in the EU Publications Office database on 2026-12-23. Article 31(3): one set of documentation where other EU acts also require it."
 
 [[rule]]
 id = "docs.declaration-of-conformity"

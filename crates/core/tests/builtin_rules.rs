@@ -319,6 +319,22 @@ fn excluded_medical_device() {
     insta::assert_snapshot!("medical-device", render(&answers));
 }
 
+/// "None of these" and "Not sure yet" leave the obligations on.
+#[test]
+fn every_excluded_sector_turns_the_obligations_off() {
+    let set = builtin();
+    let question = set.get("scope.sector-exclusion").unwrap();
+    assert!(question.answers.iter().any(|a| a.id == "l-category"));
+    for sector in &question.answers {
+        let expected = match sector.id.as_str() {
+            "none" | "unsure" => Applicability::Applies,
+            _ => Applicability::NotApplicable,
+        };
+        let answers = paid_eu_product_with("scope.sector-exclusion", &sector.id);
+        assert_all(&answers, &obligations(&set), expected);
+    }
+}
+
 #[test]
 fn only_legacy_versions_keep_reporting() {
     let answers = paid_eu_product_with("scope.placed-before-2027", "legacy-only");
