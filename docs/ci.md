@@ -131,7 +131,7 @@ Cached entries are used for 24 hours, then fetched again. See [Cache](privacy.md
 
 To reuse responses between jobs, keep the cache directory with your CI system's cache. The directory must not be a symbolic link and, on Unix, must belong to the user that runs Hullmark and must not be writable by group or others. Anyone who can write to it can change what Hullmark reports, so restore it only from jobs you trust.
 
-The [workflow below](#github-actions-with-code-scanning) does this with `actions/cache`. It saves the cache in a step of its own, so that a run that fails because of findings saves it too. Each run saves a new entry; GitHub evicts old ones.
+The [workflow below](#github-actions-with-code-scanning) does this with `actions/cache`. It saves the cache in a step of its own, so that a run that fails because of findings saves it too. Each run that reaches the check saves a new entry; GitHub evicts old ones.
 
 ## Check for known vulnerabilities
 
