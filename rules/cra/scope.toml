@@ -153,7 +153,7 @@ id = "scope.sector-exclusion"
 title = "Sector law excluded from the CRA"
 summary = "The CRA does not apply to medical devices, in vitro diagnostic medical devices, motor vehicles under type-approval rules, two- or three-wheel vehicles and quadricycles (except L1e vehicles designed to pedal), products certified under the civil aviation regulation, or marine equipment."
 kind = "question"
-question = "Is the product within the scope of Regulation (EU) 2017/745 (medical devices), 2017/746 (in vitro diagnostics), 2019/2144 (motor vehicle type-approval) or No 168/2013 (two- or three-wheel vehicles and quadricycles, except L1e category vehicles designed to pedal), certified under Regulation (EU) 2018/1139 (civil aviation), or within Directive 2014/90/EU (marine equipment)? Under the Commission guidance, a component for road vehicles counts only if it is made exclusively for them."
+question = "Is the product covered by one of these EU sector rules? Under the Commission guidance, a component for road vehicles counts only if it is made exclusively for them."
 answers = [
     { id = "none", label = "None of these" },
     { id = "medical", label = "Medical devices (2017/745)" },

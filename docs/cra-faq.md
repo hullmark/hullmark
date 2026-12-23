@@ -50,7 +50,9 @@ It can, if all of these are true:
 - **It is a product with digital elements:** software, hardware with software, or a software or hardware component placed on the market on its own, including its remote data processing (Article 3(1)).
 - **It connects:** its intended purpose or reasonably foreseeable use includes a direct or indirect, logical or physical data connection to a device or network (Article 2(1)). "Indirect" and "reasonably foreseeable" make this broad.
 - **It is made available on the EU market:** supplied for distribution or use in the EU in the course of a commercial activity, paid or free of charge (Article 3(21) and 3(22)). Where the product is made available decides this, not where you are established.
-- **No exclusion applies:** the CRA does not apply to products covered by the EU rules on medical devices, in vitro diagnostics, motor vehicle type-approval, certified civil aviation products and marine equipment (Article 2(2) to 2(4)), to products made exclusively for national security or defence, or to identical spare parts (Article 2(6) and 2(7)). The Commission may also limit or exclude further products by delegated act (Article 2(5)). Delegated Regulation (EU) 2025/1535 does this for two- or three-wheel vehicles and quadricycles under Regulation (EU) No 168/2013, except L1e vehicles designed to pedal. We found no other such act on 23 December 2026. Under the guidance, a component for these vehicles, or for motor vehicles under type-approval, is excluded only if it is made exclusively for them (points 241 to 246).
+- **No exclusion applies:** the CRA does not apply to products covered by the EU rules on medical devices, in vitro diagnostics, motor vehicle type-approval, certified civil aviation products and marine equipment (Article 2(2) to 2(4)), to products made exclusively for national security or defence, or to identical spare parts (Article 2(6) and 2(7)).
+  - **By delegated act:** the Commission may limit or exclude further products (Article 2(5)). Delegated Regulation (EU) 2025/1535 excludes two- or three-wheel vehicles and quadricycles under Regulation (EU) No 168/2013, except L1e vehicles designed to pedal. We found no other such act on 23 December 2026.
+  - **Vehicle components:** under the guidance, a component for these vehicles, or for motor vehicles under type-approval, is excluded only if it is made exclusively for them (points 241 to 246).
 
 Your role matters too. Most duties fall on the manufacturer: whoever develops or manufactures the product, or has it developed, and markets it under its own name or trademark (Article 3(13)). Whoever substantially modifies a product and makes it available is treated as a manufacturer (Article 22). Importers and distributors have their own duties (Articles 19 to 21).
 
@@ -75,9 +77,9 @@ Not necessarily, but a price is not the only sign. Making available means supply
 - requiring the processing of personal data as a condition of use, for reasons other than security, compatibility or interoperability;
 - accepting donations that exceed the costs of the product.
 
-The guidance treats a free and open-source app through which the publisher monetises other products or services, for example with advertisements, commissions or subscription fees, as placed on the market (example 14). That the same reasoning applies to other free apps is our reading of recital 15.
+The guidance treats a free and open-source app through which the publisher monetises other products or services, for example with advertisements, commissions or subscription fees, as placed on the market (example 14). Our reading of recital 15 is that the same applies to free apps that are not open source.
 
-For free and open-source software supported only by donations, the guidance is more lenient than the last indicator above: donations above the costs do not usually make it commercial, unless they work like a price, for example where access or updates depend on donating (points 61 and 62).
+For free and open-source software supported only by donations, the guidance is more lenient than recital 15: donations above the costs do not usually make it commercial, unless they work like a price, for example where access or updates depend on donating (points 61 and 62).
 
 Sources: CRA Article 3(22), recital 15; Guidance points 61 and 62, example 14.
 
