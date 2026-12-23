@@ -139,6 +139,7 @@ fn web_only_service_is_outside_the_checklist() {
         stdout(&output)
             .contains("Score: none of the 30 scored rules apply, based on your answers.")
     );
+    assert!(stdout(&output).contains("\nGaps (0)\n"));
 }
 
 #[test]

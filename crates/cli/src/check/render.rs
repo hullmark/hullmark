@@ -7,7 +7,7 @@
 use std::fmt::Write as _;
 
 use hullmark_core::readiness::{FileProblem, Item, ProblemKind, Report, Status};
-use hullmark_core::rules::{Check, Rule, RuleOrigin, Severity};
+use hullmark_core::rules::{Check, CraRef, Rule, RuleOrigin, Severity};
 use hullmark_core::{RuleSet, escape_for_log_line, escape_for_terminal};
 
 const DISCLAIMER: &str = "hullmark helps you prepare for the EU Cyber Resilience Act \
@@ -41,7 +41,10 @@ pub fn terminal(rules: &RuleSet, report: &Report) -> String {
     let s = Style::Terminal;
     let mut out = format!("CRA readiness check\n\n{DISCLAIMER}\n\n{}\n", score(report));
     overrides(&mut out, rules, s, "");
-    let _ = writeln!(out, "\nGaps ({}), high severity first:", report.gaps.len());
+    let _ = match report.gaps.len() {
+        0 => writeln!(out, "\nGaps (0)"),
+        n => writeln!(out, "\nGaps ({n}), high severity first:"),
+    };
     for item in &report.gaps {
         let rule = item.rule;
         let _ = writeln!(
@@ -95,18 +98,16 @@ pub fn terminal(rules: &RuleSet, report: &Report) -> String {
 fn score(report: &Report) -> String {
     if report.applicable_count() + report.unknown.len() == 0 {
         return match report.not_applicable {
-            0 => "Score: no scored rules apply based on your answers.".to_owned(),
+            0 => "Score: no scored rules apply, based on your answers.".to_owned(),
             n => format!("Score: none of the {n} scored rules apply, based on your answers."),
         };
     }
-    let mut text = {
-        format!(
-            "Score: {} of {} applicable rules met ({}%).",
-            report.met_count(),
-            report.applicable_count(),
-            report.percent()
-        )
-    };
+    let mut text = format!(
+        "Score: {} of {} applicable rules met ({}%).",
+        report.met_count(),
+        report.applicable_count(),
+        report.percent()
+    );
     if !report.unknown.is_empty() {
         let _ = write!(
             text,
@@ -158,11 +159,36 @@ fn severity(rule: &Rule) -> &'static str {
     }
 }
 
+/// The references of a rule: articles, then annexes, with the points of
+/// one paragraph together, as in `Annex I, Part I(2)(d), (e), (f)`.
 fn references(rule: &Rule) -> String {
-    let refs: Vec<String> = rule.cra_ref.iter().map(ToString::to_string).collect();
+    const ROMAN: [&str; 8] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
+    let roman = |n: &Option<String>| ROMAN.iter().position(|r| Some(*r) == n.as_deref());
+    let mut refs: Vec<&CraRef> = rule.cra_ref.iter().collect();
+    refs.sort_by_key(|r| {
+        let part = (roman(&r.annex), roman(&r.part));
+        let place = (r.article, part, r.paragraph, r.point.clone());
+        (r.annex.is_some(), place)
+    });
+    refs.dedup();
+    let paragraph = |r: &CraRef| CraRef {
+        point: None,
+        ..r.clone()
+    };
+    let mut list = String::new();
+    let mut last: Option<&CraRef> = None;
+    for r in refs {
+        let grouped = last.is_some_and(|l| l.point.is_some() && paragraph(l) == paragraph(r));
+        let separator = if last.is_some() { ", " } else { "" };
+        let _ = match &r.point {
+            Some(point) if grouped => write!(list, "{separator}({point})"),
+            _ => write!(list, "{separator}{r}"),
+        };
+        last = Some(r);
+    }
     format!(
         "See Regulation (EU) 2024/2847: {}.",
-        escape_for_terminal(&refs.join(", "))
+        escape_for_terminal(&list)
     )
 }
 
@@ -289,6 +315,10 @@ fn problem(p: &FileProblem, needle: Option<&str>, s: Style) -> String {
         ProblemKind::SecurityTxt(problem) => format!("security.txt: {problem}"),
         ProblemKind::OutsideRepository => {
             "a symbolic link that leads outside the project, not followed".to_owned()
+        }
+        ProblemKind::LocationUnknown => {
+            "not counted: the system does not say where the opened file is (is /proc mounted?), so it may be outside the project"
+                .to_owned()
         }
         ProblemKind::BrokenLink => "a symbolic link to nothing".to_owned(),
         ProblemKind::NotRegular => "not a regular file".to_owned(),

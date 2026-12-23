@@ -10,62 +10,62 @@ Score: 5 of 30 applicable rules met (16%).
 
 Gaps (25), high severity first:
   [high] annex1.no-known-exploitable-vulns: No known exploitable vulnerabilities at release
-      Not answered. Question: Before each release, are the product's components checked against public vulnerability databases, and is every known vulnerability found assessed for exploitability and fixed or otherwise addressed?
-      See Regulation (EU) 2024/2847: Annex I, Part I(2)(a), Article 3(41).
+      Not answered. Question: Before each release, are the known vulnerabilities in the product, in your own code and in its components (from public vulnerability databases, reports you received and your own tests), assessed for exploitability, and are the exploitable ones fixed or mitigated before the release?
+      See Regulation (EU) 2024/2847: Article 3(41), Annex I, Part I(2)(a).
   [high] annex1.protection: Access control, confidentiality and integrity
       Not answered. Question: Does the product use appropriate authentication, identity or access management and report on possible unauthorised access, protect the confidentiality of relevant data at rest and in transit with state of the art mechanisms, and protect data, commands, programs and configuration against unauthorised changes, reporting on corruption?
-      See Regulation (EU) 2024/2847: Annex I, Part I(2)(d), Annex I, Part I(2)(e), Annex I, Part I(2)(f).
+      See Regulation (EU) 2024/2847: Annex I, Part I(2)(d), (e), (f).
   [high] annex1.secure-by-default: Secure by default configuration
       Your answer: "Not applicable, justified in the risk assessment". It counts as met only if "Documented cybersecurity risk assessment" (risk.assessment-documented) is answered "Yes"; document the justification there.
       See Regulation (EU) 2024/2847: Annex I, Part I(2)(b).
   [high] annex1.security-updates: Vulnerabilities can be addressed through security updates
       Not answered. Question: Can the product receive security updates, and where applicable, are automatic security updates on by default, with an easy way to turn them off, a notice to users when updates are available and an option to postpone them temporarily?
-      See Regulation (EU) 2024/2847: Annex I, Part I(2)(c), Annex II(8)(c), Annex II(8)(e).
+      See Regulation (EU) 2024/2847: Annex I, Part I(2)(c), Annex II(8)(c), (e).
   [high] docs.ce-marking: CE marking
-      Not answered. Question: Is it decided where the CE marking will appear (for software, on the EU declaration of conformity or the accompanying website), and that it is affixed only after the conformity assessment is completed?
+      Not answered. Question: Is the CE marking affixed (for software, on the EU declaration of conformity or on the website accompanying the product), after the conformity assessment was completed and before the product is placed on the market?
       See Regulation (EU) 2024/2847: Article 13(12), Article 30(1), Article 30(3), Article 30(4).
   [high] docs.declaration-of-conformity: EU declaration of conformity
-      Your answer: Planned, not yet drawn up. Question: Is an EU declaration of conformity following the model in Annex V drawn up, and will it, or a simplified declaration under Annex VI with the internet address of the full text, accompany the product?
+      Your answer: Planned, not yet drawn up. Question: Has conformity been demonstrated and an EU declaration of conformity following the model in Annex V drawn up, and will it, or a simplified declaration under Annex VI with the internet address of the full text, accompany the product?
       See Regulation (EU) 2024/2847: Article 13(12), Article 13(20), Article 28(1), Article 28(2), Article 28(3), Article 28(4), Annex V, Annex VI.
   [high] docs.technical-documentation: Technical documentation (Annex VII)
-      Not answered. Question: Is there technical documentation with a general description, design and architecture, vulnerability handling (SBOM, disclosure policy, contact address, secure update distribution), production and monitoring processes, the risk assessment, the basis for the support period, the standards or specifications applied, test reports and a copy of the EU declaration of conformity?
-      See Regulation (EU) 2024/2847: Article 13(12), Article 31(1), Article 31(2), Article 31(3), Annex VII, Article 33(5).
+      Not answered. Question: Is there technical documentation with a general description, design and architecture, vulnerability handling (SBOM, disclosure policy, contact address, secure update distribution), production and monitoring processes, the risk assessment, the basis for the support period, the standards or specifications applied or, where none were applied, the solutions used instead, test reports and a copy of the EU declaration of conformity?
+      See Regulation (EU) 2024/2847: Article 13(12), Article 31(1), Article 31(2), Article 31(3), Article 33(5), Annex VII.
   [high] docs.user-information: Information and instructions for users (Annex II)
-      Not answered. Question: Is there user information that covers the points of Annex II: manufacturer name and contact; the single point of contact for vulnerabilities and where the disclosure policy is published; product identification; intended purpose and security properties; foreseeable circumstances that may lead to significant cybersecurity risks; where applicable, the address of the EU declaration of conformity; the type of security support and the end date of the support period; instructions for secure use, the effect of changes, installing security updates, secure decommissioning and data removal, and turning off automatic updates; information for integrators where relevant; and where the SBOM can be accessed, if it is shared?
+      Not answered. Question: Is there user information that covers the points of Annex II: manufacturer name and contact; the single point of contact for vulnerabilities and where the disclosure policy is published; product identification; intended purpose and security properties; foreseeable circumstances that may lead to significant cybersecurity risks; where applicable, the address of the EU declaration of conformity; the type of security support and the end date of the support period; instructions for secure use, the effect of changes, installing security updates, secure decommissioning and data removal, and turning off automatic updates; information for integrators where relevant; and where the SBOM can be accessed, if it is shared; and is it kept available for at least 10 years after placing on the market or for the support period, whichever is longer?
       See Regulation (EU) 2024/2847: Article 13(18), Annex II.
   [high] report.exploited-vulnerability: Report actively exploited vulnerabilities (24 hours, 72 hours, 14 days)
       Not answered. Question: Is there a written procedure (who decides, who is reachable, templates) to send, for any actively exploited vulnerability in the product, an early warning within 24 hours, a notification within 72 hours and a final report within 14 days after a corrective or mitigating measure is available?
-      See Regulation (EU) 2024/2847: Article 14(1), Article 14(2)(a), Article 14(2)(b), Article 14(2)(c), Article 14(6), Article 3(42), Article 69(3), Article 71(2).
+      See Regulation (EU) 2024/2847: Article 3(42), Article 14(1), Article 14(2)(a), (b), (c), Article 14(6), Article 69(3), Article 71(2).
   [high] report.severe-incident: Report severe incidents (24 hours, 72 hours, one month)
       Not answered. Question: Is there a procedure to recognise a severe incident having an impact on the security of the product and to report it within 24 hours, 72 hours and one month?
-      See Regulation (EU) 2024/2847: Article 14(3), Article 14(4)(a), Article 14(4)(b), Article 14(4)(c), Article 14(5), Article 3(44).
+      See Regulation (EU) 2024/2847: Article 3(44), Article 14(3), Article 14(4)(a), (b), (c), Article 14(5).
   [high] risk.assessment-documented: Documented cybersecurity risk assessment
-      Your answer: No. Question: Is there a written cybersecurity risk assessment for this product that covers its intended and reasonably foreseeable use, operating environment, assets to protect and expected lifetime, and states whether and how each Annex I Part I requirement applies?
-      See Regulation (EU) 2024/2847: Article 13(2), Article 13(3), Article 13(4), Annex VII(3), Article 13(1), Annex I, Part I(1).
+      Your answer: No. Question: Is there a written cybersecurity risk assessment for this product, kept up to date, that covers its intended purpose and reasonably foreseeable use, conditions of use such as the operating environment and the assets to protect, and expected time in use, and states whether and how each Annex I Part I requirement applies and how the vulnerability handling requirements of Annex I Part II are applied?
+      See Regulation (EU) 2024/2847: Article 13(1), Article 13(2), Article 13(3), Article 13(4), Annex I, Part I(1), Annex VII(3).
   [high] vuln.free-updates: Security updates free of charge, with advisory messages
-      Not answered. Question: Are security updates provided to all users without delay and free of charge, with a message that explains the issue and what users should do?
-      See Regulation (EU) 2024/2847: Annex I, Part II(8), Article 13(10).
+      Not answered. Question: Are security updates provided to all users without delay and free of charge (unless agreed otherwise with a business user for a tailor-made product), with a message that explains the issue and what users should do?
+      See Regulation (EU) 2024/2847: Article 13(10), Annex I, Part II(8).
   [high] vuln.remediation: Vulnerabilities fixed without delay
       Your answer: Partly. Question: Is there a process to fix vulnerabilities without delay, and are security fixes shipped separately from feature updates where technically feasible?
-      See Regulation (EU) 2024/2847: Annex I, Part II(2), Article 13(10).
+      See Regulation (EU) 2024/2847: Article 13(10), Annex I, Part II(2).
   [high] vuln.sbom: Software bill of materials
       None of these files exists: sbom.json, sbom.cdx.json, sbom.spdx.json, sbom.cdx.xml, sbom.spdx, bom.json, bom.cdx.json, bom.xml, sbom/sbom.json, sbom/sbom.cdx.json, sbom/sbom.spdx.json, docs/sbom.json, docs/sbom.cdx.json, docs/sbom.spdx.json.
       hullmark sbom generate -o sbom.cdx.json creates an SBOM with Syft.
-      See Regulation (EU) 2024/2847: Annex I, Part II(1), Annex VII(2)(b), Annex VII(8), Annex II(9), Article 13(24).
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
   [medium] annex1.attack-surface: Limited attack surface and incident impact
       Not answered. Question: Is the product designed to limit its attack surface, including external interfaces, and does it use exploitation mitigation mechanisms to reduce the impact of an incident?
-      See Regulation (EU) 2024/2847: Annex I, Part I(2)(j), Annex I, Part I(2)(k).
+      See Regulation (EU) 2024/2847: Annex I, Part I(2)(j), (k).
   [medium] annex1.data-and-availability: Data minimisation and availability
       Not answered. Question: Does the product process only the data it needs for its intended purpose, keep its essential functions available (including after an incident and under denial-of-service attacks), and avoid harming the availability of services provided by other devices or networks?
-      See Regulation (EU) 2024/2847: Annex I, Part I(2)(g), Annex I, Part I(2)(h), Annex I, Part I(2)(i).
+      See Regulation (EU) 2024/2847: Annex I, Part I(2)(g), (h), (i).
   [medium] annex1.logging-and-erasure: Security logging, data deletion and transfer
       Not answered. Question: Does the product record and monitor security-relevant internal activity (with an opt-out for users), let users permanently and securely delete all their data and settings, and, where it can transfer data to other products or systems, do so securely?
-      See Regulation (EU) 2024/2847: Annex I, Part I(2)(l), Annex I, Part I(2)(m), Annex II(8)(d).
+      See Regulation (EU) 2024/2847: Annex I, Part I(2)(l), (m), Annex II(8)(d).
   [medium] docs.manufacturer-identification: Product identification and manufacturer contact details
-      Not answered. Question: Can each product version be uniquely identified (for example by name and version number), and do the product or its accompanying documents show your name or trademark, a postal address and a digital contact?
+      Not answered. Question: Can each product version be uniquely identified (for example by name and version number), and do the product or its accompanying documents show your name, registered trade name or registered trademark, a postal address, a digital contact and, where applicable, your website?
       See Regulation (EU) 2024/2847: Article 13(15), Article 13(16), Annex II(1), Annex II(3).
   [medium] report.csirt-and-platform: Coordinating CSIRT and access to the reporting platform
-      Not answered. Question: Has it been determined which Member State's CSIRT receives your notifications under Article 14(7), and is access to the ENISA single reporting platform set up in advance?
+      Not answered. Question: Has it been determined which Member State's CSIRT receives your notifications under Article 14(7), and is it settled who will register on the ENISA single reporting platform when a notification is needed, with an EU Login account ready?
       See Regulation (EU) 2024/2847: Article 14(7), Article 16.
   [medium] report.inform-users: Inform users about exploited vulnerabilities and severe incidents
       Not answered. Question: Is there a channel and a template to inform affected users about an actively exploited vulnerability or a severe incident and what they can do about it?
@@ -77,7 +77,7 @@ Gaps (25), high severity first:
       Not answered. Question: After a security update is released, is an advisory published that describes the vulnerability, the affected versions, its impact and severity, and how users can remediate it?
       See Regulation (EU) 2024/2847: Annex I, Part II(4).
   [medium] vuln.secure-distribution: Secure distribution of updates
-      Not answered. Question: Are updates delivered through a channel that protects their authenticity and integrity, and do they reach users in a timely manner?
+      Not answered. Question: Are updates delivered through a channel that protects their authenticity and integrity, and do they reach users in a timely manner and, where applicable for security updates, automatically?
       See Regulation (EU) 2024/2847: Annex I, Part II(7), Annex VII(2)(b).
   [medium] vuln.third-party-components: Due diligence on components and reports upstream
       Not answered. Question: Are third-party and open-source components assessed before they are integrated, and are vulnerabilities found in them reported, together with any fixes developed, to their maintainers?
@@ -87,7 +87,7 @@ Gaps (25), high severity first:
       See Regulation (EU) 2024/2847: Article 13(13), Article 13(22), Article 13(23).
 
 Met (5):
-  support.period-declared: End of the support period is stated (found SECURITY.md)
+  support.period-declared: Support period section is published (found SECURITY.md)
   support.period-length: Length of the support period (answer: Matches the expected time of use and is at least five years; basis documented)
   vuln.contact: Vulnerability contact and single point of contact (found .well-known/security.txt)
   vuln.cvd-policy: Coordinated vulnerability disclosure policy (found SECURITY.md)
