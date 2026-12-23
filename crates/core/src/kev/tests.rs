@@ -520,37 +520,3 @@ fn implausibly_short_catalogs_are_rejected() {
         "only 999 usable entries, fewer than the 1000 expected"
     );
 }
-
-#[test]
-fn a_shrink_is_below_90_percent() {
-    assert!(!shrank(1000, 1111));
-    assert!(shrank(1000, 1112));
-    assert!(!shrank(1500, 1500));
-    assert!(!shrank(2000, 1500));
-    assert!(!shrank(usize::MAX, usize::MAX));
-}
-
-#[test]
-fn shrink_notes_round_trip_and_reject_anything_else() {
-    let note = ShrinkNote {
-        cached: "0123456789abcdef".repeat(4),
-        entries: 1349,
-    };
-    let bytes = note.encode();
-    assert_eq!(ShrinkNote::decode(&bytes), Some(note));
-    let text = String::from_utf8(bytes).unwrap();
-    let bad = [
-        text.replace("hullmark-kev-shrink 1", "hullmark-kev-shrink 2"),
-        text.replace("0123", "0A23"),
-        text.replacen("01", "", 1),
-        text.replace("1349", "-1"),
-        text.replace("1349", ""),
-        text.replace("1349", "12345678901"),
-        text.trim_end().to_owned(),
-        format!("{text}extra\n"),
-        text.replace("entries", "Entries"),
-    ];
-    for bad in bad {
-        assert_eq!(ShrinkNote::decode(bad.as_bytes()), None, "{bad:?}");
-    }
-}

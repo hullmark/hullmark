@@ -2,7 +2,7 @@
 //! with a fake transport.
 #![cfg(feature = "net")]
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,7 +22,12 @@ const FIXTURE: &str = include_str!("../../../tests/fixtures/http/kev/catalog.jso
 /// The fixture with `version` and `extra` more entries, so that it passes
 /// the lower limit of `kev::fetch`.
 fn build(version: &str, extra: usize) -> String {
-    let entries: Vec<String> = (0..extra)
+    with_ids(version, 0..extra)
+}
+
+/// Like [`build`], with the entries `CVE-2020-<10000 + i>` for `extra`.
+fn with_ids(version: &str, extra: impl IntoIterator<Item = usize>) -> String {
+    let entries: Vec<String> = (extra.into_iter())
         .map(|i| {
             format!(
                 r#"{{"cveID":"CVE-2020-{}","dateAdded":"2020-01-01","knownRansomwareCampaignUse":"Unknown"}}"#,
@@ -30,8 +35,9 @@ fn build(version: &str, extra: usize) -> String {
             )
         })
         .collect();
+    let count = entries.len() + 3;
     FIXTURE
-        .replace("\"count\": 3", &format!("\"count\": {}", extra + 3))
+        .replace("\"count\": 3", &format!("\"count\": {count}"))
         .replace("2026.12.01", version)
         .replacen(
             "\"vulnerabilities\": [",
@@ -363,14 +369,23 @@ fn a_short_catalog_is_rejected_and_not_cached() {
 
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
-/// 1,349 entries: fewer than 90 % of the 1,500 in [`CATALOG`].
+/// 1,349 entries: 151 fewer than [`CATALOG`], far over the limit of 7.
 fn shrunk(version: &str) -> String {
     build(version, 1346)
 }
 
-fn pending(first_seen: &str) -> String {
+/// The warning about [`shrunk`] while it is held back.
+fn pending(cached_age: &str, first_seen: &str) -> String {
+    held(
+        "151 CVE IDs of the cached copy (CVE-2020-11346, CVE-2020-11347, CVE-2020-11348, CVE-2020-11349, CVE-2020-11350 and 146 more)",
+        cached_age,
+        first_seen,
+    )
+}
+
+fn held(lacks: &str, cached_age: &str, first_seen: &str) -> String {
     format!(
-        "KEV catalog: a download has only 1349 usable entries, fewer than 90% of the 1500 in the cached copy, so the cached copy is used; a shorter catalog is accepted once downloads have shown it for 3 days (first seen {first_seen})"
+        "KEV catalog: the download lacks {lacks}; more than 7 are not accepted at once, so the cached copy, which is {cached_age} old, is used until downloads have lacked them for 3 days (first seen {first_seen})"
     )
 }
 
@@ -384,8 +399,8 @@ impl Setup {
         self.advance(25 * HOUR);
     }
 
-    /// Downloads `body`, which is much shorter than the cached copy and is
-    /// not accepted yet: the cached copy comes back with a warning.
+    /// Downloads `body`, which lacks many IDs of the cached copy and is not
+    /// accepted yet: the cached copy comes back with a warning.
     fn kept(&self, body: &str, warning: &str) {
         self.reply(status(200, body));
         let (catalog, fetched) = self.fetch(false).unwrap();
@@ -404,46 +419,59 @@ impl Setup {
         assert!(catalog.warnings.is_empty());
     }
 
-    /// The names in the cache directory.
+    /// Downloads `body`, which replaces the cached copy, with `warnings`.
+    fn accepted(&self, body: &str, warnings: &[&str]) {
+        self.reply(status(200, body));
+        let (catalog, fetched) = self.fetch(false).unwrap();
+        assert_eq!(catalog.warnings, warnings);
+        assert_eq!(fetched.origin, Origin::Network);
+        assert!(fetched.cache_error.is_none());
+        let stored = KevCatalog::from_json_bytes(body.as_bytes()).unwrap();
+        assert_eq!(catalog.entries(), stored.entries());
+        assert_eq!(self.fetch(true).unwrap().0.entries(), stored.entries());
+    }
+
+    /// The names and contents in the cache directory.
+    fn snapshot(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        (std::fs::read_dir(&self.cache).unwrap())
+            .map(|entry| entry.unwrap().path())
+            .map(|path| (path.clone(), std::fs::read(path).unwrap()))
+            .collect()
+    }
+
+    /// The number of files in the cache directory.
     fn files(&self) -> usize {
         std::fs::read_dir(&self.cache).unwrap().count()
     }
 }
 
 #[test]
-fn a_much_shorter_download_is_not_used_at_first() {
+fn a_download_that_lacks_many_ids_is_not_used_at_first() {
     let s = Setup::new();
     s.cached();
-    s.kept(&shrunk("2026.12.02"), &pending("just now"));
+    s.kept(&shrunk("2026.12.02"), &pending("25 hours", "just now"));
     // The catalog and the note.
     assert_eq!(s.files(), 2);
     // Every run asks again, and the note keeps its first time.
     s.advance(DAY);
-    s.kept(&shrunk("2026.12.03"), &pending("24 hours ago"));
+    s.kept(&shrunk("2026.12.03"), &pending("2 days", "24 hours ago"));
     s.advance(DAY);
-    s.kept(&shrunk("2026.12.04"), &pending("2 days ago"));
+    s.kept(&shrunk("2026.12.04"), &pending("3 days", "2 days ago"));
     assert_eq!(s.requests(), 4);
 }
 
 #[test]
-fn a_catalog_that_stays_shorter_for_3_days_is_accepted() {
+fn a_download_that_lacks_many_ids_for_3_days_is_accepted() {
     let s = Setup::new();
     s.cached();
-    s.kept(&shrunk("2026.12.02"), &pending("just now"));
+    s.kept(&shrunk("2026.12.02"), &pending("25 hours", "just now"));
     s.advance(3 * DAY - Duration::from_secs(1));
-    s.kept(&shrunk("2026.12.04"), &pending("2 days ago"));
+    s.kept(&shrunk("2026.12.04"), &pending("4 days", "2 days ago"));
     s.advance(Duration::from_secs(1));
-    s.reply(status(200, &shrunk("2026.12.05")));
-    let (catalog, fetched) = s.fetch(false).unwrap();
-    assert_eq!(catalog.entries().len(), 1349);
-    assert_eq!(
-        catalog.warnings,
-        [
-            "KEV catalog: shrank from 1500 to 1349 entries; accepted after downloads showed the shorter catalog for 3 days"
-        ]
+    s.accepted(
+        &shrunk("2026.12.05"),
+        &["KEV catalog: the download lacks 151 CVE IDs of the cached copy (CVE-2020-11346, CVE-2020-11347, CVE-2020-11348, CVE-2020-11349, CVE-2020-11350 and 146 more); it was accepted because such a download was first seen 3 days ago"],
     );
-    assert_eq!(fetched.origin, Origin::Network);
-    assert!(fetched.cache_error.is_none());
     // It replaced the cached copy, and the note is gone.
     assert_eq!(s.files(), 1);
     let (catalog, _) = s.fetch(true).unwrap();
@@ -452,58 +480,204 @@ fn a_catalog_that_stays_shorter_for_3_days_is_accepted() {
 }
 
 #[test]
-fn a_download_that_is_not_much_shorter_ends_the_wait() {
+fn a_few_missing_ids_are_accepted_with_a_warning() {
     let s = Setup::new();
     s.cached();
-    s.kept(&shrunk("2026.12.02"), &pending("just now"));
-    s.advance(DAY);
-    // 1,350 entries are accepted at once and remove the note.
-    s.reply(status(200, &build("2026.12.03", 1347)));
-    let (catalog, fetched) = s.fetch(false).unwrap();
-    assert_eq!(catalog.entries().len(), 1350);
-    assert!(catalog.warnings.is_empty());
-    assert_eq!(fetched.origin, Origin::Network);
-    assert_eq!(s.files(), 1);
+    s.accepted(
+        &with_ids("2026.12.02", 1..1497),
+        &["KEV catalog: the download lacks 1 CVE ID of the cached copy (CVE-2020-10000); it was accepted"],
+    );
+    // Only the run that downloads warns.
+    assert!(s.fetch(false).unwrap().0.warnings.is_empty());
 
-    // A later shrink waits 3 days from its own first sight.
+    // Exactly the limit for 1,500 entries.
     let s = Setup::new();
     s.cached();
-    s.kept(&shrunk("2026.12.02"), &pending("just now"));
-    s.advance(DAY);
-    s.reply(status(200, &build("2026.12.03", 1497)));
-    s.fetch(false).unwrap();
-    s.advance(3 * DAY);
-    s.kept(&shrunk("2026.12.06"), &pending("just now"));
+    s.accepted(
+        &with_ids("2026.12.02", 7..1497),
+        &["KEV catalog: the download lacks 7 CVE IDs of the cached copy (CVE-2020-10000, CVE-2020-10001, CVE-2020-10002, CVE-2020-10003, CVE-2020-10004 and 2 more); it was accepted"],
+    );
+
+    // New IDs alone give no warning and no note.
+    let s = Setup::new();
+    s.cached();
+    s.accepted(&build("2026.12.02", 1600), &[]);
+    assert_eq!(s.files(), 1);
+}
+
+const LACKS_8: &str = "8 CVE IDs of the cached copy (CVE-2020-10000, CVE-2020-10001, CVE-2020-10002, CVE-2020-10003, CVE-2020-10004 and 3 more)";
+
+#[test]
+fn one_more_than_the_limit_is_held_back_also_with_other_ids_added() {
+    let s = Setup::new();
+    s.cached();
+    s.kept(
+        &with_ids("2026.12.02", 8..1497),
+        &held(LACKS_8, "25 hours", "just now"),
+    );
+
+    // Eight made-up entries keep the size of the catalog.
+    let s = Setup::new();
+    s.cached();
+    let swapped = with_ids("2026.12.02", (8..1497).chain(5000..5008));
+    s.kept(&swapped, &held(LACKS_8, "25 hours", "just now"));
 }
 
 #[test]
-fn a_further_shrink_starts_the_wait_again() {
+fn removals_add_up_over_several_downloads() {
     let s = Setup::new();
     s.cached();
-    s.kept(&shrunk("2026.12.02"), &pending("just now"));
-    s.advance(3 * DAY);
-    // 1,200 entries: fewer than 90 % of the 1,349 noted.
-    let shorter = build("2026.12.05", 1197);
-    let warning = pending("just now").replace("only 1349", "only 1200");
-    s.kept(&shorter, &warning);
-    s.advance(3 * DAY);
-    s.reply(status(200, &shorter));
-    let (catalog, _) = s.fetch(false).unwrap();
-    assert_eq!(catalog.entries().len(), 1200);
-    assert_eq!(
-        catalog.warnings,
-        [
-            "KEV catalog: shrank from 1500 to 1200 entries; accepted after downloads showed the shorter catalog for 3 days"
-        ]
+    let mut last = 0;
+    for (day, first) in [3, 5, 7].into_iter().enumerate() {
+        s.reply(status(
+            200,
+            &with_ids(&format!("2026.12.0{day}"), first..1498),
+        ));
+        let (catalog, fetched) = s.fetch(false).unwrap();
+        assert_eq!(fetched.origin, Origin::Network);
+        assert!(catalog.warnings[0].contains(&format!("lacks {} CVE IDs", first - last)));
+        last = first;
+        s.advance(DAY);
+        // A download without a removal does not reset the count.
+        s.accepted(&with_ids("2026.12.09", first..1498), &[]);
+        s.advance(DAY);
+    }
+    // One more: eight in total.
+    let next = with_ids("2026.12.10", 8..1498);
+    let warning = |first_seen, age| {
+        held(
+            "1 CVE ID of the cached copy (CVE-2020-10007), after 7 removed by earlier downloads",
+            age,
+            first_seen,
+        )
+    };
+    let check = |warning: String| {
+        s.reply(status(200, &next));
+        let (catalog, fetched) = s.fetch(false).unwrap();
+        assert_eq!(catalog.warnings, [warning]);
+        assert!(catalog.get("CVE-2020-10007").is_some());
+        assert!(matches!(fetched.origin, Origin::Cache { .. }));
+    };
+    check(warning("just now", "24 hours"));
+    s.advance(2 * DAY);
+    check(warning("2 days ago", "3 days"));
+    s.advance(DAY);
+    s.accepted(
+        &next,
+        &["KEV catalog: the download lacks 1 CVE ID of the cached copy (CVE-2020-10007); it was accepted because such a download was first seen 3 days ago"],
     );
+    // The count starts again.
+    assert_eq!(s.files(), 1);
+    s.advance(DAY);
+    s.reply(status(200, &with_ids("2026.12.14", 15..1498)));
+    assert_eq!(s.fetch(false).unwrap().1.origin, Origin::Network);
+}
+
+#[test]
+fn removals_that_came_back_or_are_over_30_days_old_do_not_count() {
+    // Seven IDs go and come back, then seven others go.
+    let s = Setup::new();
+    s.cached();
+    s.reply(status(200, &with_ids("2026.12.02", 7..1497)));
+    s.fetch(false).unwrap();
+    s.advance(DAY);
+    s.accepted(&CATALOG, &[]);
+    assert_eq!(s.files(), 1);
+    s.advance(DAY);
+    s.reply(status(200, &with_ids("2026.12.04", 0..1490)));
+    assert_eq!(s.fetch(false).unwrap().1.origin, Origin::Network);
+
+    // Seven IDs go, and after a while one more.
+    for (wait, origin_is_network) in [(30 * DAY, false), (30 * DAY + HOUR, true)] {
+        let s = Setup::new();
+        s.cached();
+        s.reply(status(200, &with_ids("2026.12.02", 7..1497)));
+        s.fetch(false).unwrap();
+        s.advance(wait);
+        s.reply(status(200, &with_ids("2027.01.02", 8..1497)));
+        let (_, fetched) = s.fetch(false).unwrap();
+        assert_eq!(fetched.origin == Origin::Network, origin_is_network);
+    }
+}
+
+#[test]
+fn a_wait_of_more_than_30_days_starts_again() {
+    let s = Setup::new();
+    s.cached();
+    s.kept(&shrunk("2026.12.02"), &pending("25 hours", "just now"));
+    s.advance(30 * DAY + Duration::from_secs(1));
+    s.kept(&shrunk("2027.01.02"), &pending("31 days", "just now"));
+    s.advance(3 * DAY);
+    s.reply(status(200, &shrunk("2027.01.05")));
+    assert_eq!(s.fetch(false).unwrap().1.origin, Origin::Network);
+}
+
+#[test]
+fn a_download_with_the_missing_ids_ends_the_wait() {
+    let s = Setup::new();
+    s.cached();
+    s.kept(&shrunk("2026.12.02"), &pending("25 hours", "just now"));
+    s.advance(DAY);
+    s.accepted(&CATALOG, &[]);
+    assert_eq!(s.files(), 1);
+    // A later one waits 3 days from its own first sight.
+    s.advance(3 * DAY);
+    s.kept(&shrunk("2026.12.06"), &pending("3 days", "just now"));
+}
+
+#[test]
+fn a_wait_that_ends_keeps_the_count_of_earlier_removals() {
+    let s = Setup::new();
+    s.cached();
+    let seven_gone = with_ids("2026.12.02", 7..1497);
+    s.reply(status(200, &seven_gone));
+    s.fetch(false).unwrap();
+    s.advance(DAY);
+    let more_gone = with_ids("2026.12.03", 20..1497);
+    s.reply(status(200, &more_gone));
+    assert!(matches!(
+        s.fetch(false).unwrap().1.origin,
+        Origin::Cache { .. }
+    ));
+    s.accepted(&seven_gone, &[]);
+    s.advance(DAY);
+    s.reply(status(200, &with_ids("2026.12.04", 8..1497)));
+    let (catalog, _) = s.fetch(false).unwrap();
+    assert!(
+        catalog.warnings[0].contains("after 7 removed by earlier downloads"),
+        "{:?}",
+        catalog.warnings
+    );
+}
+
+#[test]
+fn a_download_that_lacks_many_other_ids_starts_the_wait_again() {
+    let s = Setup::new();
+    s.cached();
+    s.kept(&shrunk("2026.12.02"), &pending("25 hours", "just now"));
+    s.advance(3 * DAY);
+    // 8 IDs that the first download still had are gone too.
+    let further = build("2026.12.05", 1338);
+    let warning = held(
+        "159 CVE IDs of the cached copy (CVE-2020-11338, CVE-2020-11339, CVE-2020-11340, CVE-2020-11341, CVE-2020-11342 and 154 more)",
+        "4 days",
+        "just now",
+    );
+    s.kept(&further, &warning);
+    s.advance(3 * DAY);
+    // 7 others are within the limit.
+    s.reply(status(200, &build("2026.12.08", 1331)));
+    let (catalog, fetched) = s.fetch(false).unwrap();
+    assert_eq!(catalog.entries().len(), 1334);
+    assert_eq!(fetched.origin, Origin::Network);
 }
 
 #[test]
 fn a_note_about_another_cached_copy_is_ignored() {
     let s = Setup::new();
     s.cached();
-    s.kept(&shrunk("2026.12.02"), &pending("just now"));
-    // Another copy of the same size is cached by a plain `get`, which
+    s.kept(&shrunk("2026.12.02"), &pending("25 hours", "just now"));
+    // Another copy with the same IDs is cached by a plain `get`, which
     // leaves the note alone.
     let request = Request::get(KEV_URL).with_max_response_size(MAX_KEV_SIZE);
     s.reply(status(200, &build("2026.12.03", 1497)));
@@ -512,7 +686,7 @@ fn a_note_about_another_cached_copy_is_ignored() {
     s.reply(status(200, &shrunk("2026.12.06")));
     let (catalog, fetched) = s.fetch(false).unwrap();
     assert_eq!(catalog.catalog_version.as_deref(), Some("2026.12.03"));
-    assert_eq!(catalog.warnings, [pending("just now")]);
+    assert_eq!(catalog.warnings, [pending("3 days", "just now")]);
     assert!(matches!(fetched.origin, Origin::Cache { .. }));
 }
 
@@ -532,18 +706,31 @@ fn the_lower_limit_applies_however_long_a_short_catalog_is_served() {
 }
 
 #[test]
-fn offline_mode_and_fresh_data_do_not_touch_the_note() {
+fn offline_mode_and_no_cache_do_not_touch_the_cache() {
     let s = Setup::new();
     s.cached();
-    s.kept(&shrunk("2026.12.02"), &pending("just now"));
+    s.kept(&shrunk("2026.12.02"), &pending("25 hours", "just now"));
     s.advance(3 * DAY);
+    let before = s.snapshot();
+    assert_eq!(before.len(), 2);
     // Offline: the cached copy, without a warning and without a request.
     let (catalog, _) = s.fetch(true).unwrap();
     assert_eq!(catalog, expected());
-    assert_eq!(s.files(), 2);
+    assert_eq!(s.snapshot(), before);
+    // `--no-cache`: there is nothing to compare with.
+    s.reply(status(200, &shrunk("2026.12.05")));
+    let client = Client::with_transport(Box::new(s.fake.clone()), false).with_sleep(|_| {});
+    let (catalog, fetched) = kev::fetch(&client).unwrap();
+    assert_eq!(
+        (catalog.entries().len(), fetched.origin),
+        (1349, Origin::Network)
+    );
+    assert!(catalog.warnings.is_empty());
+    assert_eq!(s.snapshot(), before);
+    // The wait went on meanwhile.
     s.reply(status(200, &shrunk("2026.12.06")));
     assert_eq!(s.fetch(false).unwrap().0.entries().len(), 1349);
-    assert_eq!(s.requests(), 3);
+    assert_eq!(s.requests(), 4);
 }
 
 #[cfg(unix)]
@@ -557,7 +744,7 @@ fn a_note_that_cannot_be_stored_is_a_cache_error() {
     if std::fs::write(s.cache.join("probe"), "x").is_err() {
         s.reply(status(200, &shrunk("2026.12.02")));
         let (catalog, fetched) = s.fetch(false).unwrap();
-        assert_eq!(catalog.warnings, [pending("just now")]);
+        assert_eq!(catalog.warnings, [pending("25 hours", "just now")]);
         assert!(matches!(fetched.origin, Origin::Cache { .. }));
         let err = fetched.cache_error.unwrap();
         assert!(matches!(err, Error::CacheIo { .. }), "{err}");
@@ -565,23 +752,6 @@ fn a_note_that_cannot_be_stored_is_a_cache_error() {
         eprintln!("the directory stays writable (superuser?); skipping");
     }
     std::fs::set_permissions(&s.cache, std::fs::Permissions::from_mode(0o700)).unwrap();
-}
-
-#[test]
-fn without_a_cache_a_shorter_catalog_is_used() {
-    let s = Setup::new();
-    s.cached();
-    // `--no-cache`: there is nothing to compare with, and the cached copy
-    // stays as it was.
-    s.reply(status(200, &shrunk("2026.12.02")));
-    let client = Client::with_transport(Box::new(s.fake.clone()), false).with_sleep(|_| {});
-    let (catalog, fetched) = kev::fetch(&client).unwrap();
-    assert_eq!(
-        (catalog.entries().len(), fetched.origin),
-        (1349, Origin::Network)
-    );
-    assert!(catalog.warnings.is_empty());
-    assert_eq!(s.fetch(true).unwrap().0, expected());
 }
 
 #[test]
