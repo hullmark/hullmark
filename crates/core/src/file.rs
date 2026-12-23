@@ -1,8 +1,10 @@
-//! Reading untrusted files: regular files only, with a size limit.
+//! Reading untrusted files (regular files only, with a size limit), and
+//! random numbers for the names of temporary files.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Why [`read_limited`] failed.
 ///
@@ -121,6 +123,19 @@ pub(crate) fn open_for_reading(path: &Path, follow_symlinks: bool) -> io::Result
     #[cfg(not(unix))]
     let _ = follow_symlinks;
     options.open(path)
+}
+
+/// A hard-to-guess number without a random number crate: the time in
+/// nanoseconds and `n`, hashed with the random keys of `RandomState`.
+pub fn random(n: u32) -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let mut hasher = std::hash::RandomState::new().build_hasher();
+    hasher.write_u128(nanos);
+    hasher.write_u32(n);
+    hasher.finish()
 }
 
 // Flag values from the `libc` crate, which we do not depend on, where we

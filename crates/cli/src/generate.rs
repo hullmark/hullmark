@@ -71,9 +71,10 @@ pub fn generate(args: &GenerateArgs, settings: &Settings) -> Result<(), CliError
     };
     write_atomic(output, &bytes, args.force)?;
     if !quiet {
+        let n = sbom.components.len();
+        let s = if n == 1 { "" } else { "s" };
         eprintln!(
-            "wrote {} components to {}",
-            sbom.components.len(),
+            "wrote {n} component{s} to {}",
             escape_for_terminal(&output.display().to_string())
         );
     }

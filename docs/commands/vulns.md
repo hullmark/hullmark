@@ -36,7 +36,7 @@ not checked: pkg:deb/debian/curl@7.88.1?distro=debian-12 - distribution packages
 Summary: 5 OSV records (aliases not merged) affect 4 of 5 checked components: 1 critical, 1 high, 2 medium, 0 low, 0 none, 1 unknown severity; 2 known exploited (CISA KEV). 3 components not checked. 1 withdrawn record shown but not counted.
 ```
 
-The example is the output for the test SBOM `tests/fixtures/sbom/handwritten/vulns.cdx.json` with recorded OSV responses (see `crates/cli/src/vulns/snapshots/`). One row and its summary line, for a synthetic record with hostile text that the tests use, are left out here; the summary line still counts it. `TEST-*` records are synthetic.
+The example uses recorded OSV responses for a test SBOM; `TEST-*` records are synthetic. One test row is left out here but counted in the summary.
 
 - **Rows** are sorted by severity (critical first, `unknown` last), then by vulnerability ID and package URL, so the same data always gives the same output.
 - **Aliases** are other IDs of the same record, such as CVE IDs. Records that are aliases of each other (for example a GitHub and a PyPI advisory for one CVE) are not merged yet: each is its own row and is counted on its own, and the summary says "OSV records", not vulnerabilities.
@@ -55,7 +55,7 @@ The example is the output for the test SBOM `tests/fixtures/sbom/handwritten/vul
 - one result per row, except withdrawn records. The level is `error` for critical, high and known exploited records, `warning` for medium and `unknown`, and `note` for low and none;
 - every result points to the SBOM file as you passed it, if that is a relative path without `..`; of an absolute path or a path with `..` only the file name is kept, so the log contains no paths of your machine. For a directory, the location is the directory;
 - `partialFingerprints` holds the ID and the package URL, so a finding keeps its identity between runs;
-- `invocations[0]` has `executionSuccessful` and, as `toolExecutionNotifications` of level `warning`, how many components were checked and how many were not checked for each reason (not for the product the SBOM describes alone), and an unavailable KEV catalog.
+- `invocations[0]` has `executionSuccessful` and, as `toolExecutionNotifications` of level `warning`, how many components were checked and how many were not checked for each reason (the product alone gives no warning), and an unavailable KEV catalog.
 
 Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted. In the table it is printed with control and invisible characters escaped and CI service messages broken up, as described in [exit codes](../exit-codes.md). In Markdown every character that Markdown or HTML could interpret (`|`, `` ` ``, `*`, `_`, `[`, `]`, `<`, `>` and all other ASCII punctuation) gets a backslash and line breaks are escaped, so text cannot add links, HTML, emphasis, table cells or lines. In JSON and SARIF it keeps its value, with control characters and the `[` of CI service messages written as `\u` escapes; SARIF message texts also escape control characters and `\`, `[` and `]`, so they cannot form SARIF links. With `--format json` or `sarif` the summary line goes to standard error, unless `--quiet`.
 
@@ -94,4 +94,4 @@ Other errors: an SBOM that cannot be read exits with 2; a failed OSV lookup (net
 
 ## Warnings
 
-Warnings go to standard error, also with `--quiet`: components that were not checked (`warning: N of M components checked; not checked: ...`, with the count per reason; not for the product the SBOM describes alone, which is expected not to be checked), values OSV sent that were dropped, the age of cached data in offline mode, cache problems, problems in the KEV catalog, and an unavailable catalog. Except the first, they are also in the `warnings` of the JSON output. Problems found while reading the SBOM are printed unless `--quiet`.
+Warnings go to standard error, also with `--quiet`: components that were not checked (with the count per reason; the product alone gives no warning), values OSV sent that were dropped, the age of cached data in offline mode, cache problems, problems in the KEV catalog, and an unavailable catalog. Except the first, they are also in the `warnings` of the JSON output. Problems found while reading the SBOM are printed unless `--quiet`.

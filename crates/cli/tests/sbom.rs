@@ -323,6 +323,18 @@ mod fake_syft {
 
     #[test]
     #[allow(clippy::unwrap_used)]
+    fn one_component_is_counted_in_the_singular() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(
+            r#"echo '{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"library","name":"a"}]}'"#,
+        );
+        let output = fake.run(&["sbom", "generate", "project", "-o", "sbom.json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert!(text(&output.stderr).contains("wrote 1 component to sbom.json"));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
     fn writes_the_sbom_and_passes_the_expected_arguments() {
         let _serial = SERIAL.lock();
         let fake = Fake::with(recording);

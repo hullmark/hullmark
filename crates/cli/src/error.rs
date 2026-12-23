@@ -209,7 +209,7 @@ impl CliError {
                 "the results above have no KEV flags; try again when www.cisa.gov can be reached (in offline mode, run once without --offline to cache the catalog)"
             }
             Self::ToolNotFound(_) => {
-                "install Syft (https://github.com/anchore/syft#installation) and make sure it is in PATH, or create the SBOM with another tool and run `hullmark sbom inspect` on it"
+                "install Syft (https://github.com/anchore/syft#installation) and make sure it is in PATH, or create the SBOM with another tool and pass that file to `hullmark sbom inspect` or `hullmark vulns`"
             }
             Self::ToolWorkdir(_) => {
                 "check that the temporary directory exists and is writable, or point TMPDIR (TEMP on Windows) to one that is"
@@ -218,7 +218,7 @@ impl CliError {
                 "run `syft scan dir:<PATH> -o cyclonedx-json` yourself to see the full output"
             }
             Self::NotADirectory(_) => "pass the path of an existing directory",
-            Self::OutputExists(_) => "pass --force to overwrite it, or choose another file",
+            Self::OutputExists(_) => "pass --force to replace it, or choose another file",
             Self::OutputNotAFile(_) => {
                 "choose a file name; directories and devices are not replaced"
             }

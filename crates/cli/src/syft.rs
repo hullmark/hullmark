@@ -25,6 +25,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use hullmark_core::escape_for_terminal;
+use hullmark_core::file::random;
 
 use crate::error::CliError;
 
@@ -102,19 +103,6 @@ impl PrivateDir {
         }
         Err(last)
     }
-}
-
-/// A hard-to-guess number without a random number crate: the time in
-/// nanoseconds and `n`, hashed with the random keys of `RandomState`.
-fn random(n: u32) -> u64 {
-    use std::hash::{BuildHasher, Hasher};
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let mut hasher = std::hash::RandomState::new().build_hasher();
-    hasher.write_u128(nanos);
-    hasher.write_u32(n);
-    hasher.finish()
 }
 
 impl Drop for PrivateDir {

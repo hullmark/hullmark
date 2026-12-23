@@ -6,7 +6,7 @@ Create draft security policy files for your product:
 - `.well-known/security.txt`: the machine-readable contact file from [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116).
 - A "Support period" section for your README, printed to standard output.
 
-The EU Cyber Resilience Act (Regulation (EU) 2024/2847) expects manufacturers to have a coordinated vulnerability disclosure policy and to provide a contact address for reporting vulnerabilities (Annex I, Part II, points (5) and (6)). Article 13(19) asks them to state the end date of the support period, with at least the month and year, at the time of purchase, so the README section and `SECURITY.md` are only one of the places where it belongs. These drafts help you prepare those texts. They do not by themselves make a product meet the Regulation, and they are not legal advice: review and adapt every line before you publish.
+The EU Cyber Resilience Act (Regulation (EU) 2024/2847) expects manufacturers to have a coordinated vulnerability disclosure policy and to provide a contact address for reporting vulnerabilities (Annex I, Part II, points (5) and (6)). Article 13(19) asks them to state the end date of the support period, with at least the month and year, at the time of purchase, so the README section and `SECURITY.md` are only some of the places where it belongs. These drafts help you prepare those texts. They do not by themselves make a product meet the Regulation, and they are not legal advice: review and adapt every line before you publish.
 
 ```text
 hullmark init [--dir DIR] [--contact URI] [--policy-url URL] [--canonical URL]
@@ -161,6 +161,4 @@ We provide security updates for this product until at least
 versions and how to report a vulnerability.
 ```
 
-Lines are compared with their line endings: a change from CRLF to LF shows as changed lines, with the carriage return printed as `\r`, and a last line without a line feed is followed by `\ No newline at end of file`. Changes separated by at most six unchanged lines share one hunk, as in GNU diff.
-
-The diff is computed line by line with a longest-common-subsequence table after skipping common leading and trailing lines. When that table would be very large, the changed part is shown as all lines removed and all lines added. Existing files are read for the diff only if they are regular files of at most 1 MiB in UTF-8. A symbolic link is never read, so that a link to another file cannot print it: on Linux (x86_64 and aarch64) and macOS the file is opened with `O_NOFOLLOW` and `O_NONBLOCK`, and on every system the opened file must be the one checked before. Files that are not read are shown as if empty, with a note. Every diff line is escaped for terminals and CI logs like other text from files (see [exit codes](../exit-codes.md)).
+Lines are compared with their line endings: a change from CRLF to LF shows as changed lines, with the carriage return printed as `\r`. Very large changes are shown as all lines removed and all lines added. Symbolic links are never read; they and files over 1 MiB or not in UTF-8 are shown as if empty, with a note. Every line is escaped for terminals and CI logs (see [exit codes](../exit-codes.md)).

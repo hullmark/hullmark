@@ -305,9 +305,9 @@ impl Sbom {
 fn non_json_format(bytes: &[u8]) -> Option<&'static str> {
     let start = bytes.trim_ascii_start();
     if start.starts_with(b"<?xml") || start.starts_with(b"<bom") {
-        Some("XML (CycloneDX XML is not supported)")
+        Some("XML")
     } else if start.starts_with(b"SPDXVersion:") {
-        Some("SPDX tag-value is not supported")
+        Some("SPDX tag-value")
     } else {
         None
     }

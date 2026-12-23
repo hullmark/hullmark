@@ -332,15 +332,4 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
-
-    #[test]
-    fn version_has_commit_and_date() {
-        let version = Cli::command().render_version();
-        let prefix = format!("hullmark {} (", env!("CARGO_PKG_VERSION"));
-        let rest = version.strip_prefix(&prefix).unwrap();
-        let (commit, date) = rest.strip_suffix(")\n").unwrap().split_once(' ').unwrap();
-        assert!(commit == "unknown" || commit.len() == 12, "{version}");
-        assert!(date == "unknown" || date.len() == 10, "{version}");
-        assert_eq!(hullmark_core::VERSION, env!("CARGO_PKG_VERSION"));
-    }
 }

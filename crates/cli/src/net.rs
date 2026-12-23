@@ -1,6 +1,4 @@
-//! The network client for commands that need data from the network, and
-//! the one way they fetch data: [`fetch`], which prints the warnings about
-//! cached data and cache problems.
+//! The network client for commands that need data from the network.
 
 use std::io::Write;
 
