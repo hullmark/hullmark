@@ -121,7 +121,7 @@ hint: pass the path of a CycloneDX or SPDX JSON file
 
 These options control the lookups:
 
-- **`--offline`** (or `offline = true` in `hullmark.toml`): no requests at all, only cached data of any age, with a warning that gives its age and where offline mode and the cache directory came from. A request that is not in the cache is an error (exit code 3), so a job never reports fewer results silently. `offline = true` in the file cannot be switched off with a flag.
+- **`--offline`** (or `offline = true` in `hullmark.toml`): no requests at all, only cached data of any age, with a warning that gives its age and where offline mode and the cache directory came from. If OSV data is not in the cache, the command stops with an error (exit code 3) instead of silently reporting fewer results. If only the KEV catalog is missing, `vulns` shows the results without KEV flags, with a warning; with `--fail-on kev` it then exits with 3, unless another threshold is reached. `offline = true` in the file cannot be switched off with a flag.
 - **`--cache-dir PATH`**: where cached responses are kept. Without it, the system cache directory of the user running Hullmark is used. The cache directory cannot be set in `hullmark.toml`, because that file usually comes from the repository being checked.
 - **`--no-cache`**: neither read nor write the cache, so every run asks the services. It cannot be combined with offline mode (exit code 2).
 
@@ -131,7 +131,7 @@ Cached entries are used for 24 hours, then fetched again. See [Cache](privacy.md
 
 To reuse responses between jobs, keep the cache directory with your CI system's cache. The directory must not be a symbolic link and, on Unix, must belong to the user that runs Hullmark and must not be writable by group or others. Anyone who can write to it can change what Hullmark reports, so restore it only from jobs you trust.
 
-The [workflow below](#github-actions-with-code-scanning) does this with `actions/cache`. Each run saves a new cache entry; GitHub evicts old ones.
+The [workflow below](#github-actions-with-code-scanning) does this with `actions/cache`. It saves the cache in a step of its own, so that a run that fails because of findings saves it too. Each run saves a new entry; GitHub evicts old ones.
 
 ## Check for known vulnerabilities
 
@@ -185,7 +185,9 @@ jobs:
 
       # Install pinned versions of Syft and Hullmark here; see "Install the tools".
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/hullmark-cache
           # A cache entry is not replaced once saved, so use a new key for
@@ -209,6 +211,13 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           exit "$code"
 
+      - name: Save the cache
+        if: ${{ !cancelled() && steps.vulns.outcome != 'skipped' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/hullmark-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
       - name: Upload the report to code scanning
         if: ${{ !cancelled() && (steps.vulns.outputs.code == '0' || steps.vulns.outputs.code == '1') }}
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
@@ -223,7 +232,5 @@ jobs:
 - **Alert location.** Every alert points to `sbom.cdx.json`, not to a line in your code or lockfile.
 
 ## Run the readiness checklist
-
-<!-- TODO 1.7: describe `hullmark check` in CI (answers file, exit codes, report formats) after it is merged, with real output. -->
 
 Coming in v0.1: `hullmark check` will run the readiness checklist from [`rules/cra/`](../rules/cra/), which supports self-assessment against the CRA.

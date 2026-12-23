@@ -34,11 +34,13 @@ hullmark vulns sbom.cdx.json
 hullmark init
 ```
 
+Without Syft, skip the first command and pass an SBOM you already have to `hullmark vulns`.
+
 `init` never replaces existing files unless you pass `--force`. Its drafts contain `[REPLACE: ...]` placeholders: fill them in and review every line before you publish.
 
 ## Example output
 
-This is a test SBOM from this repository, with old versions of Java libraries, checked on 23 December 2026. Lines are left out where you see `[...]`.
+This is an excerpt for a test SBOM from this repository, with old versions of Java libraries, checked on 23 December 2026. Most rows and summary lines are left out.
 
 ```console
 $ hullmark vulns tests/fixtures/sbom/golden-gradle.cdx-1.6.json
@@ -64,7 +66,7 @@ Hullmark has no account, telemetry or update checks, and it does not upload your
 
 - `vulns` sends the package URLs (type, name and version) of your components to OSV. That includes internal packages listed in the SBOM.
 - `vulns` downloads the public KEV catalog from CISA. The request says nothing about your project.
-- `--offline` turns requests off. `vulns` then uses only responses cached by an earlier run, and stops with an error if one is missing.
+- `--offline` turns requests off. `vulns` then uses only responses cached by an earlier run. It stops with an error if OSV data is missing; if only the KEV catalog is missing, it shows the results without KEV flags, with a warning.
 
 Syft has network features of its own. [Privacy and network use](docs/privacy.md) covers them, the cache and proxies.
 
@@ -77,8 +79,8 @@ These open-source tools do more than Hullmark in their own area. The description
 | [OSV-Scanner](https://github.com/google/osv-scanner) | Scan lockfiles, container images and Linux packages against OSV, check licenses, get upgrade suggestions, or scan offline against a downloaded copy of the database. |
 | [Syft](https://github.com/anchore/syft) | Create SBOMs for container images and archives, choose the output format, or sign SBOM attestations. Hullmark runs Syft for its own SBOMs. |
 | [Grype](https://github.com/anchore/grype) | Scan container images, file systems and SBOMs, including Linux packages, and prioritise results with EPSS, KEV and a risk score. |
-| [Trivy](https://github.com/aquasecurity/trivy) | Scan container images, Git repositories, virtual machine images and Kubernetes for vulnerabilities, misconfigurations, secrets and licenses. |
-| [Dependency-Track](https://github.com/DependencyTrack/dependency-track) | Run a server where an organisation analyses its SBOMs. |
+| [Trivy](https://github.com/aquasecurity/trivy) | Scan container images, Git repositories, virtual machine images and Kubernetes for vulnerabilities, misconfigurations, secrets and licenses, or create SBOMs. |
+| [Dependency-Track](https://github.com/DependencyTrack/dependency-track) | Run a server where an organisation collects the SBOMs of its products and monitors them for new vulnerabilities. |
 
 Hullmark puts an SBOM summary, a vulnerability check and security policy drafts in one command-line tool for small makers. It does not scan container images or check Linux distribution packages, and it does not score CVSS v4 yet.
 
