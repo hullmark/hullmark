@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::{Ecosystem, Sbom, Warning};
-use crate::text::escape_json_for_terminal;
+use crate::text::to_json_for_terminal;
 
 /// Version of the JSON form of [`Summary`]. It changes when fields are
 /// removed or change meaning; new fields may be added without a change.
@@ -128,11 +128,7 @@ impl Summary {
     /// escapes, so the output is safe to print to a terminal and parses to
     /// the same values.
     pub fn to_json(&self) -> String {
-        // Serialising strings, integers and options cannot fail.
-        let json = serde_json::to_string_pretty(self).unwrap_or_default();
-        let mut out = escape_json_for_terminal(&json);
-        out.push('\n');
-        out
+        to_json_for_terminal(self)
     }
 }
 

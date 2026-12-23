@@ -29,7 +29,7 @@ use crate::kev::{KevCatalog, RansomwareUse};
 use crate::osv::{self, Event, Reference, SkipReason, Vulnerability, cvss_version};
 use crate::purl::Purl;
 use crate::sbom::{Ecosystem, Sbom};
-use crate::text::escape_json_for_terminal;
+use crate::text::to_json_for_terminal;
 
 /// Version of the JSON form of [`VulnReport`]. It changes when fields are
 /// removed or change meaning; new fields may be added without a change.
@@ -506,13 +506,9 @@ impl VulnReport {
     }
 
     /// The report as pretty-printed JSON with a final newline, safe to
-    /// print to a terminal or CI log (see [`escape_json_for_terminal`]).
+    /// print to a terminal or CI log (see [`crate::escape_json_for_terminal`]).
     pub fn to_json(&self) -> String {
-        // Serialising strings, numbers and options cannot fail.
-        let json = serde_json::to_string_pretty(self).unwrap_or_default();
-        let mut out = escape_json_for_terminal(&json);
-        out.push('\n');
-        out
+        to_json_for_terminal(self)
     }
 }
 

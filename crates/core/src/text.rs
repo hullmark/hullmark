@@ -215,6 +215,17 @@ pub fn escape_json_for_terminal(json: &str) -> String {
     out
 }
 
+/// `value` as pretty-printed JSON with a final newline, safe to print to a
+/// terminal or CI log (see [`escape_json_for_terminal`]).
+pub(crate) fn to_json_for_terminal(value: &impl serde::Serialize) -> String {
+    // Our types hold only strings, numbers, options and lists, which always
+    // serialise.
+    let json = serde_json::to_string_pretty(value).unwrap_or_default();
+    let mut out = escape_json_for_terminal(&json);
+    out.push('\n');
+    out
+}
+
 /// Escapes untrusted text with [`escape_for_terminal`] and shortens the
 /// result to `max_chars` characters, adding `...` if anything was cut, for
 /// quoting in messages. The result has at most `max_chars + 3` characters;

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{KevState, Level, Match, REASONS, VulnReport, reason_text};
 use crate::osv::SkipReason;
-use crate::text::{escape_for_terminal, escape_json_for_terminal};
+use crate::text::{escape_for_terminal, to_json_for_terminal};
 
 /// The `$schema` of the log.
 pub const SARIF_SCHEMA: &str =
@@ -23,7 +23,7 @@ const GITHUB_FINGERPRINT: &str = "primaryLocationLineHash";
 impl VulnReport {
     /// The report as a SARIF 2.1.0 log, pretty-printed with a final
     /// newline and safe to print to a terminal (see
-    /// [`escape_json_for_terminal`]).
+    /// [`crate::escape_json_for_terminal`]).
     ///
     /// One rule per OSV ID and one result per row; withdrawn records are
     /// left out. `invocations[0].toolExecutionNotifications` warns about
@@ -72,11 +72,7 @@ impl VulnReport {
                 "results": results,
             }],
         });
-        // Serialising a `Value` cannot fail.
-        let text = serde_json::to_string_pretty(&log).unwrap_or_default();
-        let mut out = escape_json_for_terminal(&text);
-        out.push('\n');
-        out
+        to_json_for_terminal(&log)
     }
 }
 

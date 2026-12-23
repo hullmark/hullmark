@@ -8,8 +8,9 @@
 use std::time::SystemTime;
 
 use crate::error::{Error, Result};
-use crate::security_txt::{days_from_civil, has_scheme, is_language_tag, is_uri, unix_seconds};
+use crate::security_txt::{has_scheme, is_language_tag, is_uri};
 use crate::text::snippet;
+use crate::time::{civil_from_days, days_from_civil, unix_seconds};
 
 const SECURITY_MD: &str = include_str!("../../../templates/init/SECURITY.md");
 const SECURITY_TXT: &str = include_str!("../../../templates/init/security.txt");
@@ -295,21 +296,6 @@ pub fn draft(options: &Options, now: SystemTime) -> Drafts {
     }
 }
 
-/// The date `(year, month, day)` of a day number from `security_txt::days_from_civil`.
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    // Both values are small and positive by construction.
-    let day = u32::try_from(doy - (153 * mp + 2) / 5 + 1).unwrap_or(1);
-    let month = u32::try_from(if mp < 10 { mp + 3 } else { mp - 9 }).unwrap_or(1);
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (year, month, day)
-}
-
 /// Replaces `{{key}}` with its value; unknown keys stay as they are.
 /// Line endings become LF, also if the template was checked out with CRLF.
 fn fill(template: &str, values: &[(&str, &str)]) -> String {
@@ -323,7 +309,7 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::security_txt::{Problem, days_from_civil, validate};
+    use crate::security_txt::{Problem, validate};
     use std::time::{Duration, UNIX_EPOCH};
 
     fn at(year: i64, month: u32, day: u32, hour: i64) -> SystemTime {
@@ -342,15 +328,6 @@ mod tests {
             languages: Some(Languages::parse("en, de").unwrap()),
             support_until: Some(YearMonth::parse("2031-12").unwrap()),
         }
-    }
-
-    #[test]
-    fn days_round_trip() {
-        for days in [-1, 0, 59, 365, 10_957, 20_794, 2_932_896] {
-            let (y, m, d) = civil_from_days(days);
-            assert_eq!(days_from_civil(y, m, d), days);
-        }
-        assert_eq!(civil_from_days(days_from_civil(2028, 2, 29)), (2028, 2, 29));
     }
 
     #[test]

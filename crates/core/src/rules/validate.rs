@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{AppliesIf, Check, CraRef, Rule, RuleKind, Source};
 use crate::text::{is_invisible_or_control, snippet};
+use crate::time::{days_from_civil, days_in_month};
 
 const MAX_ID: usize = 64;
 const MAX_LINE: usize = 200;
@@ -325,44 +326,21 @@ pub(super) fn today() -> Option<i64> {
     None
 }
 
-/// Days since 1970-01-01 of a valid date `YYYY-MM-DD` from the year 2000
-/// on (Howard Hinnant's `days_from_civil`).
+/// Days since 1970-01-01 of a valid date `YYYY-MM-DD` from the year 2000 on.
 pub(super) fn date_days(s: &str) -> Option<i64> {
-    if !is_date(s) {
-        return None;
-    }
-    let number = |range: std::ops::Range<usize>| s.get(range).and_then(|p| p.parse::<i64>().ok());
-    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year / 400;
-    let year_of_era = year - era * 400;
-    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    Some(era * 146_097 + day_of_era - 719_468)
-}
-
-/// A valid calendar date `YYYY-MM-DD` from the year 2000 on.
-fn is_date(s: &str) -> bool {
     let b = s.as_bytes();
     let shape = b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && b.iter()
-            .enumerate()
-            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
+        && b.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            _ => c.is_ascii_digit(),
+        });
     let number = |range: std::ops::Range<usize>| s.get(range).and_then(|p| p.parse::<u32>().ok());
-    let (Some(year), Some(month), Some(day)) = (number(0..4), number(5..7), number(8..10)) else {
-        return false;
-    };
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        1..=12 => 31,
-        _ => 0,
-    };
-    shape && year >= 2000 && (1..=days).contains(&day)
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let valid = shape
+        && year >= 2000
+        && (1..=12).contains(&month)
+        && (1..=days_in_month(year.into(), month)).contains(&day);
+    valid.then(|| days_from_civil(year.into(), month, day))
 }
 
 fn ident(field: &str, value: &str) -> Result<(), String> {
