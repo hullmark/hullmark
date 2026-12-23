@@ -14,8 +14,11 @@ pub const SARIF_SCHEMA: &str =
 /// The project page, as `tool.driver.informationUri`.
 const INFORMATION_URI: &str = "https://github.com/hullmark/hullmark";
 
-/// The key of the fingerprint in `partialFingerprints`.
+/// The key of our readable fingerprint in `partialFingerprints`.
 const FINGERPRINT: &str = "hullmark/vulnerability-package/v1";
+/// The only key GitHub code scanning matches alerts by. Without it, GitHub
+/// derives one from the source line, which is the same for all our results.
+const GITHUB_FINGERPRINT: &str = "primaryLocationLineHash";
 
 impl VulnReport {
     /// The report as a SARIF 2.1.0 log, pretty-printed with a final
@@ -154,13 +157,30 @@ fn result(m: &Match, rule_index: usize, artifact_uri: &str) -> Value {
     if m.known_exploited.status == KevState::Listed {
         text.push_str(". Known exploited (CISA KEV)");
     }
+    let fingerprint = format!("{}:{}", m.id, m.purl);
     json!({
         "ruleId": m.id,
         "ruleIndex": rule_index,
         "level": level(m),
         "message": {"text": message_text(&text)},
-        "locations": [{"physicalLocation": {"artifactLocation": {"uri": artifact_uri}}}],
-        "partialFingerprints": {FINGERPRINT: format!("{}:{}", m.id, m.purl)},
+        // GitHub documents all four region properties as required; the
+        // finding is about the whole file.
+        "locations": [{"physicalLocation": {
+            "artifactLocation": {"uri": artifact_uri},
+            "region": {"startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 1},
+        }}],
+        "partialFingerprints": {
+            GITHUB_FINGERPRINT: format!("{:016x}", fnv1a(&fingerprint)),
+            FINGERPRINT: fingerprint,
+        },
+    })
+}
+
+/// 64-bit FNV-1a: short and the same in every build. It only tells results
+/// apart, so it need not resist forged input.
+pub(super) fn fnv1a(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
