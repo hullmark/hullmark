@@ -11,7 +11,7 @@ use hullmark_core::escape_for_terminal;
 pub enum Exit {
     /// Success.
     Ok = 0,
-    /// Findings above the threshold (`check --fail-under`).
+    /// Findings above the threshold (`vulns --fail-on`, `check --fail-under`).
     Findings = 1,
     /// Usage or configuration error.
     Usage = 2,

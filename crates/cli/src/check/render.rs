@@ -34,6 +34,13 @@ impl Style {
             Self::Terminal => escape_for_terminal(text),
         }
     }
+
+    /// Text to look for or to type, set off from the sentence.
+    fn quoted(self, text: &str) -> String {
+        match self {
+            Self::Terminal => format!("\"{}\"", escape_for_terminal(text)),
+        }
+    }
 }
 
 /// The report for the terminal.
@@ -108,20 +115,16 @@ fn score(report: &Report) -> String {
         report.applicable_count(),
         report.percent()
     );
-    if !report.unknown.is_empty() {
-        let _ = write!(
-            text,
-            " {} more rules may apply, depending on unanswered questions; they count as not met in the percentage.",
-            report.unknown.len()
-        );
-    }
-    if report.not_applicable > 0 {
-        let _ = write!(
-            text,
-            " {} rules do not apply, based on your answers.",
-            report.not_applicable
-        );
-    }
+    text.push_str(&match report.unknown.len() {
+        0 => String::new(),
+        1 => " 1 more rule may apply, depending on unanswered questions; it counts as not met in the percentage.".to_owned(),
+        n => format!(" {n} more rules may apply, depending on unanswered questions; they count as not met in the percentage."),
+    });
+    text.push_str(&match report.not_applicable {
+        0 => String::new(),
+        1 => " 1 rule does not apply, based on your answers.".to_owned(),
+        n => format!(" {n} rules do not apply, based on your answers."),
+    });
     text
 }
 
@@ -256,29 +259,54 @@ fn gap_lines(rules: &RuleSet, item: &Item, s: Style) -> Vec<String> {
             )]
         }
         Status::GapCheck(result) if result.problems.is_empty() => {
-            let (paths, text) = match &rule.check {
-                Some(Check::FileExists { paths }) => (paths.as_slice(), None),
-                Some(Check::FileContains { paths, text, .. }) => (paths.as_slice(), Some(text)),
-                None => (&[][..], None),
+            let paths = match &rule.check {
+                Some(Check::FileExists { paths } | Check::FileContains { paths, .. }) => &paths[..],
+                None => &[],
             };
             let list: Vec<String> = paths.iter().map(|p| s.code(p)).collect();
             let mut line = format!("None of these files exists: {}.", list.join(", "));
-            if let Some(text) = text {
-                let _ = write!(line, " One of them should contain {}.", s.code(text));
+            if let Some(needle) = Needle::of(rule) {
+                let verb = if needle.heading { "have" } else { "contain" };
+                let _ = write!(line, " One of them should {verb} {}.", needle.describe(s));
             }
             let mut lines = vec![line];
             lines.extend(tool_hint(paths, s));
             lines
         }
         Status::GapCheck(result) => {
-            let needle = match &rule.check {
-                Some(Check::FileContains { text, .. }) => Some(text.as_str()),
-                _ => None,
-            };
+            let needle = Needle::of(rule);
             let problems = result.problems.iter();
-            problems.map(|p| problem(p, needle, s)).collect()
+            problems.map(|p| problem(p, needle.as_ref(), s)).collect()
         }
         Status::MetByAnswer(_) | Status::MetByCheck(_) => Vec::new(),
+    }
+}
+
+/// The text of a `file_contains` check.
+struct Needle<'a> {
+    text: &'a str,
+    heading: bool,
+}
+
+impl<'a> Needle<'a> {
+    fn of(rule: &'a Rule) -> Option<Self> {
+        match &rule.check {
+            Some(Check::FileContains { text, heading, .. }) => Some(Self {
+                text,
+                heading: *heading,
+            }),
+            _ => None,
+        }
+    }
+
+    fn describe(&self, s: Style) -> String {
+        let text = s.quoted(self.text);
+        if self.heading {
+            let example = s.quoted(&format!("## {}", self.text));
+            format!("a Markdown heading that starts with {text} (for example {example})")
+        } else {
+            text
+        }
     }
 }
 
@@ -288,7 +316,7 @@ fn tool_hint(paths: &[String], s: Style) -> Option<String> {
     let (command, what) = if has("SECURITY.md") || has("security.txt") {
         (
             "hullmark init",
-            "drafts SECURITY.md and .well-known/security.txt",
+            "drafts SECURITY.md and .well-known/security.txt; if one of them exists, use --dry-run to see the drafts and copy what is missing",
         )
     } else if paths.iter().any(|p| p.contains("sbom")) {
         (
@@ -301,17 +329,22 @@ fn tool_hint(paths: &[String], s: Style) -> Option<String> {
     Some(format!("{} {what}.", s.code(command)))
 }
 
-/// One problem of a file; `needle` is the text of a `file_contains` check.
-fn problem(p: &FileProblem, needle: Option<&str>, s: Style) -> String {
-    if p.kind == ProblemKind::TextMissing {
-        let needle = s.code(needle.unwrap_or_default());
-        return format!("{}: does not contain {needle}", s.code(&p.path));
+/// One problem of a file; `needle` is what a `file_contains` check looks for.
+fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
+    if let (ProblemKind::TextMissing, Some(needle)) = (&p.kind, needle) {
+        let verb = if needle.heading {
+            "does not have"
+        } else {
+            "does not contain"
+        };
+        return format!("{}: {verb} {}", s.code(&p.path), needle.describe(s));
     }
     let what = match &p.kind {
         ProblemKind::Placeholder => {
-            "still contains [REPLACE: placeholders; fill in the draft".to_owned()
+            "still contains [REPLACE: placeholders; fill them in, or delete the lines that are optional"
+                .to_owned()
         }
-        ProblemKind::TextMissing => String::new(),
+        ProblemKind::TextMissing => "does not contain the expected text".to_owned(),
         ProblemKind::SecurityTxt(problem) => format!("security.txt: {problem}"),
         ProblemKind::OutsideRepository => {
             "a symbolic link that leads outside the project, not followed".to_owned()
@@ -328,4 +361,35 @@ fn problem(p: &FileProblem, needle: Option<&str>, s: Style) -> String {
         ProblemKind::Unreadable(kind) => format!("cannot be read ({kind})"),
     };
     format!("{}: {}", s.code(&p.path), s.esc(&what))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn score_uses_the_singular_for_one_rule() {
+        let rules = RuleSet::builtin().unwrap();
+        let rule = &rules.rules()[0];
+        let report = |n: usize| Report {
+            gaps: Vec::new(),
+            met: Vec::new(),
+            unknown: vec![rule; n],
+            not_applicable: n,
+            context: Vec::new(),
+        };
+        let one = score(&report(1));
+        assert!(one.contains(" 1 more rule may apply,"), "{one}");
+        assert!(one.contains("; it counts as not met"), "{one}");
+        assert!(
+            one.ends_with(" 1 rule does not apply, based on your answers."),
+            "{one}"
+        );
+        let two = score(&report(2));
+        assert!(two.contains(" 2 more rules may apply,"), "{two}");
+        assert!(
+            two.ends_with(" 2 rules do not apply, based on your answers."),
+            "{two}"
+        );
+    }
 }

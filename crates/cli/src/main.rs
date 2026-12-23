@@ -95,12 +95,8 @@ struct GlobalArgs {
     no_color: bool,
 
     /// Print only results and errors
-    #[arg(short, long, global = true, conflicts_with = "verbose")]
-    quiet: bool,
-
-    /// Print extra progress details
     #[arg(short, long, global = true)]
-    verbose: bool,
+    quiet: bool,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -324,13 +320,5 @@ mod tests {
             let snapshot = format!("help_{}", name.replace(' ', "_"));
             insta::assert_snapshot!(snapshot, err.to_string());
         }
-    }
-
-    #[test]
-    fn quiet_and_verbose_conflict() {
-        let err = Cli::command()
-            .try_get_matches_from(["hullmark", "check", "-q", "-v"])
-            .unwrap_err();
-        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 }

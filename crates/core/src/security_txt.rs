@@ -15,8 +15,8 @@ pub enum Problem {
     #[error("the file is larger than {MAX_SIZE} bytes")]
     TooLarge,
     /// The file is signed with OpenPGP, which is not checked yet. RFC 9116
-    /// recommends signing, so the future `check` command will report this
-    /// as a warning rather than an error.
+    /// recommends signing, so `check` reports this as a warning
+    /// rather than an error.
     #[error("OpenPGP-signed files are not checked")]
     Signed,
     /// A line has a control character other than the line ending.
@@ -59,8 +59,7 @@ pub enum Problem {
         line: usize,
     },
     /// `Expires` is more than a year ahead. RFC 9116 only recommends less
-    /// than a year, so the future `check` command will report this as a
-    /// warning rather than an error.
+    /// than a year, so `check` reports this as a warning rather than an error.
     #[error("line {line}: Expires is more than a year ahead")]
     ExpiresTooFar {
         /// The line.

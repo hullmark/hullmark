@@ -179,6 +179,31 @@ fn drafts_from_init_are_gaps() {
 }
 
 #[test]
+fn missing_text_and_files_say_what_to_write() {
+    let project = Project::new();
+    project.write("SECURITY.md", "Support period: until 2031-12.\n");
+    std::fs::remove_file(project.path(".well-known/security.txt")).unwrap_or_default();
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    let terminal = stdout(&output);
+    for text in [
+        "SECURITY.md: does not have a Markdown heading that starts with \"Support period\" (for example \"## Support period\")",
+        "One of them should contain \"Contact:\".",
+        "if one of them exists, use --dry-run",
+    ] {
+        assert!(terminal.contains(text), "{text}: {terminal}");
+    }
+    for name in ["SECURITY.md", "README.md"] {
+        std::fs::remove_file(project.path(name)).unwrap_or_default();
+    }
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    let terminal = stdout(&output);
+    assert!(
+        terminal.contains("One of them should have a Markdown heading that starts with"),
+        "{terminal}"
+    );
+}
+
+#[test]
 fn without_answers_and_a_terminal_check_stops() {
     let project = Project::new();
     let output = project.run(&[]);

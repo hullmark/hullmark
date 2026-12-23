@@ -81,7 +81,6 @@ fn usage_errors_exit_with_2() {
         .args(["check", "--format", "html"])
         .assert()
         .code(2);
-    hullmark().args(["check", "-q", "-v"]).assert().code(2);
     hullmark().arg("sbom").assert().code(2);
     // Without a subcommand the help goes to stderr as a usage error.
     hullmark().assert().code(2);

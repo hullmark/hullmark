@@ -127,6 +127,8 @@ fn ask(rules: &RuleSet, mut input: impl BufRead, mut err: impl Write) -> Result<
         loop {
             write_prompt(&mut err, &prompt)?;
             let Some(line) = read_answer(&mut input)? else {
+                // Ctrl-D leaves the cursor behind the prompt.
+                write_prompt(&mut err, "\n")?;
                 return Ok(answers);
             };
             let line = line.trim();
@@ -217,6 +219,7 @@ mod tests {
             ]
         );
         assert!(prompts.starts_with("\n[1/"), "{prompts}");
+        assert!(prompts.ends_with("(Enter to skip): \n"), "{prompts}");
         assert!(prompts.contains("Please type the number of an answer."));
         assert!(prompts.contains("  3) Not sure yet\n"));
     }

@@ -13,7 +13,6 @@ use crate::error::CliError;
 pub enum Verbosity {
     Quiet,
     Normal,
-    Verbose,
 }
 
 /// Settings after merging flags, the configuration file and defaults.
@@ -66,10 +65,10 @@ pub fn resolve(
             (None, false) => Some(CacheLocation::System),
         },
         color: color_enabled(args.no_color, no_color_env),
-        verbosity: match (args.quiet, args.verbose) {
-            (true, _) => Verbosity::Quiet,
-            (_, true) => Verbosity::Verbose,
-            _ => Verbosity::Normal,
+        verbosity: if args.quiet {
+            Verbosity::Quiet
+        } else {
+            Verbosity::Normal
         },
     })
 }
