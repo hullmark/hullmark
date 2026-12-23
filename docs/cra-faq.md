@@ -50,11 +50,11 @@ It can, if all of these are true:
 - **It is a product with digital elements:** software, hardware with software, or a software or hardware component placed on the market on its own, including its remote data processing (Article 3(1)).
 - **It connects:** its intended purpose or reasonably foreseeable use includes a direct or indirect, logical or physical data connection to a device or network (Article 2(1)). "Indirect" and "reasonably foreseeable" make this broad.
 - **It is made available on the EU market:** supplied for distribution or use in the EU in the course of a commercial activity, paid or free of charge (Article 3(21) and 3(22)). Where the product is made available decides this, not where you are established.
-- **No exclusion applies:** the CRA does not apply to products covered by the EU rules on medical devices, in vitro diagnostics, motor vehicle type-approval, certified civil aviation products and marine equipment (Article 2(2) to 2(4)), to products made exclusively for national security or defence, or to identical spare parts (Article 2(6) and 2(7)). The Commission may also limit or exclude further products by delegated act where other EU rules give the same or a higher level of protection (Article 2(5)); we have not checked whether it has done so.
+- **No exclusion applies:** the CRA does not apply to products covered by the EU rules on medical devices, in vitro diagnostics, motor vehicle type-approval, certified civil aviation products and marine equipment (Article 2(2) to 2(4)), to products made exclusively for national security or defence, or to identical spare parts (Article 2(6) and 2(7)). The Commission may also limit or exclude further products by delegated act (Article 2(5)). Delegated Regulation (EU) 2025/1535 does this for two- or three-wheel vehicles and quadricycles under Regulation (EU) No 168/2013, except L1e vehicles designed to pedal. We found no other such act on 23 December 2026. Under the guidance, a component for these vehicles, or for motor vehicles under type-approval, is excluded only if it is made exclusively for them (points 241 to 246).
 
 Your role matters too. Most duties fall on the manufacturer: whoever develops or manufactures the product, or has it developed, and markets it under its own name or trademark (Article 3(13)). Whoever substantially modifies a product and makes it available is treated as a manufacturer (Article 22). Importers and distributors have their own duties (Articles 19 to 21).
 
-Sources: CRA Articles 2, 3(1), 3(13), 3(21), 3(22), 19 to 22.
+Sources: CRA Articles 2, 3(1), 3(13), 3(21), 3(22), 19 to 22; [Delegated Regulation (EU) 2025/1535](https://eur-lex.europa.eu/eli/reg_del/2025/1535/oj/eng), Article 1; Guidance points 241 to 246.
 
 ## Are mobile apps, desktop apps, plugins and devices covered?
 
@@ -75,9 +75,11 @@ Not necessarily, but a price is not the only sign. Making available means supply
 - requiring the processing of personal data as a condition of use, for reasons other than security, compatibility or interoperability;
 - accepting donations that exceed the costs of the product.
 
-The guidance treats an app through which the publisher monetises other products or services, for example with advertisements, commissions or subscription fees, as placed on the market (example 14).
+The guidance treats a free and open-source app through which the publisher monetises other products or services, for example with advertisements, commissions or subscription fees, as placed on the market (example 14). That the same reasoning applies to other free apps is our reading of recital 15.
 
-Sources: CRA Article 3(22), recital 15; Guidance example 14.
+For free and open-source software supported only by donations, the guidance is more lenient than the last indicator above: donations above the costs do not usually make it commercial, unless they work like a price, for example where access or updates depend on donating (points 61 and 62).
+
+Sources: CRA Article 3(22), recital 15; Guidance points 61 and 62, example 14.
 
 ## Does the CRA apply to open-source software?
 
@@ -135,9 +137,9 @@ Sources: CRA Articles 3(42), 14(1) to 14(8), 64(10)(a), 69(3), 71(2); Guidance p
 
 Through ENISA's single reporting platform, at the same time to the CSIRT designated as coordinator and to ENISA (Article 14(1) and 14(3), Article 16). ENISA announced the launch of the platform on 11 September 2026.
 
-The coordinator is the CSIRT of the Member State where you have your main establishment in the EU. If you have none, Article 14(7) sets an order of other Member States to use instead. ENISA's FAQ warns that a notification sent to the wrong CSIRT may be invalidated (FAQ 18). Work out which CSIRT is yours, and set up access to the platform, before you need it.
+The coordinator is the CSIRT of the Member State where you have your main establishment in the EU. If you have none, Article 14(7) sets an order of other Member States to use instead. ENISA's FAQ warns that a notification sent to the wrong CSIRT may be invalidated (FAQ 18). Work out in advance which CSIRT is yours, and create an EU Login account with multi-factor authentication. ENISA advises registering on the platform itself only when you need to submit a notification (FAQ 9).
 
-Sources: CRA Articles 14(1), 14(3), 14(7), 16; ENISA announcement and FAQ 18.
+Sources: CRA Articles 14(1), 14(3), 14(7), 16; ENISA announcement and FAQ 9 and 18.
 
 ## Do I need an SBOM?
 
@@ -147,7 +149,7 @@ Yes, if the CRA applies to your product, from 11 December 2027 (Article 71(2)). 
 - You do not have to publish it (Annex II, point 9; recital 77).
 - If your product relies on your own backend (remote data processing), the SBOM should cover it too.
 - Hullmark reads CycloneDX and SPDX JSON SBOMs and generates CycloneDX with Syft.
-- The Commission may set the format and elements of the SBOM by implementing act (Article 13(24)). We have not checked whether it has done so.
+- The Commission may set the format and elements of the SBOM by implementing act (Article 13(24)). We found no such act in the EU Publications Office database on 23 December 2026.
 
 Sources: CRA Articles 13(24), 71(2), Annex I Part II point 1, Annex II point 9, Annex VII point 8, recital 77.
 
@@ -195,14 +197,14 @@ Reporting already applies, and the other obligations follow on 11 December 2027.
 
 - [ ] Decide whether the CRA can apply to each product, and your role (Articles 2, 3, 22).
 - [ ] Write a procedure for reporting actively exploited vulnerabilities and severe incidents: who decides, who is reachable, templates (Article 14).
-- [ ] Find out which CSIRT coordinates your notifications and set up access to the single reporting platform (Article 14(7)).
+- [ ] Find out which CSIRT coordinates your notifications (Article 14(7)) and create an EU Login account; register on the single reporting platform when you need to notify (ENISA FAQ 9).
 - [ ] Generate an SBOM for each release and keep it with your documentation (Annex I Part II, point 1).
 - [ ] Publish a vulnerability disclosure policy and a contact address (Annex I Part II, points 5 and 6).
 - [ ] Decide the support period, state its end date where you sell the product, and write down why (Article 13(8) and 13(19)).
 - [ ] Check whether your product falls into Annex III or IV (Articles 7, 8, 32).
 - [ ] Start the risk assessment and the technical documentation (Article 13(2) to 13(4), Annex VII).
 
-Sources: the articles named in each item.
+Sources: those named in each item.
 
 ## What does Hullmark do, and what does it not do?
 
@@ -224,4 +226,4 @@ It has no telemetry, and what it sends over the network is described in [privacy
 
 ---
 
-Last updated: 8 December 2026. The Regulation text was checked on EUR-Lex on 7 December 2026, the Commission guidance and the ENISA FAQ on 8 December 2026.
+Last updated: 23 December 2026. The Regulation text was checked on EUR-Lex on 7 December 2026, the Commission guidance and the ENISA FAQ on 8 December 2026. Delegated Regulation (EU) 2025/1535, guidance example 14 and points 61, 62 and 241 to 246, and ENISA FAQ 9 were checked on 23 December 2026.

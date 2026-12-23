@@ -319,6 +319,28 @@ fn excluded_medical_device() {
     insta::assert_snapshot!("medical-device", render(&answers));
 }
 
+/// Every sector excluded from the CRA turns the obligations off; no sector
+/// and "not sure" leave them on.
+#[test]
+fn every_excluded_sector_turns_the_obligations_off() {
+    let set = builtin();
+    for sector in [
+        "medical",
+        "in-vitro",
+        "vehicles",
+        "l-category",
+        "aviation",
+        "marine",
+    ] {
+        let answers = paid_eu_product_with("scope.sector-exclusion", sector);
+        assert_all(&answers, &obligations(&set), Applicability::NotApplicable);
+    }
+    for sector in ["none", "unsure"] {
+        let answers = paid_eu_product_with("scope.sector-exclusion", sector);
+        assert_all(&answers, &obligations(&set), Applicability::Applies);
+    }
+}
+
 #[test]
 fn only_legacy_versions_keep_reporting() {
     let answers = paid_eu_product_with("scope.placed-before-2027", "legacy-only");

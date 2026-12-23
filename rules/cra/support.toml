@@ -58,7 +58,7 @@ evidence = ["The rationale for the support period in the technical documentation
 severity = "high"
 cra_ref = [{ article = 13, paragraph = 8 }, { annex = "VII", paragraph = 4 }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "Five years is a minimum, not a default: a product expected to be used longer needs a longer period. During the support period, vulnerabilities of the product and its components are handled under Annex I Part II. Article 13(8) lets the Commission set minimum support periods for product categories by delegated act; whether such an act has been adopted was not checked."
+notes = "Five years is a minimum, not a default: a product expected to be used longer needs a longer period. During the support period, vulnerabilities of the product and its components are handled under Annex I Part II. Article 13(8) lets the Commission set minimum support periods for product categories by delegated act; no such act was found in the EU Publications Office database on 2026-12-23."
 
 [[rule]]
 id = "support.update-availability"
