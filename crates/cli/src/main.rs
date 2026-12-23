@@ -4,6 +4,7 @@ mod check;
 mod deadlines;
 mod diff;
 mod error;
+mod gaps;
 mod generate;
 mod init;
 mod net;

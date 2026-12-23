@@ -38,6 +38,8 @@ hullmark check
 
 Without Syft, skip the first command and pass an SBOM you already have to `hullmark vulns`.
 
+Syft reads most dependencies from lock files. An Android project without `gradle.lockfile`, for example, gives an SBOM without the app's libraries; Hullmark warns about this. See [What the SBOM may miss](docs/commands/sbom.md#what-the-sbom-may-miss).
+
 `init` never replaces existing files unless you pass `--force`. Its drafts contain `[REPLACE: ...]` placeholders: fill them in and review every line before you publish. `check` asks its questions in the terminal.
 
 ## Example output

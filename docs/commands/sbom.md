@@ -39,6 +39,83 @@ Writing the file:
 - Without `-o`, the SBOM is printed to standard output as the same JSON value, with control and invisible characters and the `[` of CI service messages written as `\u` escapes, so that names from the project cannot affect the terminal or a CI log. Files get Syft's output unchanged.
 - The global `--format` option does not apply: the SBOM is always CycloneDX JSON, as produced by Syft.
 
+## What the SBOM may miss
+
+An SBOM from `sbom generate` lists what Syft finds in the files of the directory. Dependencies that are not in the SBOM are not checked by `vulns` either. The statements about Syft here were tried out with Syft 1.57.2.
+
+### Projects without a lock file
+
+For most package managers, Syft reads lock files only. After `sbom generate`, and for `vulns` with a directory, hullmark looks for projects that have dependencies but no lock file that Syft reads, and warns about them on standard error, also with `--quiet`. The exit code does not change. There is one warning per package manager, with one of the projects as an example:
+
+```console
+$ hullmark sbom generate my-app -o sbom.json
+warning: the SBOM does not include the Gradle dependencies of settings.gradle.kts: Syft reads them only from gradle.lockfile, and there is none that lists the libraries of the app. Vulnerabilities in them are not found. Turn on dependency locking (https://docs.gradle.org/current/userguide/dependency_locking.html), or create the SBOM with the CycloneDX Gradle plugin (https://github.com/CycloneDX/cyclonedx-gradle-plugin) and pass that file to `hullmark vulns`.
+wrote 1 component to sbom.json
+```
+
+| Project | Lock files that Syft reads |
+|---|---|
+| Gradle: `build.gradle`, `settings.gradle` (also `.kts`) | `gradle.lockfile` |
+| CocoaPods: `Podfile` | `Podfile.lock` |
+| Swift packages: `Package.swift`, Xcode projects | `Package.resolved` |
+| Dart and Flutter: `pubspec.yaml` | `pubspec.lock` |
+| npm, Yarn, pnpm, Bun: `package.json` | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `deno.lock`; not `npm-shrinkwrap.json` or `bun.lockb` |
+| .NET: `*.csproj`, `*.fsproj`, `*.vbproj` with `PackageReference` | `packages.lock.json`, or `*.deps.json` in the build output |
+| Python: `pyproject.toml`, `Pipfile` | `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `*requirements*.txt` (only entries with an exact version, `==`) |
+| Composer: `composer.json` | `composer.lock` |
+| Bundler: `Gemfile` | `Gemfile.lock` |
+| Cargo: `Cargo.toml` | `Cargo.lock` |
+
+No warning does not mean that the SBOM is complete:
+
+- Only the package managers in the table are covered. For Maven, for example, Syft reads `pom.xml`, which names only direct dependencies.
+- One `gradle.lockfile` with libraries of the app is enough for a whole Gradle build. If only some of its app modules are locked, there is no warning about the others.
+- hullmark does not compare a lock file with the manifest, so an outdated lock file goes unnoticed. For Swift it only checks that every package is pinned by name.
+- Directories such as `.git`, `node_modules`, `vendor`, `Pods`, `build`, `dist` and `target` are not searched, and symbolic links are not followed. The search stops at 24 levels and 200000 entries; a warning says so if a limit is reached or a directory cannot be read.
+
+The search does not take Syft's `exclude` setting into account, so it can warn about a project that you left out on purpose.
+
+### Gradle and Android
+
+Syft does not read `build.gradle`, version catalogs (`libs.versions.toml`) or `verification-metadata.xml`. There are two ways to get the libraries of an Android app into the SBOM:
+
+- [Dependency locking](https://docs.gradle.org/current/userguide/dependency_locking.html): turn it on in the build file of the app module, write the lock file and commit it. Update it whenever dependencies change.
+
+  ```kotlin
+  dependencyLocking {
+      lockAllConfigurations()
+  }
+  ```
+
+  ```sh
+  ./gradlew :app:dependencies --write-locks
+  ```
+
+  The lock file also lists test libraries and build tools, and Syft puts them all into the SBOM.
+- The [CycloneDX Gradle plugin](https://github.com/CycloneDX/cyclonedx-gradle-plugin) creates an SBOM from the build itself. Pass its JSON file to `sbom inspect` and `vulns`.
+
+### npm development dependencies
+
+Syft leaves out npm development dependencies (`devDependencies` and what only they need) by default. If you use a bundler, code from them can still end up in your product. When the SBOM contains npm packages, a note says so, unless `--quiet` is given or the variable is set. To include them:
+
+```sh
+SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true hullmark sbom generate . -o sbom.cdx.json
+```
+
+For a large Yarn monorepo we tried, Syft without this setting listed a slightly different set of packages on each run, and some packages needed at run time were missing. With the setting, three runs gave the same result.
+
+### Test projects and fixtures
+
+Syft also reads lock files in test directories, so packages of test projects can appear as components of your product. To leave directories out, set `SYFT_EXCLUDE`; the pattern must start with `./`, `*/` or `**/`:
+
+```sh
+SYFT_EXCLUDE='./tests/**' hullmark sbom generate . -o sbom.cdx.json
+```
+
+### Licenses and direct dependencies
+
+`sbom inspect` often shows many components "without a license" and `unknown` direct dependencies for an SBOM from Syft. This is not a defect of your project: most lock files contain no licenses, and for some of them, such as `gradle.lockfile`, `Package.resolved` and `go.mod`, Syft writes no dependency graph.
+
 ## `sbom inspect`
 
 ```text

@@ -9,6 +9,7 @@ pub mod deadlines;
 mod error;
 pub mod file;
 pub mod kev;
+pub mod manifests;
 #[cfg(feature = "net")]
 pub mod net;
 pub mod osv;

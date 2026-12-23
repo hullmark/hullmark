@@ -561,6 +561,124 @@ mod fake_syft {
         assert!(!fake.dir.path("sbom.json").exists());
     }
 
+    /// Runs the fake Syft with `SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES`
+    /// set to `dev`; returns standard error of a successful run.
+    #[allow(clippy::unwrap_used)]
+    fn stderr_with_dev(fake: &Fake, args: &[&str], dev: &str) -> String {
+        let output = hullmark()
+            .current_dir(&fake.dir.0)
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", fake.dir.path("bin").display()),
+            )
+            .env("SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES", dev)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        text(&output.stderr)
+    }
+
+    const NO_NPM: &str = r#"echo '{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"library","name":"a"}]}'"#;
+    const GRADLE_WARNING: &str =
+        "warning: the SBOM does not include the Gradle dependencies of build.gradle.kts: ";
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn projects_without_a_lock_file_are_reported() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(NO_NPM);
+        let project = fake.dir.path("project");
+        std::fs::write(project.join("build.gradle.kts"), "").unwrap();
+        // Also with --quiet, and only on standard error.
+        for args in [
+            &["sbom", "generate", "project"][..],
+            &["sbom", "generate", "project", "-o", "s.json", "--quiet"],
+            &["vulns", "project", "--offline", "--cache-dir", "c", "-q"],
+        ] {
+            let output = fake.run(args);
+            let err = text(&output.stderr);
+            assert_eq!(output.status.code(), Some(0), "{err}");
+            assert_eq!(err.matches(GRADLE_WARNING).count(), 1, "{err}");
+            assert!(err.contains("Vulnerabilities in them are not found."));
+            assert!(!text(&output.stdout).contains("Gradle"));
+        }
+        // An SBOM file says nothing about the directory it lies in.
+        std::fs::copy(fake.dir.path("s.json"), project.join("s.json")).unwrap();
+        let output = fake.run(&["vulns", "project/s.json", "--offline", "--cache-dir", "c"]);
+        assert!(!text(&output.stderr).contains("Gradle"));
+        let lock = "com.example:a:1.0=releaseRuntimeClasspath\nempty=\n";
+        std::fs::write(project.join("gradle.lockfile"), lock).unwrap();
+        let output = fake.run(&["sbom", "generate", "project"]);
+        assert_eq!(text(&output.stderr), "");
+    }
+
+    #[test]
+    fn npm_components_give_a_note_about_development_dependencies() {
+        let _serial = SERIAL.lock();
+        let args = ["sbom", "generate", "project"];
+        let note = "note: Syft leaves out npm development dependencies";
+        let fake = Fake::new(&cat_fixture());
+        assert!(stderr_with_dev(&fake, &args, "").starts_with(note));
+        assert_eq!(stderr_with_dev(&fake, &args, "true"), "");
+        let quiet = ["sbom", "generate", "project", "--quiet"];
+        assert_eq!(stderr_with_dev(&fake, &quiet, ""), "");
+        let fake = Fake::new(NO_NPM);
+        assert_eq!(stderr_with_dev(&fake, &args, ""), "");
+        // The variable reaches Syft.
+        let fake = Fake::with(|dir| {
+            let file = dir.join("dev.txt");
+            let var = "$SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES";
+            format!("echo \"{var}\" > '{}'\n{NO_NPM}", file.display())
+        });
+        stderr_with_dev(&fake, &args, "true");
+        let seen = std::fs::read_to_string(fake.dir.path("dev.txt"));
+        assert_eq!(seen.unwrap_or_default(), "true\n");
+    }
+
+    /// The real Syft reads the lock files that the warnings rely on.
+    #[test]
+    #[ignore = "needs syft in PATH"]
+    #[allow(clippy::unwrap_used)]
+    fn real_syft_reads_lock_files_only() {
+        let nio = "https://github.com/apple/swift-nio.git";
+        let cases = [
+            (
+                "build.gradle",
+                "dependencies { implementation 'com.example:a:1.0' }".to_owned(),
+                "gradle.lockfile",
+                "com.example:a:1.0=runtimeClasspath\nempty=\n".to_owned(),
+            ),
+            (
+                "Podfile",
+                "pod 'A', '1.0'".to_owned(),
+                "Podfile.lock",
+                "PODS:\n  - A (1.0)\n\nDEPENDENCIES:\n  - A (= 1.0)\n\nSPEC CHECKSUMS:\n  A: 3ba7\n".to_owned(),
+            ),
+            (
+                "Package.swift",
+                format!(".package(url: \"{nio}\", from: \"2.0.0\")"),
+                "Package.resolved",
+                format!(
+                    r#"{{"pins":[{{"identity":"swift-nio","kind":"remoteSourceControl","location":"{nio}","state":{{"revision":"abc","version":"2.40.0"}}}}],"version":2}}"#
+                ),
+            ),
+        ];
+        for (manifest, declared, lock, locked) in cases {
+            let dir = TestDir::new();
+            let project = dir.path("project");
+            std::fs::create_dir(&project).unwrap();
+            std::fs::write(project.join(manifest), declared).unwrap();
+            let args = ["sbom", "generate", "project", "-o", "s.json", "--force"];
+            let err = text(&dir.run(&args).stderr);
+            assert!(err.contains("the SBOM does not include"), "{err}");
+            assert!(err.contains("wrote 0 components"), "{err}");
+            std::fs::write(project.join(lock), locked).unwrap();
+            let err = text(&dir.run(&args).stderr);
+            assert_eq!(err, "wrote 1 component to s.json\n");
+        }
+    }
+
     /// Runs the real Syft from `PATH` on a project whose `.syft.yaml` (in
     /// the project and in the current directory) tries to overwrite a file
     /// through `log.file` and to exclude every manifest.

@@ -17,6 +17,7 @@ use hullmark_core::vulns::{
 use hullmark_core::{OutputFormat, escape_for_log_line, escape_for_terminal};
 
 use crate::error::{CliError, Exit};
+use crate::gaps;
 use crate::net;
 use crate::sbom::{SizeArg, emit};
 use crate::settings::{Settings, Verbosity};
@@ -103,6 +104,9 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<Sbom, CliError> {
         for warning in &warnings {
             eprintln!("warning: {warning}");
         }
+    }
+    if args.target.is_dir() {
+        gaps::report(&args.target, &sbom, settings.verbosity == Verbosity::Quiet);
     }
     Ok(sbom)
 }

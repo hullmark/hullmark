@@ -6,7 +6,7 @@ Check the components of an SBOM for known vulnerabilities in the [OSV](https://o
 hullmark vulns PATH [--fail-on LEVEL]... [--max-size MIB] [--format table|json|markdown|sarif]
 ```
 
-`PATH` is a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM file, or a directory. For a directory, an SBOM is generated with Syft first, exactly as [`sbom generate`](sbom.md#sbom-generate) does (Syft must be installed; it is never downloaded).
+`PATH` is a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM file, or a directory. For a directory, an SBOM is generated with Syft first, exactly as [`sbom generate`](sbom.md#sbom-generate) does (Syft must be installed; it is never downloaded). Dependencies that Syft does not find are not checked: see [What the SBOM may miss](sbom.md#what-the-sbom-may-miss).
 
 What is sent over the network, and what never is, is described in [privacy](../privacy.md): the package URLs of the components go to OSV, and the KEV catalog is downloaded as a whole. Both go through the cache, so `--offline` works with the data of an earlier run of the same SBOM.
 
