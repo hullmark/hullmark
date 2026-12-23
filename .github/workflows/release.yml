@@ -103,7 +103,7 @@ jobs:
         run: rustup toolchain install && rustup target add "$TARGET" && rustup show
       - name: Install musl tools
         if: contains(matrix.target, 'linux-musl')
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends file musl-tools
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         if: ${{ !contains(matrix.target, 'windows') }}
         with:
@@ -111,7 +111,10 @@ jobs:
       # install-action needs unzip, which the Windows runner does not have.
       - name: Install the cargo tools on Windows
         if: contains(matrix.target, 'windows')
-        run: cargo install --locked cargo-auditable@0.7.7 cargo-audit@0.23.0
+        run: |
+          # Later steps need these; fail before the long build.
+          for t in cygpath 7z; do command -v "$t"; done
+          cargo install --locked cargo-auditable@0.7.7 cargo-audit@0.23.0
       - name: Build
         run: |
           set -euo pipefail
@@ -138,12 +141,15 @@ jobs:
           # build.rs embeds the commit; "unknown" means .git was missing.
           grep -qF "${GITHUB_SHA:0:12}" <<< "$out"
       - name: Check the binary
+        env:
+          # In a UTF-8 locale, BSD grep can miss matches in binary data.
+          LC_ALL: C
         run: |
           set -euo pipefail
           bin="target/$TARGET/release/hullmark"
           if [[ "$TARGET" == *windows* ]]; then bin="$bin.exe"; fi
           # No paths of the build machine may remain after --remap-path-prefix.
-          for p in /home/runner /Users/runner runneradmin 'D:\a\'; do
+          for p in /home/runner /Users/runner runneradmin 'D:\a\' 'D:/a/'; do
             if grep -aqF -- "$p" "$bin"; then echo "Runner path $p found in $bin"; exit 1; fi
           done
           # cargo auditable embeds the dependency list in a .dep-v0 section.
