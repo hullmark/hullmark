@@ -138,6 +138,17 @@ fn file_contains_options() {
     dir.write("README.md", "## Support period (until 2030-12)\n");
     assert!(dir.run(&heading).passed.is_some());
     for text in [
+        "```npm install```\n\n## Support period\n",
+        "````md\n```\n````\n## Support period\n",
+        "```\ncode\n```  \n## Support period\n",
+    ] {
+        dir.write("README.md", text);
+        assert!(dir.run(&heading).passed.is_some(), "{text}");
+    }
+    for text in [
+        "```\n~~~\n# Support period\n```\n",
+        "````\n```\n# Support period\n````\n",
+        "```\n```md\n# Support period\n```\n",
         "## No support period yet\n",
         "```\n# support period\n```\n",
         "~~~md\n## Support period\n~~~\n",

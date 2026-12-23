@@ -260,14 +260,28 @@ impl Needle<'_> {
         if !self.heading {
             return contains(bytes, self.text, self.ignore_case);
         }
-        let mut fenced = false;
+        // The character and length of the code fence we are in.
+        let mut fence: Option<(u8, usize)> = None;
         for line in bytes.split(|&b| b == b'\n') {
             let line = line.trim_ascii_start();
-            if line.starts_with(b"```") || line.starts_with(b"~~~") {
-                fenced = !fenced;
-                continue;
+            let mark = line.first().copied().unwrap_or_default();
+            let run = line.iter().take_while(|&&b| b == mark).count();
+            if matches!(mark, b'`' | b'~') && run >= 3 {
+                let rest = &line[run..];
+                match fence {
+                    Some((m, n)) if m == mark && run >= n && rest.trim_ascii().is_empty() => {
+                        fence = None;
+                        continue;
+                    }
+                    // Backquotes later in the line: inline code, not a fence.
+                    None if mark == b'~' || !rest.contains(&b'`') => {
+                        fence = Some((mark, run));
+                        continue;
+                    }
+                    _ => {}
+                }
             }
-            if fenced || !line.starts_with(b"#") {
+            if fence.is_some() || !line.starts_with(b"#") {
                 continue;
             }
             let title = heading_title(line);
