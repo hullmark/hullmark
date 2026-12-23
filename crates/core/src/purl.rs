@@ -37,10 +37,8 @@
 //! required or prohibited namespace, a required qualifier, the form of a
 //! name or version) are reported by [`Purl::type_warnings`] instead.
 //!
-//! The official test data is run in `crates/core/tests/purl_spec.rs`; known
-//! differences are listed in `tests/fixtures/purl-spec/README.md`.
-//!
-//! Deliberate deviations:
+//! Deliberate deviations (the purl-spec test cases we knowingly fail are
+//! listed in `tests/fixtures/purl-spec/README.md`):
 //! - `golang` keeps case: its definition says `case_sensitive: true` but a
 //!   note asks for lowercase; Go module paths and OSV are case-sensitive.
 //! - An unencoded `@` at the start of a path segment that is followed by
@@ -493,7 +491,8 @@ impl Purl {
     /// URL has no version.
     pub fn same_version(&self, version: &str) -> bool {
         self.version.as_deref().is_some_and(|own| {
-            if case_rules(&self.ty).2 {
+            let (_, _, lower_version) = case_rules(&self.ty);
+            if lower_version {
                 own.eq_ignore_ascii_case(version)
             } else {
                 own == version

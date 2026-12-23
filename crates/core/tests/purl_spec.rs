@@ -4,8 +4,9 @@
 //! fails the test too, so the list stays accurate.
 //!
 //! A case that expects a failure passes if we return an error or if
-//! [`Purl::type_warnings`] is not empty: per-type rules on namespaces and
-//! qualifiers are warnings for us, because we read SBOMs written by others.
+//! [`Purl::type_warnings`] is not empty: per-type rules (namespace, required
+//! qualifiers, name and version form) are warnings for us, because we read
+//! SBOMs written by others.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
