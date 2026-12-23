@@ -28,6 +28,7 @@ cargo build --release
 
 - [CRA FAQ](docs/cra-faq.md): short answers about the Cyber Resilience Act for small makers, with references to the Regulation.
 - [Using Hullmark in CI](docs/ci.md): SBOMs, exit codes, offline mode and caching in CI pipelines.
+- [Releases and verifying downloads](docs/releasing.md): what a release contains and how to check checksums and build provenance.
 - Commands: [`sbom`](docs/commands/sbom.md), [`init`](docs/commands/init.md). Conventions: [exit codes](docs/exit-codes.md), [configuration](docs/configuration.md), [privacy and network use](docs/privacy.md).
 
 ## Repository layout
