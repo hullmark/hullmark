@@ -298,10 +298,15 @@ fn met_how(item: &Item, s: Style) -> String {
         Status::MetByAnswer(answer) => {
             format!("answer: {}", answer_label(item.rule, Some(answer), s))
         }
-        Status::MetByCheck(result) => format!(
-            "found {}",
-            s.code(result.passed.as_deref().unwrap_or_default())
-        ),
+        Status::MetByCheck(result) => {
+            let found = s.code(result.passed.as_deref().unwrap_or_default());
+            match result.unchecked {
+                Some(format) => {
+                    format!("found {found}, content not checked: hullmark does not read {format}")
+                }
+                None => format!("found {found}"),
+            }
+        }
         _ => String::new(),
     }
 }
@@ -350,10 +355,7 @@ fn gap_lines(rules: &RuleSet, item: &Item, s: Style) -> Vec<String> {
             )]
         }
         Status::GapCheck(result) if result.problems.is_empty() => {
-            let paths = match &rule.check {
-                Some(Check::FileExists { paths } | Check::FileContains { paths, .. }) => &paths[..],
-                None => &[],
-            };
+            let paths = rule.check.as_ref().map_or(&[][..], Check::paths);
             let list: Vec<String> = paths.iter().map(|p| s.code(p)).collect();
             let mut line = format!("None of these files exists: {}.", list.join(", "));
             if let Some(needle) = Needle::of(rule) {
@@ -432,7 +434,7 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
     }
     let what = match &p.kind {
         ProblemKind::Placeholder => {
-            "still contains [REPLACE: placeholders; fill them in, or delete the lines that are optional"
+            "still contains \"[REPLACE:\" placeholders; fill them in, or delete the lines that are optional"
                 .to_owned()
         }
         ProblemKind::TextMissing => "does not contain the expected text".to_owned(),
@@ -446,7 +448,17 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
         }
         ProblemKind::BrokenLink => "a symbolic link to nothing".to_owned(),
         ProblemKind::NotRegular => "not a regular file".to_owned(),
-        ProblemKind::TooLarge => "larger than 1 MiB, not checked".to_owned(),
+        ProblemKind::TooLarge(max) => {
+            format!("larger than {} MiB, not checked", max / (1024 * 1024))
+        }
+        ProblemKind::Empty => "the file is empty".to_owned(),
+        ProblemKind::SbomUnusable(message) => format!(
+            "{message} (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)"
+        ),
+        ProblemKind::NoComponents => {
+            "lists no components; create it from the directory that has the product's lockfiles"
+                .to_owned()
+        }
         ProblemKind::NotUtf8 => "not UTF-8".to_owned(),
         ProblemKind::InvalidPath => "not a plain relative path, not checked".to_owned(),
         ProblemKind::Unreadable(kind) => format!("cannot be read ({kind})"),

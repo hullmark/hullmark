@@ -240,8 +240,171 @@ fn only_regular_files_of_limited_size_count() {
     dir.write("README.md", &big);
     assert_eq!(
         kinds(&dir.run(&check)),
-        [ProblemKind::NotRegular, ProblemKind::TooLarge]
+        [
+            ProblemKind::NotRegular,
+            ProblemKind::TooLarge(readiness::MAX_CHECKED_FILE_SIZE)
+        ]
     );
+}
+
+fn sbom(paths: &[&str]) -> Check {
+    Check::Sbom {
+        paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+    }
+}
+
+const GOOD_SBOM: &str = r#"{"bomFormat":"CycloneDX","specVersion":"1.6",
+"components":[{"type":"library","name":"a","version":"1.0.0"}]}"#;
+const NO_COMPONENTS: &str = r#"{"bomFormat":"CycloneDX","specVersion":"1.6","components":[]}"#;
+const XML_SBOM: &str =
+    "<?xml version=\"1.0\"?>\n<bom xmlns=\"http://cyclonedx.org/schema/bom/1.6\"/>\n";
+const TAG_VALUE_SBOM: &str = "# Our SBOM\n\nSPDXVersion: SPDX-2.3\nPackageName: a\n";
+
+#[test]
+fn an_sbom_must_be_readable_and_list_a_component() {
+    let dir = TestDir::new();
+    let check = sbom(&["sbom.json"]);
+    assert_eq!(dir.run(&check), CheckResult::default());
+    let spdx = r#"{"spdxVersion":"SPDX-2.3","SPDXID":"SPDXRef-DOCUMENT",
+"packages":[{"SPDXID":"SPDXRef-a","name":"a","versionInfo":"1"}]}"#;
+    for good in [GOOD_SBOM, spdx] {
+        dir.write("sbom.json", good);
+        let result = dir.run(&check);
+        assert_eq!(result.passed.as_deref(), Some("sbom.json"), "{good}");
+        assert_eq!(result.unchecked, None);
+    }
+    for (text, kind) in [
+        ("", ProblemKind::Empty),
+        (" \n", ProblemKind::Empty),
+        (NO_COMPONENTS, ProblemKind::NoComponents),
+    ] {
+        dir.write("sbom.json", text);
+        let result = dir.run(&check);
+        assert_eq!(result.passed, None);
+        assert_eq!(result.problems, [problem("sbom.json", kind)], "{text:?}");
+    }
+    let truncated = &GOOD_SBOM[..GOOD_SBOM.len() - 4];
+    // A Maven BOM and prose that mentions the SPDX tag are not SBOMs.
+    let maven = "<project xmlns=\"http://maven.apache.org/POM/4.0.0\"/>\n";
+    let prose = "See the file.\nSPDXVersion: SPDX-2.3\n";
+    for bad in ["hi\n", "{}", truncated, maven, prose] {
+        dir.write("sbom.json", bad);
+        let result = dir.run(&check);
+        assert_eq!(result.passed, None, "{bad}");
+        assert!(
+            matches!(&kinds(&result)[..], [ProblemKind::SbomUnusable(_)]),
+            "{bad}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn formats_that_are_not_read_count_as_unchecked() {
+    let dir = TestDir::new();
+    let check = sbom(&["bom.xml", "sbom.spdx", "sbom.json"]);
+    dir.write("sbom.spdx", TAG_VALUE_SBOM);
+    let result = dir.run(&check);
+    assert_eq!(result.passed.as_deref(), Some("sbom.spdx"));
+    assert_eq!(result.unchecked, Some("SPDX tag-value"));
+    dir.write("bom.xml", &format!("\u{feff}{XML_SBOM}"));
+    dir.write("sbom.json", "hi");
+    let result = dir.run(&check);
+    assert_eq!(result.passed.as_deref(), Some("bom.xml"));
+    assert_eq!(result.unchecked, Some("CycloneDX XML"));
+    assert!(result.problems.is_empty());
+    // A file whose content was checked is preferred.
+    dir.write("sbom.json", GOOD_SBOM);
+    let result = dir.run(&check);
+    assert_eq!(result.passed.as_deref(), Some("sbom.json"));
+    assert_eq!(result.unchecked, None);
+}
+
+#[test]
+fn one_good_sbom_is_enough_else_the_closest_is_reported() {
+    let dir = TestDir::new();
+    let check = sbom(&["a.json", "b.json", "c.json", "d.json"]);
+    dir.write("a.json", "");
+    std::fs::create_dir_all(dir.repo().join("b.json")).unwrap_or_default();
+    assert_eq!(
+        dir.run(&check).problems,
+        [problem("b.json", ProblemKind::NotRegular)]
+    );
+    dir.write("c.json", "hi");
+    assert_eq!(dir.run(&check).problems[0].path, "c.json");
+    dir.write("d.json", NO_COMPONENTS);
+    assert_eq!(
+        dir.run(&check).problems,
+        [problem("d.json", ProblemKind::NoComponents)]
+    );
+    dir.write("d.json", GOOD_SBOM);
+    let result = dir.run(&check);
+    assert_eq!(result.passed.as_deref(), Some("d.json"));
+    assert!(result.problems.is_empty());
+}
+
+/// An SBOM with spaces after it, so that it has `size` bytes.
+fn padded_sbom(size: u64) -> String {
+    let padding = usize::try_from(size).unwrap_or(0) - GOOD_SBOM.len();
+    format!("{GOOD_SBOM}{}", " ".repeat(padding))
+}
+
+#[test]
+fn sboms_have_the_size_limit_of_the_reader() {
+    let dir = TestDir::new();
+    let paths = ["sbom.json"];
+    dir.write(
+        "sbom.json",
+        &padded_sbom(readiness::MAX_CHECKED_FILE_SIZE + 1),
+    );
+    assert!(dir.run(&sbom(&paths)).passed.is_some());
+    // `file_exists` keeps its limit.
+    assert_eq!(
+        kinds(&dir.run(&exists(&paths))),
+        [ProblemKind::TooLarge(readiness::MAX_CHECKED_FILE_SIZE)]
+    );
+    let max = readiness::MAX_CHECKED_SBOM_SIZE;
+    let file = std::fs::File::create(dir.repo().join("sbom.json"));
+    assert!(file.and_then(|f| f.set_len(max + 1)).is_ok());
+    assert_eq!(kinds(&dir.run(&sbom(&paths))), [ProblemKind::TooLarge(max)]);
+}
+
+#[cfg(unix)]
+#[test]
+fn sbom_links_are_followed_only_inside_the_repository() {
+    use std::os::unix::fs::symlink;
+    let dir = TestDir::new();
+    std::fs::write(dir.0.join("outside.json"), GOOD_SBOM).unwrap_or_default();
+    symlink("../outside.json", dir.repo().join("sbom.json")).unwrap_or_default();
+    let check = sbom(&["sbom.json"]);
+    assert_eq!(kinds(&dir.run(&check)), [ProblemKind::OutsideRepository]);
+    assert_eq!(
+        kinds(&dir.run(&sbom(&["../outside.json"]))),
+        [ProblemKind::InvalidPath]
+    );
+    dir.write("build/sbom.json", GOOD_SBOM);
+    std::fs::remove_file(dir.repo().join("sbom.json")).unwrap_or_default();
+    symlink("build/sbom.json", dir.repo().join("sbom.json")).unwrap_or_default();
+    assert!(dir.run(&check).passed.is_some());
+}
+
+/// Rule files written for `file_exists` keep their meaning.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn file_exists_does_not_read_an_sbom() {
+    let dir = TestDir::new();
+    let rules_dir = dir.0.join("rules");
+    std::fs::create_dir_all(&rules_dir).unwrap();
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/check/rules/local.toml"),
+        rules_dir.join("local.toml"),
+    )
+    .unwrap();
+    let rules = builtin().with_overrides(&rules_dir).unwrap();
+    dir.write("release/sbom.cdx.json", "hi\n");
+    let repo = Repo::open(&dir.repo()).unwrap();
+    let report = readiness::evaluate(&rules, &answers(PAID_EU), &repo, now());
+    let met = report.met.iter().find(|i| i.rule.id == "vuln.sbom");
+    assert!(met.is_some());
 }
 
 #[test]

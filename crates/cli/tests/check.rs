@@ -207,7 +207,7 @@ fn drafts_from_init_are_gaps() {
     let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
     let terminal = stdout(&output);
     assert!(
-        terminal.contains("SECURITY.md: still contains [REPLACE: placeholders"),
+        terminal.contains("SECURITY.md: still contains \"[REPLACE:\" placeholders;"),
         "{terminal}"
     );
     assert!(
@@ -215,6 +215,75 @@ fn drafts_from_init_are_gaps() {
         "{terminal}"
     );
     assert!(terminal.contains("Score: 3 of 30"), "{terminal}");
+}
+
+/// The lines of the report about the `vuln.sbom` rule for each content of
+/// the SBOM files, in both formats.
+#[test]
+#[allow(clippy::unwrap_used)] // Setup failures must fail the test loudly.
+fn sbom_content_decides_the_sbom_rule() {
+    let sboms = fixtures().join("../sbom/handwritten");
+    let fixture = |name: &str| std::fs::read_to_string(sboms.join(name)).unwrap();
+    let good = fixture("minimal.cdx-1.7.json");
+    let xml = "<?xml version=\"1.0\"?>\n<bom xmlns=\"http://cyclonedx.org/schema/bom/1.6\"/>\n";
+    let big = format!("{good}{}", " ".repeat(2 * 1024 * 1024));
+    let cases: [(&str, &[(&str, &str)]); 11] = [
+        ("empty file", &[("sbom.json", "")]),
+        ("text", &[("sbom.json", "hi\n")]),
+        (
+            "no components",
+            &[("sbom.json", &fixture("no-components.cdx.json"))],
+        ),
+        (
+            "truncated",
+            &[("sbom.json", &fixture("truncated.cdx.json"))],
+        ),
+        ("SPDX 3", &[("sbom.json", &fixture("spdx-3.json"))]),
+        ("CycloneDX JSON", &[("sbom.json", &good)]),
+        ("over 1 MiB", &[("sbom.json", &big)]),
+        ("CycloneDX XML", &[("bom.xml", xml)]),
+        (
+            "SPDX tag-value",
+            &[("sbom.spdx", "SPDXVersion: SPDX-2.3\nPackageName: a\n")],
+        ),
+        (
+            "empty file, text and no components",
+            &[
+                ("sbom.json", ""),
+                ("bom.json", "hi\n"),
+                ("bom.cdx.json", &fixture("no-components.cdx.json")),
+            ],
+        ),
+        (
+            "text, XML and a good file",
+            &[("sbom.json", "hi\n"), ("bom.xml", xml), ("bom.json", &good)],
+        ),
+    ];
+    let mut out = String::new();
+    for (name, files) in cases {
+        let project = Project::new();
+        for (path, text) in files {
+            project.write(path, text);
+        }
+        let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        out.push_str(&format!("== {name}\n"));
+        let mut inside = false;
+        for line in stdout(&output).lines() {
+            inside = line.contains("vuln.sbom:") || inside && line.starts_with("      ");
+            if inside {
+                out.push_str(&format!("{line}\n"));
+            }
+        }
+        let report = project.read("CRA-READINESS.md");
+        let mut lines = report.lines().skip_while(|l| !l.contains("(`vuln.sbom`"));
+        let title = lines.next().unwrap_or_default();
+        out.push_str(&format!("{title}\n"));
+        if title.starts_with('#') {
+            out.push_str(&format!("{}\n", lines.nth(1).unwrap_or_default()));
+        }
+    }
+    insta::assert_snapshot!("sbom-content", out);
 }
 
 #[test]

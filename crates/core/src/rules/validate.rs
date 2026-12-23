@@ -162,16 +162,21 @@ pub(super) fn references(rules: &[Rule]) -> Result<Vec<usize>, (usize, String)> 
             }
         }
     }
-    // Kahn's algorithm; the ready queue is a sorted set for a stable order.
+    // Kahn's algorithm; the ready queue is a sorted set for a stable order,
+    // with the scope questions first.
+    let key = |i: usize| (!rules[i].id.starts_with("scope."), i);
     let mut waiting: Vec<usize> = depends_on.iter().map(Vec::len).collect();
-    let mut ready: BTreeSet<usize> = (0..rules.len()).filter(|&i| waiting[i] == 0).collect();
+    let mut ready: BTreeSet<_> = (0..rules.len())
+        .filter(|&i| waiting[i] == 0)
+        .map(key)
+        .collect();
     let mut order = Vec::with_capacity(rules.len());
-    while let Some(i) = ready.pop_first() {
+    while let Some((_, i)) = ready.pop_first() {
         order.push(i);
         for &d in &dependents[i] {
             waiting[d] -= 1;
             if waiting[d] == 0 {
-                ready.insert(d);
+                ready.insert(key(d));
             }
         }
     }
@@ -209,17 +214,10 @@ fn conditions(a: &AppliesIf) -> Result<(), String> {
 }
 
 fn check(c: &Check) -> Result<(), String> {
-    let paths = match c {
-        Check::FileExists { paths } => paths,
-        Check::FileContains {
-            paths,
-            text: needle,
-            ..
-        } => {
-            text("check.text", needle, MAX_LINE)?;
-            paths
-        }
-    };
+    if let Check::FileContains { text: needle, .. } = c {
+        text("check.text", needle, MAX_LINE)?;
+    }
+    let paths = c.paths();
     count("check.paths", paths.len(), 1)?;
     for path in paths {
         let ok = path.len() <= MAX_LINE

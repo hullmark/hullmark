@@ -60,14 +60,17 @@ Checks look for files in the project directory:
 - the security policy (`SECURITY.md`, `.github/SECURITY.md` or `docs/SECURITY.md`);
 - a `security.txt` with a `Contact:` field (`.well-known/security.txt` and a few other places);
 - a support period section (a "Support period" heading in `SECURITY.md` or `README.md`);
-- an SBOM at one of a list of common paths.
+- an SBOM at one of a list of common paths, such as `sbom.json`, `sbom.cdx.json` or `bom.xml` (a gap in the report lists all of them if none exists).
 
 A file counts only if:
 
-- it is a regular file of at most 1 MiB inside the project. Symbolic links are followed only while they stay inside; other links are reported and not read. On Linux this is also checked for the opened file through `/proc`: without `/proc`, for example in some containers, no file counts, and the report says why.
-- it has no `[REPLACE:` placeholder left from [`hullmark init`](init.md): a draft that is not filled in is a gap.
+- it is a regular file inside the project, of at most 1 MiB (50 MiB for an SBOM). Symbolic links are followed only while they stay inside; other links are reported and not read. On Linux this is also checked for the opened file through `/proc`: without `/proc`, for example in some containers, no file counts, and the report says why.
+- it has no `[REPLACE:` placeholder (not looked for in SBOMs) left from [`hullmark init`](init.md): a draft that is not filled in is a gap.
 - it contains the text the check looks for: a `Contact:` field, or a Markdown heading that starts with "Support period", both in any letter case. The [rule schema](../../rules/schema.md#check) describes how headings are matched. The check does not read what the support period section says, for example whether it gives the end date with month and year, which Article 13(19) asks for.
 - a `security.txt` passes the format checks of RFC 9116. An `Expires` more than a year ahead and an OpenPGP signature (not checked) are only warnings.
+- an SBOM can be read by [`sbom inspect`](sbom.md) (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3) and lists at least one component. The check does not tell whether the list is complete or up to date.
+
+Hullmark does not read CycloneDX XML and SPDX tag-value. An SBOM in one of these formats counts, and the report says so: "found bom.xml, content not checked". Other formats and versions are gaps. If there are several SBOM files, one that counts is enough; if none does, the report gives the reason for the file that is closest to counting.
 
 The update mechanism and the length of the support period cannot be seen in the files; they are questions.
 

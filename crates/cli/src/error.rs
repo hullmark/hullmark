@@ -67,6 +67,8 @@ pub enum CliError {
     NotADirectory(PathBuf),
     /// The output file exists and `--force` was not given.
     OutputExists(PathBuf),
+    /// A file that `init` would create exists and `--force` was not given.
+    DraftExists(PathBuf),
     /// The output path is a directory, device or other special file.
     OutputNotAFile(PathBuf),
     /// The directory for the output file does not exist.
@@ -126,7 +128,9 @@ impl fmt::Display for CliError {
                 std::env::temp_dir().display()
             ),
             Self::NotADirectory(path) => write!(f, "{} is not a directory", path.display()),
-            Self::OutputExists(path) => write!(f, "{} already exists", path.display()),
+            Self::OutputExists(path) | Self::DraftExists(path) => {
+                write!(f, "{} already exists", path.display())
+            }
             Self::OutputNotAFile(path) => {
                 write!(f, "{} is not a regular file", path.display())
             }
@@ -161,6 +165,7 @@ impl CliError {
             | Self::ToolNotFound(_)
             | Self::NotADirectory(_)
             | Self::OutputExists(_)
+            | Self::DraftExists(_)
             | Self::OutputNotAFile(_)
             | Self::OutputDirMissing(_)
             | Self::LinkedDirectory(_)
@@ -236,6 +241,9 @@ impl CliError {
             }
             Self::NotADirectory(_) => "pass the path of an existing directory",
             Self::OutputExists(_) => "pass --force to replace it, or choose another file",
+            Self::DraftExists(_) => {
+                "pass --dry-run to see what would change, --force to replace the files, or --dir to create them in another directory"
+            }
             Self::OutputNotAFile(_) => {
                 "choose a file name; directories and devices are not replaced"
             }
@@ -411,6 +419,7 @@ mod tests {
             CliError::FormatNotSupported("check", "json"),
             CliError::NotADirectory(path()),
             CliError::OutputExists(path()),
+            CliError::DraftExists(path()),
             CliError::OutputNotAFile(path()),
             CliError::OutputDirMissing(path()),
             CliError::from(E::SbomFile {

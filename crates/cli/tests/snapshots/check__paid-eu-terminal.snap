@@ -104,9 +104,9 @@ Answers that decide which rules apply:
   scope.enterprise-size: Microenterprise
   scope.manufacturer-role: We develop it or have it developed and market it under our name or trademark (also as an importer or distributor that sells it under our own name or trademark)
   scope.placed-before-2027: No, we will place new units, new versions or substantially modified versions from 11 December 2027 on
+  scope.rdps: Yes
   category.critical: No
   category.important-class-i: No
   category.important-class-ii: No
-  scope.rdps: Yes
 
 hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.

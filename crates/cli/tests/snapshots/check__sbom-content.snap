@@ -1,0 +1,55 @@
+---
+source: crates/cli/tests/check.rs
+expression: out
+---
+== empty file
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: the file is empty
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: the file is empty
+== text
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: invalid SBOM: expected value at line 1 column 1 (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: invalid SBOM: expected value at line 1 column 1 (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+== no components
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: lists no components; create it from the directory that has the product's lockfiles
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: lists no components; create it from the directory that has the product's lockfiles
+== truncated
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: invalid SBOM: EOF while parsing a string at line 57 column 26 (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: invalid SBOM: EOF while parsing a string at line 57 column 26 (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+== SPDX 3
+  [high] vuln.sbom: Software bill of materials
+      sbom.json: unsupported SBOM: SPDX 3 (JSON-LD); export the SBOM as SPDX 2.3 JSON (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `sbom.json`: unsupported SBOM: SPDX 3 (JSON-LD); export the SBOM as SPDX 2.3 JSON (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)
+== CycloneDX JSON
+  vuln.sbom: Software bill of materials (found sbom.json)
+- Software bill of materials (`vuln.sbom`): found `sbom.json`
+== over 1 MiB
+  vuln.sbom: Software bill of materials (found sbom.json)
+- Software bill of materials (`vuln.sbom`): found `sbom.json`
+== CycloneDX XML
+  vuln.sbom: Software bill of materials (found bom.xml, content not checked: hullmark does not read CycloneDX XML)
+- Software bill of materials (`vuln.sbom`): found `bom.xml`, content not checked: hullmark does not read CycloneDX XML
+== SPDX tag-value
+  vuln.sbom: Software bill of materials (found sbom.spdx, content not checked: hullmark does not read SPDX tag-value)
+- Software bill of materials (`vuln.sbom`): found `sbom.spdx`, content not checked: hullmark does not read SPDX tag-value
+== empty file, text and no components
+  [high] vuln.sbom: Software bill of materials
+      bom.cdx.json: lists no components; create it from the directory that has the product's lockfiles
+      See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
+### Software bill of materials (`vuln.sbom`, high severity)
+- `bom.cdx.json`: lists no components; create it from the directory that has the product's lockfiles
+== text, XML and a good file
+  vuln.sbom: Software bill of materials (found bom.json)
+- Software bill of materials (`vuln.sbom`): found `bom.json`

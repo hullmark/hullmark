@@ -132,7 +132,7 @@ High severity first.
 - `hullmark sbom generate -o sbom.cdx.json` creates an SBOM with Syft.
 - What the rule asks: Manufacturers identify and document vulnerabilities and components of the product, including by drawing up a software bill of materials (SBOM) in a commonly used and machine-readable format covering at least the top-level dependencies. The SBOM is part of the technical documentation; publishing it is optional.
 - Evidence to keep: An SBOM file for each released version. Where it is kept and who can request it.
-- Notes: The check only looks for an SBOM file at a fixed list of common paths in the repository (file name patterns are not supported); many projects generate the SBOM at release time instead, and the check then reports a gap. If the product relies on its own backend (scope.rdps), the SBOM should also cover it. Recital 77 and Annex II(9): the SBOM does not have to be made public. Annex VII(8): it is provided to a market surveillance authority on reasoned request. Article 13(24) lets the Commission set the SBOM format and elements by implementing act; no such act was found in the EU Publications Office database on 2026-12-23.
+- Notes: The check reads SBOM files at a fixed list of common paths in the repository (file name patterns are not supported) and passes if one lists at least one component; it does not tell whether the SBOM is complete or up to date. CycloneDX XML and SPDX tag-value files count without a check of their content. Many projects generate the SBOM at release time instead, and the check then reports a gap. If the product relies on its own backend (scope.rdps), the SBOM should also cover it. Recital 77 and Annex II(9): the SBOM does not have to be made public. Annex VII(8): it is provided to a market surveillance authority on reasoned request. Article 13(24) lets the Commission set the SBOM format and elements by implementing act; no such act was found in the EU Publications Office database on 2026-12-23.
 - See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
 
 ### Limited attack surface and incident impact (`annex1.attack-surface`, medium severity)
@@ -250,10 +250,10 @@ High severity first.
 - Microenterprise or small enterprise: Not sure yet
 - Your role for this product: Not sure yet
 - Only units or versions already placed on the market before 11 December 2027: Not sure yet
+- Remote data processing (own backend): Not sure yet
 - Critical product (Annex IV): Not sure yet
 - Important product, class I (Annex III): Not sure yet
 - Important product, class II (Annex III): Not sure yet
-- Remote data processing (own backend): Not sure yet
 
 ## Sources
 
