@@ -492,6 +492,19 @@ fn sboms_have_the_size_limit_of_the_reader() {
 }
 
 #[test]
+fn utf_16_has_its_own_reason() {
+    let dir = TestDir::new();
+    for text in [GOOD_SBOM, XML_SBOM] {
+        let bytes: Vec<u8> = format!("\u{feff}{text}")
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert!(std::fs::write(dir.repo().join("sbom.json"), bytes).is_ok());
+        assert_eq!(kinds(&dir.run(&sbom(&["sbom.json"]))), [ProblemKind::Utf16]);
+    }
+}
+
+#[test]
 fn reader_limits_are_told_apart_from_broken_files() {
     let dir = TestDir::new();
     let nested = "{\"name\":\"a\",\"components\":[".repeat(40);

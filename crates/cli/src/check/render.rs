@@ -449,9 +449,16 @@ const SBOM_NAME: &str = "sbom.cdx.json";
 
 /// The command that creates an SBOM; `replace` if the file exists.
 fn sbom_hint(replace: bool, s: Style) -> String {
-    let force = if replace { " --force" } else { "" };
+    let (force, what) = if replace {
+        (" --force", "replaces the file with a new SBOM from Syft")
+    } else {
+        ("", "creates an SBOM with Syft")
+    };
     let command = format!("hullmark sbom generate -o {SBOM_NAME}{force}");
-    format!("{} creates an SBOM with Syft.", s.code(&command))
+    format!(
+        "{} {what}; run it in the project directory.",
+        s.code(&command)
+    )
 }
 
 /// One problem of a file; `needle` is what a `file_contains` check looks for.
@@ -488,6 +495,10 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
             "{message} (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)"
         ),
         ProblemKind::SbomLimit(message) => message.clone(),
+        ProblemKind::Utf16 => {
+            "UTF-16 text, which Windows PowerShell 5.1 writes with \">\"; save it as UTF-8"
+                .to_owned()
+        }
         ProblemKind::OtherXml => "XML, but not a CycloneDX SBOM".to_owned(),
         ProblemKind::NoComponents => {
             "lists no components other than the product; create it from the directory that has the product's lockfiles"

@@ -125,7 +125,7 @@ High severity first.
 ### SBOM in the release folder (`vuln.sbom`, high severity)
 
 - None of these files exists: `release/sbom.cdx.json`.
-- `hullmark sbom generate -o sbom.cdx.json` creates an SBOM with Syft.
+- `hullmark sbom generate -o sbom.cdx.json` creates an SBOM with Syft; run it in the project directory.
 - What the rule asks: An SBOM is kept with each release.
 - See Regulation (EU) 2024/2847: Annex I, Part II(1).
 

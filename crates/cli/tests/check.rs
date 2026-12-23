@@ -294,6 +294,24 @@ fn sbom_content_decides_the_sbom_rule() {
 }
 
 #[test]
+fn an_sbom_in_utf_16_says_how_to_fix_it() {
+    let project = Project::new();
+    let bytes: Vec<u8> = "\u{feff}{}"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    assert!(std::fs::write(project.path("sbom.json"), bytes).is_ok());
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
+    let terminal = stdout(&output);
+    assert!(
+        terminal.contains(
+            "sbom.json: UTF-16 text, which Windows PowerShell 5.1 writes with \">\"; save it as UTF-8\n"
+        ),
+        "{terminal}"
+    );
+}
+
+#[test]
 fn text_from_an_sbom_is_escaped() {
     let hostile = "<img src=x> ##[error] [a](javascript:x) @someone \\u001b[31m\\n::error::x";
     for sbom in [

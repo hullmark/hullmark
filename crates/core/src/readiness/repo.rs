@@ -80,6 +80,8 @@ pub enum ProblemKind {
     /// An SBOM that exceeds a limit of the reader other than its size; the
     /// reader's message.
     SbomLimit(String),
+    /// An SBOM file in UTF-16; only UTF-8 is read.
+    Utf16,
     /// XML that is not a CycloneDX SBOM, such as a Maven `bom.xml`.
     OtherXml,
     /// An SBOM that lists no components, or only the product itself.

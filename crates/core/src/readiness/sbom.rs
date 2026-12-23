@@ -48,6 +48,7 @@ pub(super) fn examine(bytes: &[u8]) -> Result<Option<UnreadFormat>, ProblemKind>
             Some(format) => Ok(Some(format)),
             None => Err(ProblemKind::SbomUnusable(e.to_string())),
         },
+        Err(Error::SbomUtf16) => Err(ProblemKind::Utf16),
         Err(e @ Error::SbomTooLarge { .. }) => Err(ProblemKind::SbomLimit(e.to_string())),
         Err(e) => Err(ProblemKind::SbomUnusable(e.to_string())),
     }
@@ -128,7 +129,10 @@ fn unread_json(bytes: &[u8]) -> Option<UnreadFormat> {
 pub(super) fn distance(problem: &ProblemKind) -> u8 {
     match problem {
         ProblemKind::NoComponents => 0,
-        ProblemKind::TooLarge(_) | ProblemKind::SbomLimit(_) | ProblemKind::SbomUnusable(_) => 1,
+        ProblemKind::TooLarge(_)
+        | ProblemKind::SbomLimit(_)
+        | ProblemKind::SbomUnusable(_)
+        | ProblemKind::Utf16 => 1,
         ProblemKind::Empty => 3,
         ProblemKind::OtherXml => 4,
         _ => 2,
