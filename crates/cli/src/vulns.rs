@@ -24,7 +24,7 @@ use crate::syft;
 
 /// Lines per reason in the list of components that were not checked; the
 /// product is always listed in full, JSON lists everything.
-const NOT_CHECKED_SHOWN: usize = 20;
+const NOT_CHECKED_SHOWN: usize = 5;
 
 #[derive(Debug, Args)]
 pub struct VulnsArgs {
@@ -326,8 +326,8 @@ pub(crate) fn id_cell(m: &Match) -> String {
 /// The components that were not checked for one reason.
 pub(crate) struct NotCheckedGroup {
     pub(crate) reason: &'static str,
-    /// Labels (not escaped) in the order of the SBOM, each with the number
-    /// of components that share it.
+    /// Labels (not escaped) in the sorted order of [`Sbom`], each with the
+    /// number of components that share it.
     pub(crate) shown: Vec<(String, usize)>,
     /// The number of components without a line.
     pub(crate) rest: usize,
@@ -340,25 +340,31 @@ pub(crate) fn not_checked_groups(report: &VulnReport) -> Vec<NotCheckedGroup> {
     REASONS
         .into_iter()
         .filter_map(|reason| {
+            let limit = if reason == SkipReason::Product {
+                usize::MAX
+            } else {
+                NOT_CHECKED_SHOWN
+            };
+            // Only labels that are printed are kept: an SBOM can hold many
+            // long ones.
             let mut shown: Vec<(String, usize)> = Vec::new();
-            let mut lines: BTreeMap<String, usize> = BTreeMap::new();
+            let mut index_by_label: BTreeMap<String, usize> = BTreeMap::new();
+            let mut rest = 0;
             for n in report.not_checked.iter().filter(|n| n.reason == reason) {
                 let label = n.label();
-                let line = *lines.entry(label.clone()).or_insert(shown.len());
-                match shown.get_mut(line) {
-                    Some((_, count)) => *count += 1,
-                    None => shown.push((label, 1)),
+                let index = index_by_label.get(&label);
+                if let Some((_, count)) = index.and_then(|i| shown.get_mut(*i)) {
+                    *count += 1;
+                } else if shown.len() < limit {
+                    index_by_label.insert(label.clone(), shown.len());
+                    shown.push((label, 1));
+                } else {
+                    rest += 1;
                 }
             }
             if shown.is_empty() {
                 return None;
             }
-            let keep = if reason == SkipReason::Product {
-                shown.len()
-            } else {
-                shown.len().min(NOT_CHECKED_SHOWN)
-            };
-            let rest = shown.drain(keep..).map(|(_, count)| count).sum();
             Some(NotCheckedGroup {
                 reason: reason_text(reason),
                 shown,
@@ -369,7 +375,7 @@ pub(crate) fn not_checked_groups(report: &VulnReport) -> Vec<NotCheckedGroup> {
 }
 
 /// ` (12 components)` for a line that stands for several components.
-pub(crate) fn times(count: usize) -> String {
+pub(crate) fn count_suffix(count: usize) -> String {
     if count > 1 {
         format!(" ({count} components)")
     } else {
@@ -457,7 +463,7 @@ fn table(report: &VulnReport) -> String {
                 out,
                 "not checked: {}{} - {reason}",
                 escape_for_log_line(&label),
-                times(count)
+                count_suffix(count)
             );
         }
         if rest > 0 {

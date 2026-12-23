@@ -197,10 +197,11 @@ impl Component {
     /// placeholder `UNKNOWN`, which Syft writes when it finds no version;
     /// `None` if neither names a version.
     pub fn known_version(&self) -> Option<&str> {
-        let from_purl = || self.purl.as_ref().and_then(Purl::version);
-        (self.version.as_deref())
-            .filter(|v| !is_unknown_version(v))
-            .or_else(|| from_purl().filter(|v| !is_unknown_version(v)))
+        let from_purl = self.purl.as_ref().and_then(Purl::version);
+        [self.version.as_deref(), from_purl]
+            .into_iter()
+            .flatten()
+            .find(|v| !is_unknown_version(v))
     }
 }
 

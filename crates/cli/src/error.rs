@@ -214,7 +214,7 @@ impl CliError {
                 "remove --no-cache, or remove `offline = true` from hullmark.toml (or pass another file with --config)"
             }
             Self::NothingChecked => {
-                "components need a package URL with a published version, of a package type that hullmark checks; regenerate the SBOM (for example with `hullmark sbom generate`) or check the SBOM you meant"
+                "the warning gives the reasons; if versions or package URLs are missing, regenerate the SBOM (for example with `hullmark sbom generate`), or check that this is the SBOM you meant"
             }
             Self::KevUnavailable => {
                 "the results above have no KEV flags; try again when www.cisa.gov can be reached (in offline mode, run once without --offline to cache the catalog)"

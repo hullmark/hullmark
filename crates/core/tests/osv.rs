@@ -592,12 +592,12 @@ fn only_types_known_to_be_missing_from_osv_say_so() {
 }
 
 #[test]
-fn yarn_workspace_packages_are_not_sent() {
+fn local_yarn_packages_are_not_sent() {
     let reasons = skip_reasons(&[
         "pkg:npm/%40acme/ui@0.0.0-use.local",
         "pkg:npm/app@0.0.0-use.local?arch=x",
     ]);
-    assert_eq!(reasons, [SkipReason::LocalWorkspace; 2]);
+    assert_eq!(reasons, [SkipReason::LocalPackage; 2]);
 
     // Only this npm version: others are looked up.
     let fake = Fake::default();

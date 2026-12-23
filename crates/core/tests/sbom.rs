@@ -1657,3 +1657,17 @@ fn version_case_follows_the_purl_type() {
         ]
     );
 }
+
+#[test]
+fn an_unknown_version_does_not_differ_from_the_package_url() {
+    let warnings = |version: &str| {
+        let doc = format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[
+                {{"type":"library","name":"a","version":"{version}","purl":"pkg:npm/a@1.0.0"}}]}}"#
+        );
+        parse(doc.as_bytes()).unwrap().1.len()
+    };
+    assert_eq!(warnings("UNKNOWN"), 0);
+    assert_eq!(warnings("1.0.0"), 0);
+    assert_eq!(warnings("2.0.0"), 1);
+}

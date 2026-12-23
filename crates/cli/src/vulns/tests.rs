@@ -445,7 +445,7 @@ fn not_checked_lines(out: &Output, prefix: &str) -> Vec<String> {
 #[test]
 fn equal_not_checked_lines_are_joined_with_a_count() {
     let action = |name: &str| from_purl(name, &format!("pkg:github/{name}@v7"));
-    let mut components = vec![action("actions/setup-java"); 1];
+    let mut components = vec![action("actions/setup-java")];
     components.extend(vec![action("actions/checkout"); 12]);
     components.push(from_purl("wrapper", "pkg:maven/org.example/wrapper"));
     for _ in 0..2 {
@@ -454,9 +454,9 @@ fn equal_not_checked_lines_are_joined_with_a_count() {
     let out = check_components(&components, &[]);
     let expected = [
         "not checked: ./action (2 components) - no package URL",
-        "not checked: pkg:maven/org.example/wrapper - the package URL has no version",
-        "not checked: pkg:github/actions/checkout@v7 (12 components) - hullmark does not check this package type yet",
-        "not checked: pkg:github/actions/setup-java@v7 - hullmark does not check this package type yet",
+        "not checked: pkg:maven/org.example/wrapper - the package URL has no known version",
+        "not checked: pkg:github/actions/checkout@v7 (12 components) - package type not supported yet",
+        "not checked: pkg:github/actions/setup-java@v7 - package type not supported yet",
     ];
     assert_eq!(not_checked_lines(&out, "not checked: "), expected);
     // The same whatever the order in the file.
@@ -464,7 +464,7 @@ fn equal_not_checked_lines_are_joined_with_a_count() {
     assert_eq!(check_components(&components, &[]).stdout, out.stdout);
 
     let md = check_components(&components, &["--format", "markdown"]);
-    let line = "- pkg\\:github\\/actions\\/checkout\\@v7 \\(12 components\\) \\- hullmark";
+    let line = "- pkg\\:github\\/actions\\/checkout\\@v7 \\(12 components\\) \\- package type";
     assert_eq!(not_checked_lines(&md, line).len(), 1, "{}", md.stdout);
     // JSON lists every component, with the version as written.
     let json = check_components(&components, &["--format", "json"]).stdout;
@@ -481,21 +481,20 @@ fn the_rest_of_a_long_list_counts_components() {
     }
     let out = check_components(&components, &[]);
     let lines = not_checked_lines(&out, "not checked: ");
-    assert_eq!(lines.len(), 21);
+    assert_eq!(lines.len(), 6);
     assert_eq!(
-        lines[20],
-        "not checked: 6 more components - hullmark does not check this package type yet (--format json lists all)"
+        lines[5],
+        "not checked: 51 more components - package type not supported yet (--format json lists all)"
     );
 }
 
 #[test]
-fn only_workspace_packages_is_nothing_checked() {
+fn only_local_packages_is_nothing_checked() {
     let components = [
         from_purl("app", "pkg:npm/app@0.0.0-use.local"),
         from_purl("ui", "pkg:npm/%40acme/ui@0.0.0-use.local"),
     ];
-    let warning =
-        "warning: 0 of 2 components checked; not checked: 2 (a local package of a Yarn workspace)";
+    let warning = "warning: 0 of 2 components checked; not checked: 2 (a local Yarn package, version 0.0.0-use.local)";
     let out = check_components(&components, &[]);
     assert_eq!(out.stderr, [warning]);
     assert_eq!(exit(&out), Exit::Ok);

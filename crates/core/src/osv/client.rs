@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::{
     Finding, LookedUp, MAX_BATCH_QUERIES, MAX_MATCHES, MAX_RETAINED_BYTES, MAX_VULNERABILITIES,
-    Report, SkipReason, Skipped, Vulnerability, YARN_WORKSPACE_VERSION, parse_batch,
+    Report, SkipReason, Skipped, Vulnerability, YARN_LOCAL_VERSION, parse_batch,
     parse_vulnerability, quote,
 };
 use crate::error::{Error, Result};
@@ -173,8 +173,8 @@ fn osv_purl(component: &Component) -> std::result::Result<String, SkipReason> {
         .filter(|v| !is_unknown_version(v))
         .ok_or(SkipReason::NoVersion)?;
     let ecosystem = Ecosystem::from_purl_type(purl.ty());
-    if ecosystem == Ecosystem::Npm && version == YARN_WORKSPACE_VERSION {
-        return Err(SkipReason::LocalWorkspace);
+    if ecosystem == Ecosystem::Npm && version == YARN_LOCAL_VERSION {
+        return Err(SkipReason::LocalPackage);
     }
     if ecosystem.osv_name().is_none() {
         return Err(match ecosystem {

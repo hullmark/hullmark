@@ -240,7 +240,7 @@ pub struct NotChecked {
     pub version: Option<String>,
     /// The canonical package URL, if valid.
     pub purl: Option<String>,
-    /// Why: `product`, `no_purl`, `no_version`, `local_workspace`,
+    /// Why: `product`, `no_purl`, `no_version`, `local_package`,
     /// `distro_not_supported_yet`, `type_not_supported_yet` or
     /// `unsupported_ecosystem`.
     #[serde(serialize_with = "reason_key")]
@@ -266,7 +266,7 @@ fn reason_key<S: Serializer>(reason: &SkipReason, s: S) -> Result<S::Ok, S::Erro
         SkipReason::Product => "product",
         SkipReason::NoPurl => "no_purl",
         SkipReason::NoVersion => "no_version",
-        SkipReason::LocalWorkspace => "local_workspace",
+        SkipReason::LocalPackage => "local_package",
         SkipReason::DistroNotSupportedYet => "distro_not_supported_yet",
         SkipReason::TypeNotSupportedYet => "type_not_supported_yet",
         SkipReason::UnsupportedEcosystem => "unsupported_ecosystem",
@@ -278,7 +278,7 @@ pub const REASONS: [SkipReason; 7] = [
     SkipReason::Product,
     SkipReason::NoPurl,
     SkipReason::NoVersion,
-    SkipReason::LocalWorkspace,
+    SkipReason::LocalPackage,
     SkipReason::DistroNotSupportedYet,
     SkipReason::TypeNotSupportedYet,
     SkipReason::UnsupportedEcosystem,
@@ -289,9 +289,9 @@ pub fn reason_text(reason: SkipReason) -> &'static str {
     match reason {
         SkipReason::Product => "the product this SBOM describes",
         SkipReason::NoPurl => "no package URL",
-        SkipReason::NoVersion => "the package URL has no version",
-        SkipReason::LocalWorkspace => "a local package of a Yarn workspace",
-        SkipReason::TypeNotSupportedYet => "hullmark does not check this package type yet",
+        SkipReason::NoVersion => "the package URL has no known version",
+        SkipReason::LocalPackage => "a local Yarn package, version 0.0.0-use.local",
+        SkipReason::TypeNotSupportedYet => "package type not supported yet",
         SkipReason::DistroNotSupportedYet => "distribution packages are not checked yet",
         SkipReason::UnsupportedEcosystem => "OSV does not cover this package type",
     }
@@ -394,7 +394,7 @@ impl VulnReport {
                         .filter_map(|i| component(*i))
                         .map(|c| ComponentRef {
                             name: c.name.clone(),
-                            version: c.version.clone(),
+                            version: c.known_version().map(str::to_owned),
                         })
                         .collect(),
                     withdrawn: v.withdrawn.clone(),

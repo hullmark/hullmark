@@ -6,8 +6,8 @@ use hullmark_core::escape_for_markdown;
 use hullmark_core::vulns::VulnReport;
 
 use super::{
-    NotCheckedGroup, id_cell, kev_cell, more, names_and_versions, not_checked_groups,
-    severity_cell, times,
+    NotCheckedGroup, count_suffix, id_cell, kev_cell, more, names_and_versions, not_checked_groups,
+    severity_cell,
 };
 
 /// The report as Markdown. Every text is escaped with
@@ -80,7 +80,7 @@ pub(super) fn markdown(report: &VulnReport) -> String {
     } in groups
     {
         for (label, count) in shown {
-            let line = format!("{label}{}", times(count));
+            let line = format!("{label}{}", count_suffix(count));
             let _ = writeln!(out, "- {} \\- {}", md(&line), md(reason));
         }
         if rest > 0 {

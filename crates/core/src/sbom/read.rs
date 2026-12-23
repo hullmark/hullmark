@@ -703,6 +703,7 @@ impl Builder {
             if let Some(purl) = component.purl.as_ref()
                 && let Some(purl_version) = purl.version()
                 && !purl.same_version(&version)
+                && !super::is_unknown_version(&version)
             {
                 self.warn(format!(
                     "component `{label}`: version `{}` differs from the package URL version `{}`",

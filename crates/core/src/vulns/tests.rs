@@ -412,3 +412,34 @@ fn sarif_levels_follow_severity() {
         .collect();
     assert_eq!(levels, ["error", "error", "warning"]);
 }
+
+/// Reports go through [`REASONS`]: a reason missing there would hide its
+/// components. serde names every variant in its error.
+#[test]
+fn reasons_lists_every_skip_reason() {
+    let error = serde_json::from_str::<SkipReason>(r#""""#).unwrap_err();
+    let error = error.to_string();
+    let mut variants: Vec<&str> = error.split('`').skip(3).step_by(2).collect();
+    variants.sort_unstable();
+    let mut listed: Vec<String> = REASONS.iter().map(|r| format!("{r:?}")).collect();
+    listed.sort_unstable();
+    assert_eq!(listed, variants, "{error}");
+}
+
+#[test]
+fn findings_show_the_version_that_was_looked_up() {
+    let mut sbom = sbom();
+    let report = report();
+    let looked_up = report.packages[0].components[0];
+    let purl = sbom.components[looked_up].purl.clone().unwrap();
+    // A component that was not checked keeps the version as written.
+    for i in [looked_up, report.skipped[0].component] {
+        sbom.components[i].version = Some("UNKNOWN".to_owned());
+    }
+    let r = VulnReport::build(&sbom, &report, Kev::Unavailable("x"));
+    let package = &report.packages[0].purl;
+    let found = r.findings.iter().find(|m| m.purl == *package).unwrap();
+    assert!(purl.version().is_some());
+    assert_eq!(found.components[0].version.as_deref(), purl.version());
+    assert_eq!(r.not_checked[0].version.as_deref(), Some("UNKNOWN"));
+}

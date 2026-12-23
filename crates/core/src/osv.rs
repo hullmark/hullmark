@@ -96,8 +96,9 @@ pub const MAX_VECTOR_LEN: usize = 256;
 /// [`MAX_MATCHES`]).
 pub const MAX_RETAINED_BYTES: usize = 64 * 1024 * 1024;
 
-/// The version Yarn gives the packages of a workspace in `yarn.lock`.
-pub const YARN_WORKSPACE_VERSION: &str = "0.0.0-use.local";
+/// The version Yarn gives local packages in `yarn.lock`: those of a
+/// workspace and those linked with `link:`.
+pub const YARN_LOCAL_VERSION: &str = "0.0.0-use.local";
 
 /// Characters of a response quoted in an error message or warning.
 const QUOTED_CHARS: usize = 120;
@@ -153,6 +154,7 @@ pub struct Skipped {
 
 /// Why a component was not looked up in OSV.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Deserialize))] // lets a test list all variants
 pub enum SkipReason {
     /// It is the product the SBOM describes (see
     /// [`crate::sbom::Component::is_product`] and
@@ -163,9 +165,10 @@ pub enum SkipReason {
     /// Its package URL has no version (or `UNKNOWN`); OSV would list the
     /// vulnerabilities of every version.
     NoVersion,
-    /// An npm package with [`YARN_WORKSPACE_VERSION`]: a package of the
-    /// project itself, which OSV would treat as an old published version.
-    LocalWorkspace,
+    /// An npm package with [`YARN_LOCAL_VERSION`]: a local
+    /// package (workspace or link) whose real version is not known. OSV
+    /// would treat it as a very old published version.
+    LocalPackage,
     /// A Linux distribution package (`deb`, `rpm`, `apk`): OSV needs the
     /// distribution release, which hullmark does not derive yet.
     DistroNotSupportedYet,
