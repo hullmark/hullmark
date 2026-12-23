@@ -243,10 +243,20 @@ In CI, pass the file with `--answers`. Without it `check` exits with 2, because 
 
 ```console
 $ hullmark check --answers cra-answers.toml --fail-under 20 > check.txt
+wrote CRA-READINESS.md
 $ echo $?
 1
 $ grep Score check.txt
 Score: 4 of 30 applicable rules met (13%).
+```
+
+The report is written before the threshold is checked, so a failing job still has it. An existing `CRA-READINESS.md` is not replaced (exit code 2): if you commit the report, or the workspace is reused, pass `--force`, or `--no-output` to only print it. This step adds the report to the job summary of GitHub Actions and fails if the score is too low:
+
+```yaml
+      - name: Check CRA readiness
+        run: |
+          hullmark check --answers cra-answers.toml --fail-under 20 \
+            --format markdown --no-output >> "$GITHUB_STEP_SUMMARY"
 ```
 
 Start with a threshold just below your current score and raise it as you close gaps. The score supports self-assessment; it does not show that the product meets the CRA.

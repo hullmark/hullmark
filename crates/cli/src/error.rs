@@ -49,6 +49,8 @@ pub enum CliError {
     NothingChecked,
     /// `check` without `--answers` while standard input is not a terminal.
     NoAnswers,
+    /// `check` would write its report over the answers file.
+    ReportOverAnswers(PathBuf),
     /// A program the command needs is not in `PATH`.
     ToolNotFound(&'static str),
     /// An external program could not be run, failed or timed out.
@@ -111,6 +113,11 @@ impl fmt::Display for CliError {
             Self::NoAnswers => f.write_str(
                 "no answers: standard input is not a terminal, so the questions cannot be asked",
             ),
+            Self::ReportOverAnswers(path) => write!(
+                f,
+                "{} is the answers file and cannot also be the report",
+                path.display()
+            ),
             Self::ToolNotFound(tool) => write!(f, "`{tool}` was not found in PATH"),
             Self::ToolFailed { message, .. } => f.write_str(message),
             Self::ToolWorkdir(source) => write!(
@@ -150,6 +157,7 @@ impl CliError {
             | Self::NothingChecked
             | Self::NoCacheOffline
             | Self::NoAnswers
+            | Self::ReportOverAnswers(_)
             | Self::ToolNotFound(_)
             | Self::NotADirectory(_)
             | Self::OutputExists(_)
@@ -197,7 +205,7 @@ impl CliError {
             Self::UnsafeArgument { .. } => {
                 "remove the character or marker (shown escaped above); for a file whose name contains one, rename the file or pass a link to it with a plain name"
             }
-            Self::FormatNotSupported("check", _) => "use --format table",
+            Self::FormatNotSupported("check", _) => "use --format table or --format markdown",
             Self::FormatNotSupported(..) => {
                 "use --format table, json or markdown (SARIF is available for `vulns`), or set another `format` in hullmark.toml"
             }
@@ -212,6 +220,9 @@ impl CliError {
             }
             Self::NoAnswers => {
                 "pass --answers FILE; `hullmark check --init-answers FILE` writes a template with every question"
+            }
+            Self::ReportOverAnswers(_) => {
+                "choose another file for the report with -o, or pass --no-output"
             }
             Self::ToolNotFound(_) => {
                 "install Syft (https://github.com/anchore/syft#installation) and make sure it is in PATH, or create the SBOM with another tool and pass that file to `hullmark sbom inspect` or `hullmark vulns`"
@@ -391,6 +402,7 @@ mod tests {
         for err in [
             CliError::ToolNotFound("syft"),
             CliError::NoAnswers,
+            CliError::ReportOverAnswers(path()),
             CliError::FormatNotSupported("check", "json"),
             CliError::NotADirectory(path()),
             CliError::OutputExists(path()),

@@ -1,0 +1,35 @@
+---
+source: crates/cli/tests/check.rs
+expression: report
+---
+# CRA readiness report
+
+> hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.
+
+## Summary
+
+Score: none of the 30 scored rules apply, based on your answers.
+
+## Gaps
+
+No gaps among the rules that apply.
+
+## Met
+
+None yet.
+
+## Answers that decide which rules apply
+
+- Product with digital elements: Yes
+- Supplied in the course of a commercial activity: For a price: sold, licensed for a fee, or a paid edition
+- Data connection to a device or network: Yes
+- Made available on the EU market: Yes
+- National security, defence or identical spare part: not answered
+- Sector law excluded from the CRA: not answered
+- Only a remotely accessed service: Yes, it is only a remote service
+
+## Sources
+
+- <https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng> (retrieved 2026-12-07)
+
+> hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.

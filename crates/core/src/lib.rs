@@ -24,7 +24,8 @@ pub use error::{Error, Result};
 pub use purl::{Purl, PurlError};
 pub use rules::{Rule, RuleSet};
 pub use text::{
-    escape_for_log_line, escape_for_markdown, escape_for_terminal, escape_json_for_terminal,
+    escape_for_log_line, escape_for_markdown, escape_for_markdown_prose, escape_for_terminal,
+    escape_json_for_terminal, markdown_code_span,
 };
 
 /// The version of this crate, taken from `Cargo.toml` at build time.
