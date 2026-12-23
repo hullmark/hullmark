@@ -1,0 +1,390 @@
+//! Running the automatic checks of a rule against files in a repository.
+
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::error::{Error, Result};
+use crate::file::{ReadError, read_limited_verified};
+use crate::policy::PLACEHOLDER;
+use crate::rules::Check;
+use crate::security_txt;
+
+/// Largest file a check reads, in bytes (1 MiB).
+pub const MAX_CHECKED_FILE_SIZE: u64 = 1024 * 1024;
+
+/// A repository directory whose files checks may read.
+#[derive(Debug, Clone)]
+pub struct Repo {
+    /// The directory with symbolic links resolved.
+    root: PathBuf,
+}
+
+/// The result of running one [`Check`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CheckResult {
+    /// The first path that passed, as written in the rule; `None` if the
+    /// check failed.
+    pub passed: Option<String>,
+    /// Problems of files that were found but do not count, in the order
+    /// of the rule's paths. Empty with `passed == None`: none of the files
+    /// exists.
+    pub problems: Vec<FileProblem>,
+    /// Remarks on the file that passed, such as an `Expires` date more
+    /// than a year ahead in `security.txt`.
+    pub warnings: Vec<FileProblem>,
+}
+
+/// Why a file does not count for a check, or a warning about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileProblem {
+    /// The path as written in the rule (relative, `/`-separated).
+    pub path: String,
+    /// What is wrong.
+    pub kind: ProblemKind,
+}
+
+/// The kinds of [`FileProblem`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProblemKind {
+    /// The file still contains the placeholder `[REPLACE:` from
+    /// `hullmark init`: a draft that is not filled in.
+    Placeholder,
+    /// The file does not contain the text the check looks for.
+    TextMissing,
+    /// A `security.txt` file has a format problem.
+    SecurityTxt(security_txt::Problem),
+    /// The path, or a symbolic link on it, leads outside the repository.
+    OutsideRepository,
+    /// The system did not say where the opened file lies, so it may be
+    /// outside the repository. On Linux this needs `/proc`.
+    LocationUnknown,
+    /// A symbolic link on the path points to nothing.
+    BrokenLink,
+    /// A directory, FIFO, device or socket, not a regular file.
+    NotRegular,
+    /// Larger than [`MAX_CHECKED_FILE_SIZE`].
+    TooLarge,
+    /// A `security.txt` file that is not UTF-8.
+    NotUtf8,
+    /// The path in the rule is not a plain relative path (only possible
+    /// for a [`Check`] that did not come from a validated rule).
+    InvalidPath,
+    /// The file could not be read; the I/O error kind.
+    Unreadable(ErrorKind),
+}
+
+impl Repo {
+    /// Opens the repository at `dir`, resolving symbolic links.
+    ///
+    /// # Errors
+    /// [`Error::RepoDir`] if `dir` does not exist or is not a directory;
+    /// [`Error::Io`] if it cannot be resolved for another reason.
+    pub fn open(dir: &Path) -> Result<Self> {
+        let not_dir = |reason| Error::RepoDir {
+            path: dir.to_path_buf(),
+            reason,
+        };
+        let root = std::fs::canonicalize(dir).map_err(|source| match source.kind() {
+            ErrorKind::NotFound => not_dir("the directory does not exist"),
+            _ => Error::Io {
+                path: dir.to_path_buf(),
+                source,
+            },
+        })?;
+        if !root.is_dir() {
+            return Err(not_dir("not a directory"));
+        }
+        Ok(Self { root })
+    }
+
+    /// Runs `check`: tries its paths in order and stops at the first file
+    /// that passes. `now` is used for the `Expires` date of `security.txt`.
+    ///
+    /// A file counts only if it is a regular file of at most
+    /// [`MAX_CHECKED_FILE_SIZE`] inside the repository (symbolic links are
+    /// followed only while they stay inside), does not contain the
+    /// placeholder `[REPLACE:`, contains the text of a `file_contains`
+    /// check (with its `ignore_case` option; with `heading`, at the start of
+    /// a Markdown heading outside fenced code blocks), and, if it is named
+    /// `security.txt`, passes [`security_txt::validate`]; `Expires` more
+    /// than a year ahead and a signed file are only warnings. Problems are
+    /// returned in the result, not as errors.
+    pub fn run(&self, check: &Check, now: SystemTime) -> CheckResult {
+        let (paths, needle) = match check {
+            Check::FileExists { paths } => (paths, None),
+            Check::FileContains {
+                paths,
+                text,
+                ignore_case,
+                heading,
+            } => (
+                paths,
+                Some(Needle {
+                    text: text.as_bytes(),
+                    ignore_case: *ignore_case,
+                    heading: *heading,
+                }),
+            ),
+        };
+        let mut result = CheckResult::default();
+        for path in paths {
+            let problem = |kind| FileProblem {
+                path: path.clone(),
+                kind,
+            };
+            let bytes = match self.read(path) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => continue,
+                Err(kind) => {
+                    result.problems.push(problem(kind));
+                    continue;
+                }
+            };
+            let (errors, warnings) = examine(path, &bytes, needle.as_ref(), now);
+            if errors.is_empty() {
+                result.passed = Some(path.clone());
+                result.warnings = warnings.into_iter().map(problem).collect();
+                result.problems.clear();
+                return result;
+            }
+            result.problems.extend(errors.into_iter().map(problem));
+        }
+        result
+    }
+
+    /// Reads a file of the repository; `Ok(None)` if it does not exist.
+    fn read(&self, path: &str) -> Result<Option<Vec<u8>>, ProblemKind> {
+        let plain = path.split('/').all(|part| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        });
+        if !plain {
+            return Err(ProblemKind::InvalidPath);
+        }
+        let joined = path
+            .split('/')
+            .fold(self.root.clone(), |p, part| p.join(part));
+        match std::fs::symlink_metadata(&joined) {
+            Ok(_) => {}
+            Err(e) if missing(&e) => return Ok(None),
+            Err(e) => return Err(ProblemKind::Unreadable(e.kind())),
+        }
+        let real = std::fs::canonicalize(&joined).map_err(|e| match e.kind() {
+            ErrorKind::NotFound => ProblemKind::BrokenLink,
+            kind => ProblemKind::Unreadable(kind),
+        })?;
+        if !real.starts_with(&self.root) {
+            return Err(ProblemKind::OutsideRepository);
+        }
+        // `real` has no links left; a final link swapped in now is refused.
+        // A directory on the path can still be swapped for a link between
+        // the check and the open: on Linux the opened file's own path
+        // (from /proc) must be known and inside the repository; elsewhere
+        // the path is resolved again after reading, which is only best
+        // effort.
+        let refused = std::cell::Cell::new(None);
+        let verify = |file: &std::fs::File| match opened_inside(file, &self.root) {
+            Ok(()) => true,
+            Err(problem) => {
+                refused.set(Some(problem));
+                false
+            }
+        };
+        let read = read_limited_verified(&real, MAX_CHECKED_FILE_SIZE, false, verify);
+        if let Some(problem) = refused.take() {
+            return Err(problem);
+        }
+        match read {
+            Ok((bytes, _)) => match std::fs::canonicalize(&real) {
+                Ok(again) if again == real && again.starts_with(&self.root) => Ok(Some(bytes)),
+                Ok(_) => Err(ProblemKind::OutsideRepository),
+                Err(e) => Err(ProblemKind::Unreadable(e.kind())),
+            },
+            Err(ReadError::NotFound) => Ok(None),
+            Err(ReadError::NotRegular) => Err(ProblemKind::NotRegular),
+            Err(ReadError::TooLarge) => Err(ProblemKind::TooLarge),
+            Err(ReadError::Symlink | ReadError::Changed) => {
+                Err(ProblemKind::Unreadable(ErrorKind::Other))
+            }
+            Err(ReadError::Io(e)) => Err(ProblemKind::Unreadable(e.kind())),
+        }
+    }
+}
+
+/// Checks that the opened file lies inside `root`, by the path the kernel
+/// has for the open file. If that path cannot be read (for example because
+/// `/proc` is not mounted), the file is refused.
+#[cfg(target_os = "linux")]
+fn opened_inside(file: &std::fs::File, root: &Path) -> Result<(), ProblemKind> {
+    use std::os::fd::AsRawFd;
+    let link = format!("/proc/self/fd/{}", file.as_raw_fd());
+    location_inside(std::fs::read_link(link), root)
+}
+
+#[cfg(target_os = "linux")]
+fn location_inside(location: std::io::Result<PathBuf>, root: &Path) -> Result<(), ProblemKind> {
+    match location {
+        Ok(path) if path.starts_with(root) => Ok(()),
+        Ok(_) => Err(ProblemKind::OutsideRepository),
+        Err(_) => Err(ProblemKind::LocationUnknown),
+    }
+}
+
+/// Other systems have no such path: the caller's checks of the path name
+/// have to do.
+#[cfg(not(target_os = "linux"))]
+fn opened_inside(_file: &std::fs::File, _root: &Path) -> Result<(), ProblemKind> {
+    Ok(())
+}
+
+/// Whether an error means that a path does not exist: a missing file or a
+/// file where a directory was expected on the way.
+fn missing(e: &std::io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+}
+
+/// The text a `file_contains` check looks for, with its options.
+struct Needle<'a> {
+    text: &'a [u8],
+    ignore_case: bool,
+    heading: bool,
+}
+
+impl Needle<'_> {
+    fn found_in(&self, bytes: &[u8]) -> bool {
+        if !self.heading {
+            return contains(bytes, self.text, self.ignore_case);
+        }
+        // The character and length of the code fence we are in.
+        let mut fence: Option<(u8, usize)> = None;
+        for line in bytes.split(|&b| b == b'\n') {
+            let line = line.trim_ascii_start();
+            let mark = line.first().copied().unwrap_or_default();
+            let run = line.iter().take_while(|&&b| b == mark).count();
+            if matches!(mark, b'`' | b'~') && run >= 3 {
+                let rest = &line[run..];
+                match fence {
+                    Some((m, n)) if m == mark && run >= n && rest.trim_ascii().is_empty() => {
+                        fence = None;
+                        continue;
+                    }
+                    // Backquotes later in the line: inline code, not a fence.
+                    None if mark == b'~' || !rest.contains(&b'`') => {
+                        fence = Some((mark, run));
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            if fence.is_some() || !line.starts_with(b"#") {
+                continue;
+            }
+            let title = heading_title(line);
+            let starts = title.get(..self.text.len()).is_some_and(|head| {
+                if self.ignore_case {
+                    head.eq_ignore_ascii_case(self.text)
+                } else {
+                    head == self.text
+                }
+            });
+            if starts {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// The text of a heading line without the `#` marks, spaces and a leading
+/// number such as `2.` or `2.1`.
+fn heading_title(line: &[u8]) -> &[u8] {
+    let rest = line.trim_ascii_start();
+    let rest = &rest[rest.iter().take_while(|&&b| b == b'#').count()..];
+    let rest = rest.trim_ascii_start();
+    let number = rest
+        .iter()
+        .take_while(|&&b| b.is_ascii_digit() || b == b'.')
+        .count();
+    match rest.get(..number) {
+        Some(n) if n.first().is_some_and(u8::is_ascii_digit) => rest[number..].trim_ascii_start(),
+        _ => rest,
+    }
+}
+
+/// The problems and warnings of one file's content.
+fn examine(
+    path: &str,
+    bytes: &[u8],
+    needle: Option<&Needle>,
+    now: SystemTime,
+) -> (Vec<ProblemKind>, Vec<ProblemKind>) {
+    let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+    if contains(bytes, PLACEHOLDER.as_bytes(), false) {
+        errors.push(ProblemKind::Placeholder);
+    }
+    if let Some(needle) = needle
+        && !needle.found_in(bytes)
+    {
+        errors.push(ProblemKind::TextMissing);
+    }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if name.eq_ignore_ascii_case("security.txt") {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => {
+                for problem in security_txt::validate(text, now) {
+                    match problem {
+                        security_txt::Problem::Signed
+                        | security_txt::Problem::ExpiresTooFar { .. } => {
+                            warnings.push(ProblemKind::SecurityTxt(problem));
+                        }
+                        _ => errors.push(ProblemKind::SecurityTxt(problem)),
+                    }
+                }
+            }
+            Err(_) => errors.push(ProblemKind::NotUtf8),
+        }
+    }
+    (errors, warnings)
+}
+
+/// Whether `needle` occurs in `haystack`, optionally ignoring ASCII case.
+fn contains(haystack: &[u8], needle: &[u8], ignore_case: bool) -> bool {
+    needle.is_empty()
+        || haystack.windows(needle.len()).any(|w| {
+            if ignore_case {
+                w.eq_ignore_ascii_case(needle)
+            } else {
+                w == needle
+            }
+        })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_with_an_unknown_location_is_refused() {
+        let root = Path::new("/repo");
+        assert_eq!(location_inside(Ok("/repo/a.md".into()), root), Ok(()));
+        for outside in ["/repo-2/a.md", "/etc/passwd", "(unreachable)/repo/a.md"] {
+            assert_eq!(
+                location_inside(Ok(outside.into()), root),
+                Err(ProblemKind::OutsideRepository),
+                "{outside}"
+            );
+        }
+        for kind in [ErrorKind::NotFound, ErrorKind::PermissionDenied] {
+            assert_eq!(
+                location_inside(Err(kind.into()), root),
+                Err(ProblemKind::LocationUnknown),
+                "{kind}"
+            );
+        }
+    }
+}

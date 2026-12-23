@@ -168,7 +168,9 @@ impl CliError {
             | Self::Core(E::CacheDir { .. })
             | Self::Core(E::RulesDir { .. })
             | Self::Core(E::RulesInvalid { .. })
-            | Self::Core(E::RuleInvalid { .. }) => Exit::Usage,
+            | Self::Core(E::RuleInvalid { .. })
+            | Self::Core(E::AnswersInvalid { .. })
+            | Self::Core(E::RepoDir { .. }) => Exit::Usage,
             Self::ToolFailed { .. }
             | Self::KevUnavailable
             | Self::ToolWorkdir(_)
@@ -256,6 +258,10 @@ impl CliError {
             Self::Core(E::RuleInvalid { .. }) => {
                 "fix or remove the rule; the format is described in https://github.com/hullmark/hullmark/blob/main/rules/schema.md (latest version)"
             }
+            Self::Core(E::AnswersInvalid { .. }) => {
+                "write a template with every question and its answers with `hullmark check --init-answers answers.toml`, then edit it"
+            }
+            Self::Core(E::RepoDir { .. }) => "pass the path of the project's directory",
             Self::Core(E::Io { source, .. }) if source.kind() == ErrorKind::PermissionDenied => {
                 "check the file permissions"
             }
@@ -389,6 +395,14 @@ mod tests {
             CliError::from(E::SbomFile {
                 path: path(),
                 reason: "file not found",
+            }),
+            CliError::from(E::AnswersInvalid {
+                path: path(),
+                message: "unknown question `x`".to_owned(),
+            }),
+            CliError::from(E::RepoDir {
+                path: path(),
+                reason: "not a directory",
             }),
         ] {
             assert_eq!(err.exit(), Exit::Usage, "{err}");

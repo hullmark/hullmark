@@ -51,6 +51,17 @@ pub(crate) fn read_limited_with_metadata(
     max: u64,
     follow_symlinks: bool,
 ) -> Result<(Vec<u8>, fs::Metadata), ReadError> {
+    read_limited_verified(path, max, follow_symlinks, |_| true)
+}
+
+/// Like [`read_limited_with_metadata`], and `verify` must accept the
+/// opened file before it is read; otherwise [`ReadError::Changed`].
+pub(crate) fn read_limited_verified(
+    path: &Path,
+    max: u64,
+    follow_symlinks: bool,
+    verify: impl FnOnce(&File) -> bool,
+) -> Result<(Vec<u8>, fs::Metadata), ReadError> {
     let before = if follow_symlinks {
         fs::metadata(path)
     } else {
@@ -82,7 +93,7 @@ pub(crate) fn read_limited_with_metadata(
         }
     })?;
     let after = file.metadata().map_err(ReadError::Io)?;
-    if !after.is_file() || !same_file(&before, &after) {
+    if !after.is_file() || !same_file(&before, &after) || !verify(&file) {
         return Err(ReadError::Changed);
     }
     let mut bytes = Vec::new();

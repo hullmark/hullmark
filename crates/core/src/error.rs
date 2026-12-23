@@ -237,6 +237,27 @@ pub enum Error {
         message: String,
     },
 
+    /// An answers file for `check` does not exist, is not a regular file,
+    /// is too large, is not UTF-8 or TOML, or names an unknown question or
+    /// answer (see [`crate::readiness::parse_answers`]).
+    #[error("invalid answers file {}: {message}", path.display())]
+    AnswersInvalid {
+        /// Path of the file.
+        path: PathBuf,
+        /// What is wrong. Text from the file is escaped and shortened.
+        message: String,
+    },
+
+    /// The repository directory to check does not exist or is not a
+    /// directory.
+    #[error("cannot check {}: {reason}", path.display())]
+    RepoDir {
+        /// The directory.
+        path: PathBuf,
+        /// What is wrong.
+        reason: &'static str,
+    },
+
     /// A value passed by the user, such as a contact address for
     /// `init`, is not in the expected form.
     #[error("invalid {what} `{value}`: {reason}")]

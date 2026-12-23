@@ -1,0 +1,512 @@
+//! Running checks against files in a repository, and the readiness report
+//! for the built-in rules.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use hullmark_core::RuleSet;
+use hullmark_core::readiness::{self, CheckResult, FileProblem, ProblemKind, Repo, Status};
+use hullmark_core::rules::{Answers, Check};
+use hullmark_core::security_txt::Problem;
+
+/// 2026-12-08T00:00:00Z.
+fn now() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(1_796_688_000)
+}
+
+const SECURITY_TXT: &str = "Contact: mailto:security@example.com\nExpires: 2027-06-01T00:00:00Z\n";
+
+/// A fresh directory under Cargo's per-target temp directory.
+struct TestDir(PathBuf);
+
+// Setup failures in the helpers must fail the test loudly.
+#[allow(clippy::unwrap_used)]
+impl TestDir {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("core-readiness-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("repo")).unwrap();
+        Self(dir)
+    }
+
+    fn repo(&self) -> PathBuf {
+        self.0.join("repo")
+    }
+
+    fn write(&self, name: &str, text: &str) -> &Self {
+        let path = self.repo().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        self
+    }
+
+    #[allow(clippy::unwrap_used)]
+    fn run(&self, check: &Check) -> CheckResult {
+        Repo::open(&self.repo()).unwrap().run(check, now())
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn exists(paths: &[&str]) -> Check {
+    Check::FileExists {
+        paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+    }
+}
+
+/// A case-insensitive `file_contains` check.
+fn contains(paths: &[&str], text: &str) -> Check {
+    contains_with(paths, text, true, false)
+}
+
+fn contains_with(paths: &[&str], text: &str, ignore_case: bool, heading: bool) -> Check {
+    Check::FileContains {
+        paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+        text: text.to_owned(),
+        ignore_case,
+        heading,
+    }
+}
+
+fn problem(path: &str, kind: ProblemKind) -> FileProblem {
+    FileProblem {
+        path: path.to_owned(),
+        kind,
+    }
+}
+
+fn kinds(result: &CheckResult) -> Vec<ProblemKind> {
+    result.problems.iter().map(|p| p.kind.clone()).collect()
+}
+
+#[test]
+fn file_exists_passes_on_the_first_good_file() {
+    let dir = TestDir::new();
+    let check = exists(&["SECURITY.md", ".github/SECURITY.md"]);
+    let missing = dir.run(&check);
+    assert_eq!(missing, CheckResult::default());
+    dir.write(".github/SECURITY.md", "# Security\n");
+    let found = dir.run(&check);
+    assert_eq!(found.passed.as_deref(), Some(".github/SECURITY.md"));
+    assert!(found.problems.is_empty() && found.warnings.is_empty());
+}
+
+#[test]
+fn placeholders_mean_a_draft_that_is_not_filled_in() {
+    let dir = TestDir::new();
+    dir.write("SECURITY.md", "Reply within [REPLACE: number] days.\n");
+    let check = exists(&["SECURITY.md", "docs/SECURITY.md"]);
+    let result = dir.run(&check);
+    assert_eq!(result.passed, None);
+    assert_eq!(
+        result.problems,
+        [problem("SECURITY.md", ProblemKind::Placeholder)]
+    );
+    // Another candidate that is filled in passes; earlier problems go.
+    dir.write("docs/SECURITY.md", "Reply within 5 days.\n");
+    let result = dir.run(&check);
+    assert_eq!(result.passed.as_deref(), Some("docs/SECURITY.md"));
+    assert!(result.problems.is_empty());
+}
+
+#[test]
+fn file_contains_options() {
+    let dir = TestDir::new();
+    // Case-sensitive by default.
+    dir.write("README.md", "## support period\n");
+    let exact = contains_with(&["README.md"], "Support period", false, false);
+    assert_eq!(kinds(&dir.run(&exact)), [ProblemKind::TextMissing]);
+    dir.write("README.md", "## Support period\n");
+    assert!(dir.run(&exact).passed.is_some());
+    // `heading`: only in lines that start with `#`.
+    let heading = contains_with(&["README.md"], "Support period", true, true);
+    dir.write("README.md", "See the support period below.\n");
+    assert_eq!(kinds(&dir.run(&heading)), [ProblemKind::TextMissing]);
+    dir.write(
+        "README.md",
+        "Intro\n  ### 2. SUPPORT PERIOD\r\nUntil 2030.\n",
+    );
+    assert!(dir.run(&heading).passed.is_some());
+    dir.write("README.md", "## Support period (until 2030-12)\n");
+    assert!(dir.run(&heading).passed.is_some());
+    for text in [
+        "```npm install```\n\n## Support period\n",
+        "````md\n```\n````\n## Support period\n",
+        "```\ncode\n```  \n## Support period\n",
+    ] {
+        dir.write("README.md", text);
+        assert!(dir.run(&heading).passed.is_some(), "{text}");
+    }
+    for text in [
+        "```\n~~~\n# Support period\n```\n",
+        "````\n```\n# Support period\n````\n",
+        "```\n```md\n# Support period\n```\n",
+        "## No support period yet\n",
+        "```\n# support period\n```\n",
+        "~~~md\n## Support period\n~~~\n",
+        "## 2.\n",
+    ] {
+        dir.write("README.md", text);
+        assert_eq!(
+            kinds(&dir.run(&heading)),
+            [ProblemKind::TextMissing],
+            "{text}"
+        );
+    }
+    std::fs::remove_file(dir.repo().join("README.md")).unwrap_or_default();
+
+    let check = contains(&["SECURITY.md", "README.md"], "Support period");
+    dir.write("SECURITY.md", "# Security\n");
+    assert_eq!(kinds(&dir.run(&check)), [ProblemKind::TextMissing]);
+    dir.write("README.md", "## Support Period\nUntil 2030-12.\n");
+    assert_eq!(dir.run(&check).passed.as_deref(), Some("README.md"));
+    dir.write("README.md", "## SUPPORT PERIOD\n");
+    assert!(dir.run(&check).passed.is_some());
+    // Only ASCII letters are folded: no Unicode case tricks.
+    dir.write("README.md", "## Support perıod\n");
+    assert!(dir.run(&check).passed.is_none());
+}
+
+#[test]
+fn security_txt_must_be_valid() {
+    let dir = TestDir::new();
+    let check = contains(&[".well-known/security.txt"], "Contact:");
+    dir.write(
+        ".well-known/security.txt",
+        &SECURITY_TXT.replace("Contact", "contact"),
+    );
+    let ok = dir.run(&check);
+    assert_eq!(ok.passed.as_deref(), Some(".well-known/security.txt"));
+    assert!(ok.warnings.is_empty());
+
+    dir.write(
+        ".well-known/security.txt",
+        "Contact: mailto:security@example.com\nExpires: 2026-01-01T00:00:00Z\n",
+    );
+    let expired = dir.run(&check);
+    assert_eq!(
+        kinds(&expired),
+        [ProblemKind::SecurityTxt(Problem::Expired { line: 2 })]
+    );
+
+    dir.write(
+        ".well-known/security.txt",
+        "Contact: mailto:security@example.com\nExpires: 2030-01-01T00:00:00Z\n",
+    );
+    let far = dir.run(&check);
+    assert!(far.passed.is_some());
+    assert_eq!(
+        far.warnings,
+        [problem(
+            ".well-known/security.txt",
+            ProblemKind::SecurityTxt(Problem::ExpiresTooFar { line: 2 })
+        )]
+    );
+
+    let signed = format!("-----BEGIN PGP SIGNED MESSAGE-----\n{SECURITY_TXT}");
+    dir.write(".well-known/security.txt", &signed);
+    let signed = dir.run(&check);
+    assert!(signed.passed.is_some());
+    assert_eq!(signed.warnings.len(), 1);
+
+    dir.write(".well-known/security.txt", "Contact: [REPLACE: address]\n");
+    let draft = dir.run(&check);
+    assert!(draft.passed.is_none());
+    assert!(kinds(&draft).contains(&ProblemKind::Placeholder));
+    assert!(kinds(&draft).contains(&ProblemKind::SecurityTxt(Problem::Missing("Expires"))));
+
+    std::fs::write(
+        dir.repo().join(".well-known/security.txt"),
+        b"Contact: \xff\n",
+    )
+    .unwrap_or_default();
+    assert!(kinds(&dir.run(&check)).contains(&ProblemKind::NotUtf8));
+}
+
+#[test]
+fn only_regular_files_of_limited_size_count() {
+    let dir = TestDir::new();
+    std::fs::create_dir_all(dir.repo().join("SECURITY.md")).unwrap_or_default();
+    let check = exists(&["SECURITY.md", "README.md"]);
+    let big = "a".repeat(usize::try_from(readiness::MAX_CHECKED_FILE_SIZE).unwrap_or(0) + 1);
+    dir.write("README.md", &big);
+    assert_eq!(
+        kinds(&dir.run(&check)),
+        [ProblemKind::NotRegular, ProblemKind::TooLarge]
+    );
+}
+
+#[test]
+fn paths_that_are_not_plain_are_refused() {
+    let dir = TestDir::new();
+    dir.write("SECURITY.md", "ok\n");
+    for path in [
+        "../repo/SECURITY.md",
+        "./SECURITY.md",
+        "/etc/passwd",
+        "a//b",
+        "",
+    ] {
+        let result = dir.run(&exists(&[path]));
+        assert_eq!(kinds(&result), [ProblemKind::InvalidPath], "{path}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_followed_only_inside_the_repository() {
+    use std::os::unix::fs::symlink;
+    let dir = TestDir::new();
+    std::fs::write(dir.0.join("outside.md"), "secret\n").unwrap_or_default();
+    std::fs::create_dir_all(dir.0.join("outside")).unwrap_or_default();
+    std::fs::write(dir.0.join("outside/SECURITY.md"), "x\n").unwrap_or_default();
+    dir.write("docs/policy.md", "Contact: mailto:a@example.com\n");
+    let repo = dir.repo();
+    symlink("docs/policy.md", repo.join("SECURITY.md")).unwrap_or_default();
+    symlink("../outside.md", repo.join("README.md")).unwrap_or_default();
+    symlink("../outside", repo.join(".github")).unwrap_or_default();
+    symlink("nowhere.md", repo.join("CONTRIBUTING.md")).unwrap_or_default();
+
+    let inside = dir.run(&contains(&["SECURITY.md"], "contact:"));
+    assert_eq!(inside.passed.as_deref(), Some("SECURITY.md"));
+    let outside = dir.run(&exists(&["README.md", ".github/SECURITY.md"]));
+    assert_eq!(
+        kinds(&outside),
+        [
+            ProblemKind::OutsideRepository,
+            ProblemKind::OutsideRepository
+        ]
+    );
+    let broken = dir.run(&exists(&["CONTRIBUTING.md"]));
+    assert_eq!(kinds(&broken), [ProblemKind::BrokenLink]);
+
+    // A repository reached through a link is resolved first.
+    let linked = dir.0.join("linked");
+    symlink(&repo, &linked).unwrap_or_default();
+    let result = Repo::open(&linked)
+        .map(|r| r.run(&exists(&["SECURITY.md"]), now()))
+        .unwrap_or_default();
+    assert!(result.passed.is_some());
+}
+
+/// Rules where `basis` applies only if `gate` is "yes", and the answer
+/// "na" to `duty` counts only with `basis` = "yes".
+const GATED_RULES: &str = r#"
+[[rule]]
+id = "gate"
+title = "Gate"
+summary = "Decides whether basis applies."
+kind = "question"
+question = "Gate?"
+answers = [{ id = "yes", label = "Yes" }, { id = "no", label = "No" }]
+severity = "low"
+cra_ref = [{ article = 13 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }
+
+[[rule]]
+id = "basis"
+title = "Basis"
+summary = "The justification."
+kind = "question"
+question = "Basis?"
+answers = [{ id = "yes", label = "Yes" }, { id = "no", label = "No" }]
+applies_if = { all = [{ question = "gate", in = ["yes"] }] }
+met_by = ["yes"]
+severity = "low"
+cra_ref = [{ article = 13 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }
+
+[[rule]]
+id = "duty"
+title = "Duty"
+summary = "An obligation."
+kind = "question"
+question = "Duty?"
+answers = [{ id = "yes", label = "Yes" }, { id = "na", label = "Not applicable" }]
+met_by = ["yes", "na"]
+met_by_requires = { na = { question = "basis", in = ["yes"] } }
+severity = "low"
+cra_ref = [{ article = 13 }]
+source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj", retrieved = "2026-12-01" }
+"#;
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn met_by_requires_needs_a_question_that_applies() {
+    let dir = TestDir::new();
+    let rules_dir = dir.0.join("rules");
+    std::fs::create_dir_all(&rules_dir).unwrap();
+    std::fs::write(rules_dir.join("gated.toml"), GATED_RULES).unwrap();
+    let rules = RuleSet::load_dir(&rules_dir).unwrap();
+    let repo = Repo::open(&dir.repo()).unwrap();
+    let duty_met = |gate: &str| {
+        let given = answers(&[("gate", gate), ("basis", "yes"), ("duty", "na")]);
+        let report = readiness::evaluate(&rules, &given, &repo, now());
+        report.met.iter().any(|i| i.rule.id == "duty")
+    };
+    assert!(duty_met("yes"));
+    // `basis` is answered "yes" but does not apply: the condition fails.
+    assert!(!duty_met("no"));
+}
+
+#[test]
+fn the_repository_must_be_a_directory() {
+    let dir = TestDir::new();
+    dir.write("file", "x");
+    for path in [dir.repo().join("missing"), dir.repo().join("file")] {
+        let err = Repo::open(&path).map(|_| ()).unwrap_err();
+        assert!(matches!(err, hullmark_core::Error::RepoDir { .. }), "{err}");
+    }
+}
+
+#[allow(clippy::unwrap_used)] // Test helper: the built-in rules must load.
+fn builtin() -> RuleSet {
+    RuleSet::builtin().unwrap()
+}
+
+/// A paid product made available in the EU by its manufacturer.
+const PAID_EU: &[(&str, &str)] = &[
+    ("scope.digital-element", "yes"),
+    ("scope.data-connection", "yes"),
+    ("scope.eu-market", "yes"),
+    ("scope.commercial-activity", "paid"),
+    ("scope.web-only", "no"),
+    ("scope.sector-exclusion", "none"),
+    ("scope.other-exclusions", "none"),
+    ("scope.manufacturer-role", "manufacturer"),
+    ("scope.placed-before-2027", "new-versions"),
+];
+
+fn answers(pairs: &[(&str, &str)]) -> Answers {
+    pairs
+        .iter()
+        .map(|(q, a)| ((*q).to_owned(), (*a).to_owned()))
+        .collect()
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn report_scores_the_builtin_rules() {
+    let rules = builtin();
+    let dir = TestDir::new();
+    dir.write(
+        "SECURITY.md",
+        "# Security\n\n## Support period\n\nUntil 2031-12.\n",
+    );
+    let repo = Repo::open(&dir.repo()).unwrap();
+
+    // Nothing answered: every obligation may apply, none is scored yet.
+    let empty = readiness::evaluate(&rules, &Answers::new(), &repo, now());
+    assert_eq!((empty.met_count(), empty.applicable_count()), (0, 0));
+    assert_eq!(empty.unknown.len(), 30);
+    assert_eq!(empty.percent(), 0);
+    assert_eq!(empty.context.len(), 15);
+
+    let more = [
+        ("vuln.testing", "yes"),
+        ("annex1.secure-by-default", "not-applicable"),
+        ("docs.declaration-of-conformity", "planned"),
+    ];
+    let mut given = answers(&[PAID_EU, &more].concat());
+    let report = readiness::evaluate(&rules, &given, &repo, now());
+    assert_eq!(report.applicable_count(), 30);
+    assert!(report.unknown.is_empty());
+    let met: Vec<&str> = report.met.iter().map(|i| i.rule.id.as_str()).collect();
+    assert_eq!(
+        met,
+        ["support.period-declared", "vuln.cvd-policy", "vuln.testing"]
+    );
+    assert_eq!(report.percent(), 10);
+    // High severity first, then by id.
+    let severities: Vec<_> = report.gaps.iter().map(|i| i.rule.severity).collect();
+    let mut sorted = severities.clone();
+    sorted.sort_by(|a, b| b.cmp(a));
+    assert_eq!(severities, sorted);
+    let status = |id: &str| {
+        report
+            .gaps
+            .iter()
+            .find(|i| i.rule.id == id)
+            .map(|i| i.status.clone())
+    };
+    assert_eq!(
+        status("docs.declaration-of-conformity"),
+        Some(Status::GapAnswer("planned".to_owned()))
+    );
+    assert_eq!(status("vuln.remediation"), Some(Status::NotAnswered));
+    // "Not applicable" without a documented risk assessment is a gap.
+    assert_eq!(
+        status("annex1.secure-by-default"),
+        Some(Status::GapRequires {
+            answer: "not-applicable".to_owned(),
+            question: "risk.assessment-documented".to_owned()
+        })
+    );
+    let mut with_assessment = given.clone();
+    for answer in ["no", "partial", "yes"] {
+        with_assessment.insert("risk.assessment-documented".to_owned(), answer.to_owned());
+        let r = readiness::evaluate(&rules, &with_assessment, &repo, now());
+        let met = r
+            .met
+            .iter()
+            .any(|i| i.rule.id == "annex1.secure-by-default");
+        assert_eq!(met, answer == "yes", "{answer}");
+    }
+    assert_eq!(
+        status("vuln.sbom"),
+        Some(Status::GapCheck(CheckResult::default()))
+    );
+
+    // Out of scope: nothing applies, and the score is not lowered.
+    given.insert("scope.web-only".to_owned(), "yes".to_owned());
+    let saas = readiness::evaluate(&rules, &given, &repo, now());
+    assert_eq!(saas.applicable_count(), 0);
+    assert_eq!(saas.not_applicable, 30);
+    assert_eq!(saas.percent(), 100);
+}
+
+/// Every built-in question with "Not applicable": a gap that names the
+/// risk assessment unless that question is answered "yes".
+#[test]
+#[allow(clippy::unwrap_used)]
+fn not_applicable_without_a_risk_assessment_is_a_gap() {
+    let dir = TestDir::new();
+    let repo = Repo::open(&dir.repo()).unwrap();
+    let rules = builtin();
+    let ids: Vec<&str> = rules
+        .rules()
+        .iter()
+        .filter(|r| r.answers.iter().any(|a| a.id == "not-applicable"))
+        .map(|r| r.id.as_str())
+        .collect();
+    assert_eq!(ids.len(), 6, "{ids:?}");
+    let mut given = answers(PAID_EU);
+    for id in &ids {
+        given.insert((*id).to_owned(), "not-applicable".to_owned());
+    }
+    for assessment in [None, Some("no"), Some("partial"), Some("yes")] {
+        given.remove("risk.assessment-documented");
+        if let Some(answer) = assessment {
+            given.insert("risk.assessment-documented".to_owned(), answer.to_owned());
+        }
+        let report = readiness::evaluate(&rules, &given, &repo, now());
+        for id in &ids {
+            let met = report.met.iter().any(|i| i.rule.id == *id);
+            assert_eq!(met, assessment == Some("yes"), "{id} {assessment:?}");
+            let gap = report.gaps.iter().find(|i| i.rule.id == *id);
+            let expected = (!met).then(|| Status::GapRequires {
+                answer: "not-applicable".to_owned(),
+                question: "risk.assessment-documented".to_owned(),
+            });
+            assert_eq!(gap.map(|i| i.status.clone()), expected, "{id}");
+        }
+    }
+}
