@@ -159,7 +159,12 @@ fn result(m: &Match, rule_index: usize, artifact_uri: &str) -> Value {
         "ruleIndex": rule_index,
         "level": level(m),
         "message": {"text": message_text(&text)},
-        "locations": [{"physicalLocation": {"artifactLocation": {"uri": artifact_uri}}}],
+        // GitHub code scanning requires a region; the finding is about the
+        // whole file.
+        "locations": [{"physicalLocation": {
+            "artifactLocation": {"uri": artifact_uri},
+            "region": {"startLine": 1},
+        }}],
         "partialFingerprints": {FINGERPRINT: format!("{}:{}", m.id, m.purl)},
     })
 }

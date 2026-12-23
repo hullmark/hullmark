@@ -337,6 +337,7 @@ fn sarif_has_the_required_structure() {
             locations[0]["physicalLocation"]["artifactLocation"]["uri"],
             "sboms/app.cdx.json"
         );
+        assert_eq!(locations[0]["physicalLocation"]["region"]["startLine"], 1);
         let fingerprints = result["partialFingerprints"].as_object().unwrap();
         assert!(!fingerprints.is_empty());
         assert!(fingerprints.values().all(serde_json::Value::is_string));

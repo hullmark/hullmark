@@ -39,6 +39,9 @@ expression: out.stdout
               "physicalLocation": {
                 "artifactLocation": {
                   "uri": "sbom/handwritten/vulns.cdx.json"
+                },
+                "region": {
+                  "startLine": 1
                 }
               }
             }
@@ -59,6 +62,9 @@ expression: out.stdout
               "physicalLocation": {
                 "artifactLocation": {
                   "uri": "sbom/handwritten/vulns.cdx.json"
+                },
+                "region": {
+                  "startLine": 1
                 }
               }
             }
@@ -79,6 +85,9 @@ expression: out.stdout
               "physicalLocation": {
                 "artifactLocation": {
                   "uri": "sbom/handwritten/vulns.cdx.json"
+                },
+                "region": {
+                  "startLine": 1
                 }
               }
             }
@@ -99,6 +108,9 @@ expression: out.stdout
               "physicalLocation": {
                 "artifactLocation": {
                   "uri": "sbom/handwritten/vulns.cdx.json"
+                },
+                "region": {
+                  "startLine": 1
                 }
               }
             }
@@ -119,6 +131,9 @@ expression: out.stdout
               "physicalLocation": {
                 "artifactLocation": {
                   "uri": "sbom/handwritten/vulns.cdx.json"
+                },
+                "region": {
+                  "startLine": 1
                 }
               }
             }
