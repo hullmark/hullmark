@@ -16,6 +16,20 @@ fn fixtures(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// The built-in rules with the rules from `dir`.
+fn with_rules_from(dir: &Path) -> hullmark_core::Result<RuleSet> {
+    RuleSet::builtin()?.with_overrides(dir)
+}
+
+/// The ids of the rules that are not built in.
+fn added_ids(set: &RuleSet) -> Vec<&str> {
+    set.rules()
+        .iter()
+        .map(|r| r.id.as_str())
+        .filter(|id| matches!(set.origin(id), Some(RuleOrigin::Added { .. })))
+        .collect()
+}
+
 /// A fresh directory under Cargo's per-target temp directory, removed on drop.
 struct TestDir(PathBuf);
 
@@ -67,10 +81,9 @@ fn valid_rule(id: &str) -> String {
 
 #[test]
 fn loads_the_test_rules() {
-    let set = RuleSet::load_dir(&fixtures("valid")).unwrap();
-    let ids: Vec<&str> = set.rules().iter().map(|r| r.id.as_str()).collect();
+    let set = with_rules_from(&fixtures("valid")).unwrap();
     assert_eq!(
-        ids,
+        added_ids(&set),
         ["test.connected", "test.eu-market", "test.security-policy"]
     );
     let policy = set.get("test.security-policy").unwrap();
@@ -84,13 +97,14 @@ fn loads_the_test_rules() {
 #[test]
 fn test_rules_apply_by_answers() {
     use Applicability::{Applies, NotApplicable, Unknown};
-    let set = RuleSet::load_dir(&fixtures("valid")).unwrap();
+    let set = with_rules_from(&fixtures("valid")).unwrap();
     let check = |pairs: &[(&str, &str)], expected: [Applicability; 3]| {
         let answers: Answers = pairs
             .iter()
             .map(|(q, a)| ((*q).to_owned(), (*a).to_owned()))
             .collect();
-        let got: Vec<Applicability> = set.applicability(&answers).into_values().collect();
+        let all = set.applicability(&answers);
+        let got: Vec<Applicability> = added_ids(&set).into_iter().map(|id| all[id]).collect();
         assert_eq!(got, expected, "{pairs:?}");
     };
     // test.connected, test.eu-market, test.security-policy
@@ -113,12 +127,15 @@ fn test_rules_apply_by_answers() {
 
 #[test]
 fn overrides_replace_and_add_rules() {
-    let set = RuleSet::load_dir(&fixtures("valid"))
+    let set = with_rules_from(&fixtures("valid"))
         .unwrap()
         .with_overrides(&fixtures("override"))
         .unwrap();
     assert_eq!(set.overridden(), ["test.security-policy"]);
-    assert_eq!(set.rules().len(), 4);
+    assert_eq!(
+        added_ids(&set),
+        ["test.connected", "test.eu-market", "test.extra"]
+    );
     let policy = set.get("test.security-policy").unwrap();
     assert_eq!(policy.severity, Severity::Medium);
     assert!(policy.applies_if.is_none());
@@ -147,7 +164,7 @@ fn overrides_are_validated_against_the_whole_set() {
         "kind = \"check\"\napplies_if = { all = [{ question = \"test.connected\", in = [\"maybe\"] }] }",
     );
     dir.write("a.toml", rule);
-    let err = RuleSet::load_dir(&fixtures("valid"))
+    let err = with_rules_from(&fixtures("valid"))
         .unwrap()
         .with_overrides(&dir.0)
         .unwrap_err();
@@ -163,7 +180,7 @@ fn duplicate_ids_in_an_override_directory_are_rejected() {
     let dir = TestDir::new();
     dir.write("a.toml", valid_rule("x"));
     dir.write("b.toml", valid_rule("x"));
-    let err = RuleSet::load_dir(&dir.0).unwrap_err();
+    let err = with_rules_from(&dir.0).unwrap_err();
     assert!(matches!(&err, Error::RuleInvalid { path, .. } if path.ends_with("b.toml")));
     assert!(err.to_string().contains("a.toml"), "{err}");
 }
@@ -180,21 +197,20 @@ fn only_toml_files_are_read() {
     dir.write(".#a.toml", "editor lock file");
     dir.write(".hidden.toml", "not toml");
     dir.write("UPPER.TOML", valid_rule("y"));
-    let set = RuleSet::load_dir(&dir.0).unwrap();
-    let ids: Vec<&str> = set.rules().iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(ids, ["x", "y"]);
+    let set = with_rules_from(&dir.0).unwrap();
+    assert_eq!(added_ids(&set), ["x", "y"]);
 }
 
 #[test]
 fn rejects_missing_directories_and_files() {
     let dir = TestDir::new();
-    let err = RuleSet::load_dir(&dir.0.join("nope")).unwrap_err();
+    let err = with_rules_from(&dir.0.join("nope")).unwrap_err();
     assert!(
         matches!(err, Error::RulesDir { reason, .. } if reason.contains("does not exist")),
         "{err}"
     );
     let file = dir.write("a.toml", valid_rule("x"));
-    let err = RuleSet::load_dir(&file).unwrap_err();
+    let err = with_rules_from(&file).unwrap_err();
     assert!(
         matches!(err, Error::RulesDir { reason, .. } if reason == "not a directory"),
         "{err}"
@@ -217,7 +233,7 @@ fn rejects_more_than_max_rules_in_one_directory() {
     let dir = TestDir::new();
     let count = write_many_rules(&dir, "x", MAX_RULES / 16 + 1);
     assert!(count > MAX_RULES && count / 16 <= MAX_RULE_FILES);
-    let (_, msg) = rules_invalid(RuleSet::load_dir(&dir.0));
+    let (_, msg) = rules_invalid(with_rules_from(&dir.0));
     assert!(msg.contains("more than 1000 rules"), "{msg}");
 }
 
@@ -227,7 +243,7 @@ fn rejects_more_than_max_rules_together() {
     let second = TestDir::new();
     write_many_rules(&first, "a", MAX_RULES / 32 + 1);
     write_many_rules(&second, "b", MAX_RULES / 32 + 1);
-    let set = RuleSet::load_dir(&first.0).unwrap();
+    let set = with_rules_from(&first.0).unwrap();
     let (path, msg) = rules_invalid(set.with_overrides(&second.0));
     assert!(msg.contains("more than 1000 rules"), "{msg}");
     assert_eq!(path, second.0);
@@ -239,7 +255,7 @@ fn rejects_directories_with_too_many_entries() {
     for n in 0..=4096 {
         dir.write(&format!("{n}.txt"), "");
     }
-    let (_, msg) = rules_invalid(RuleSet::load_dir(&dir.0));
+    let (_, msg) = rules_invalid(with_rules_from(&dir.0));
     assert!(msg.contains("more than 4096 entries"), "{msg}");
 }
 
@@ -249,7 +265,7 @@ fn error_messages_escape_file_names() {
     let dir = TestDir::new();
     let name = "a\n::error::x##[error]\u{1b}[2J.toml";
     dir.write(name, "[[rule]]\nid = 1\n");
-    let err = RuleSet::load_dir(&dir.0).unwrap_err();
+    let err = with_rules_from(&dir.0).unwrap_err();
     let text = err.to_string();
     assert!(!text.chars().any(char::is_control), "{text:?}");
     assert!(
@@ -258,7 +274,7 @@ fn error_messages_escape_file_names() {
     );
     dir.write(name, valid_rule("x"));
     dir.write("b.toml", valid_rule("x"));
-    let text = RuleSet::load_dir(&dir.0).unwrap_err().to_string();
+    let text = with_rules_from(&dir.0).unwrap_err().to_string();
     assert!(text.contains("already used in"), "{text}");
     assert!(!text.chars().any(char::is_control), "{text:?}");
     assert!(!text.contains("##["), "{text}");
@@ -270,14 +286,14 @@ fn rejects_large_files_and_too_many_files() {
     let mut big = valid_rule("x");
     big.push_str(&"#".repeat(MAX_RULE_FILE_SIZE as usize));
     dir.write("big.toml", big);
-    let (_, msg) = rules_invalid(RuleSet::load_dir(&dir.0));
+    let (_, msg) = rules_invalid(with_rules_from(&dir.0));
     assert!(msg.contains("larger than 256 KiB"), "{msg}");
 
     let dir = TestDir::new();
     for n in 0..=MAX_RULE_FILES {
         dir.write(&format!("{n}.toml"), valid_rule(&format!("x{n}")));
     }
-    let (_, msg) = rules_invalid(RuleSet::load_dir(&dir.0));
+    let (_, msg) = rules_invalid(with_rules_from(&dir.0));
     assert!(msg.contains("more than 64 rule files"), "{msg}");
 }
 
@@ -290,7 +306,7 @@ fn deeply_nested_files_are_errors_not_crashes() {
         format!("x = {}", "{ a = ".repeat(depth / 6)),
     ] {
         dir.write("a.toml", nested);
-        rules_invalid(RuleSet::load_dir(&dir.0));
+        rules_invalid(with_rules_from(&dir.0));
     }
 }
 
@@ -298,7 +314,7 @@ fn deeply_nested_files_are_errors_not_crashes() {
 fn rejects_non_utf8_files() {
     let dir = TestDir::new();
     dir.write("a.toml", b"[[rule]]\nid = \"\xff\"\n");
-    let (_, msg) = rules_invalid(RuleSet::load_dir(&dir.0));
+    let (_, msg) = rules_invalid(with_rules_from(&dir.0));
     assert!(msg.contains("UTF-8"), "{msg}");
 }
 
@@ -308,7 +324,7 @@ fn symbolic_links_to_rule_files_are_rejected() {
     let dir = TestDir::new();
     let target = dir.write("rule.txt", valid_rule("x"));
     std::os::unix::fs::symlink(&target, dir.0.join("link.toml")).unwrap();
-    let (_, msg) = rules_invalid(RuleSet::load_dir(&dir.0));
+    let (_, msg) = rules_invalid(with_rules_from(&dir.0));
     assert!(msg.contains("symbolic link"), "{msg}");
 }
 

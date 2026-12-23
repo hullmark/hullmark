@@ -7,7 +7,7 @@ by hand: they are minimal but valid, and were not produced by running cargo,
 npm, pip or go. Package names and versions are real; checksums and
 integrity values are included for realism only and are not verified by the
 tests. Some of these versions have known vulnerabilities; this is
-intentional, they will be used to test vulnerability lookups.
+intentional.
 
 The files carry a `.fixture` suffix (`Cargo.lock.fixture`,
 `package.json.fixture`, ...) so that GitHub does not treat them as

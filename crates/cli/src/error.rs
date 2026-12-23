@@ -397,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn new_errors_map_to_exit_codes() {
+    fn command_errors_map_to_exit_codes() {
         let path = || PathBuf::from("x");
         for err in [
             CliError::ToolNotFound("syft"),

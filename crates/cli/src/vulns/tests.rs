@@ -139,7 +139,7 @@ fn run_with(fake: &Fake, argv: &[&str], cache: Option<&Path>) -> Output {
     let Command::Vulns(vulns) = &cli.command else {
         panic!("not vulns");
     };
-    let settings = resolve(&cli.global, &Config::default(), None).unwrap();
+    let settings = resolve(&cli.global, &Config::default()).unwrap();
     let mut client =
         Client::with_transport(Box::new(fake.clone()), settings.offline).with_sleep(|_| {});
     if let Some(dir) = cache {
@@ -219,7 +219,7 @@ fn fail_on_thresholds() {
         let Command::Vulns(vulns) = &cli.command else {
             panic!("not vulns");
         };
-        let settings = resolve(&cli.global, &Config::default(), None).unwrap();
+        let settings = resolve(&cli.global, &Config::default()).unwrap();
         let client = Client::with_transport(Box::new(fake), false).with_sleep(|_| {});
         let (sbom, _) = Sbom::read_file(&Path::new(ROOT).join(SBOM), &Limits::default()).unwrap();
         let out = check(&client, &sbom, vulns, &settings).unwrap();
@@ -296,7 +296,7 @@ fn check_argv(fake: Fake, argv: &[&str], sbom: &Path) -> Output {
     let Command::Vulns(vulns) = &cli.command else {
         panic!("not vulns");
     };
-    let settings = resolve(&cli.global, &Config::default(), None).unwrap();
+    let settings = resolve(&cli.global, &Config::default()).unwrap();
     let client = Client::with_transport(Box::new(fake), settings.offline).with_sleep(|_| {});
     let (sbom, _) = Sbom::read_file(sbom, &Limits::default()).unwrap();
     check(&client, &sbom, vulns, &settings).unwrap()
@@ -632,7 +632,7 @@ fn golden_projects_match_the_lookup() {
         let Command::Vulns(vulns) = &cli.command else {
             panic!("not vulns");
         };
-        let settings = resolve(&cli.global, &Config::default(), None).unwrap();
+        let settings = resolve(&cli.global, &Config::default()).unwrap();
         let client = Client::with_transport(Box::new(Golden::load(project)), false);
         let (sbom, _) = Sbom::read_file(&file, &Limits::default()).unwrap();
         let out = check(&client, &sbom, vulns, &settings).unwrap();

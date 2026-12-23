@@ -1,5 +1,5 @@
 //! Reading untrusted files (regular files only, with a size limit), and
-//! random numbers for the names of temporary files.
+//! random numbers for temporary file names and retry delays.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read};

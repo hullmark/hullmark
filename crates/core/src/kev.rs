@@ -119,9 +119,8 @@ pub struct KevCatalog {
     /// of cached data comes from the cache.
     pub date_released: Option<String>,
     /// Problems that did not reject the catalog, one line per kind with
-    /// counts, already escaped and shortened. The command that uses the
-    /// catalog (the future `vulns`) prints them, whether the catalog came
-    /// from the network or from the cache.
+    /// counts, already escaped and shortened. `hullmark vulns` prints them,
+    /// whether the catalog came from the network or from the cache.
     pub warnings: Vec<String>,
     entries: Vec<KevEntry>,
 }

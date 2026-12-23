@@ -345,7 +345,7 @@ fn met_by_requires_needs_a_question_that_applies() {
     let rules_dir = dir.0.join("rules");
     std::fs::create_dir_all(&rules_dir).unwrap();
     std::fs::write(rules_dir.join("gated.toml"), GATED_RULES).unwrap();
-    let rules = RuleSet::load_dir(&rules_dir).unwrap();
+    let rules = builtin().with_overrides(&rules_dir).unwrap();
     let repo = Repo::open(&dir.repo()).unwrap();
     let duty_met = |gate: &str| {
         let given = answers(&[("gate", gate), ("basis", "yes"), ("duty", "na")]);
