@@ -201,9 +201,10 @@ not check that the file is an SBOM.
 For all types, only regular files inside the repository count. Symbolic links
 are followed only while they stay inside the repository.
 
-`paths` lists 1 to 16 paths relative to the repository root, separated by
-`/`. Each path component uses only `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`;
-`.`, `..`, empty components and wildcards are not allowed.
+`paths` lists 1 to 16 paths relative to the repository root, each at most 200
+characters long, with `/` as the separator. Each path component uses only
+`A-Z`, `a-z`, `0-9`, `.`, `_` and `-`; `.`, `..`, empty components and
+wildcards are not allowed.
 
 ### `cra_ref`
 

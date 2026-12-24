@@ -600,7 +600,11 @@ fn sarif_snapshot() {
     );
     assert!(!out.stdout.contains("TEST-WITHDRAWN-0001"));
     assert!(out.stderr.iter().any(|l| l.starts_with("summary: ")));
-    insta::assert_snapshot!("vulns_sarif", out.stdout);
+    // The snapshot must not change with every release.
+    let version = format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION"));
+    assert_eq!(out.stdout.matches(&version).count(), 1, "{}", out.stdout);
+    let sarif = out.stdout.replace(&version, "\"version\": \"[VERSION]\"");
+    insta::assert_snapshot!("vulns_sarif", sarif);
 }
 
 #[test]

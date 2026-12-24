@@ -15,7 +15,7 @@ The binaries are built with `cargo auditable`, so the list of crates they contai
 
 ## Making a release
 
-1. On `main`, set `version` under `[workspace.package]` in `Cargo.toml` and the `hullmark-core` version under `[workspace.dependencies]`. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` and add a new empty `## [Unreleased]` section. Merge this through a pull request.
+1. On `main`, set `version` under `[workspace.package]` in `Cargo.toml` and the `hullmark-core` version under `[workspace.dependencies]`. Run `cargo update --workspace` to change the versions in `Cargo.lock` too; the builds use `--locked` and fail without it. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` and add a new empty `## [Unreleased]` section. Merge this through a pull request.
 2. Tag the merge commit on `main` and push the tag:
 
    ```sh
