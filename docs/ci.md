@@ -159,6 +159,8 @@ note: 5 OSV records with unknown severity (no valid CVSS v3 vector) not counted 
 
 These are, for example, records for the Go standard library and records with only a CVSS v4 vector. For a Go project, add `--fail-on unknown`; otherwise a vulnerable standard library does not fail the job. Records of malicious packages (`MAL-*`) count as critical.
 
+If no threshold is reached, the line is a warning instead of a note, and `--quiet` does not hide it.
+
 New vulnerabilities are published for code that has not changed, so run the check on a schedule as well as on every push.
 
 ### GitHub Actions with code scanning

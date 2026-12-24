@@ -344,6 +344,11 @@ fn a_past_support_end_gives_a_warning() {
         stderr.contains("warning: --support-until 2001-01 is in the past"),
         "{stderr}"
     );
+    let output = dir.run(&["--dry-run", "--support-until", "2001-01", "-q"]);
+    assert_eq!(
+        text(&output.stderr),
+        "warning: --support-until 2001-01 is in the past\n"
+    );
 }
 
 #[cfg(unix)]
@@ -403,9 +408,10 @@ fn a_policy_in_another_directory_gives_a_warning() {
     assert!(dir.path("SECURITY.md").exists());
     assert_eq!(dir.read("docs/SECURITY.md"), "private text\n");
 
+    // Notes are hidden, warnings are not.
     let output = dir.run(&["--quiet", "--force"]);
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stderr), "");
+    assert_eq!(text(&output.stderr), format!("{GITHUB}{DOCS}"));
 }
 
 #[test]
@@ -435,7 +441,7 @@ fn another_security_txt_gives_a_warning() {
 
     let output = dir.run(&["--quiet"]);
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stderr), "");
+    assert_eq!(text(&output.stderr), warnings);
     // The file that `init` writes itself is not another one.
     std::fs::remove_file(dir.path("security.txt")).unwrap();
     std::fs::remove_dir_all(dir.path("public")).unwrap();

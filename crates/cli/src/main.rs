@@ -1,5 +1,8 @@
 //! Command-line entry point for Hullmark.
 
+// Panics if standard error is closed; `stderr::line` does not.
+#![deny(clippy::print_stderr)]
+
 mod check;
 mod deadlines;
 mod diff;
@@ -10,6 +13,7 @@ mod init;
 mod net;
 mod sbom;
 mod settings;
+mod stderr;
 mod syft;
 mod vulns;
 
@@ -63,7 +67,8 @@ impl Command {
     fn name(&self) -> &'static str {
         match self {
             Self::Check(_) => "check",
-            Self::Sbom(_) => "sbom",
+            Self::Sbom(sbom::SbomCommand::Generate(_)) => "sbom generate",
+            Self::Sbom(sbom::SbomCommand::Inspect(_)) => "sbom inspect",
             Self::Vulns(_) => "vulns",
             Self::Init(_) => "init",
             Self::Deadlines(_) => "deadlines",
@@ -99,7 +104,7 @@ struct GlobalArgs {
     #[arg(long, global = true)]
     no_color: bool,
 
-    /// Print only results and errors
+    /// Print only results, warnings and errors
     #[arg(short, long, global = true)]
     quiet: bool,
 }
@@ -150,7 +155,7 @@ fn main() -> ExitCode {
 fn run_program() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
     if let Err(err) = check_arguments(&args) {
-        eprint!("{}", err.report());
+        stderr::line(err.report().trim_end());
         return err.exit().into();
     }
     let no_color_env = std::env::var_os("NO_COLOR");
@@ -158,7 +163,7 @@ fn run_program() -> ExitCode {
         Ok(cli) => match run(&cli) {
             Ok(exit) => exit.into(),
             Err(err) => {
-                eprint!("{}", err.report());
+                stderr::line(err.report().trim_end());
                 err.exit().into()
             }
         },

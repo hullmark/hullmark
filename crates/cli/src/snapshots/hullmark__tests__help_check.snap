@@ -26,4 +26,4 @@ Global options:
       --no-cache          Neither read nor write cached vulnerability data
       --config <PATH>     Configuration file [default: ./hullmark.toml if it exists]
       --no-color          Disable colored output (also when NO_COLOR is set)
-  -q, --quiet             Print only results and errors
+  -q, --quiet             Print only results, warnings and errors

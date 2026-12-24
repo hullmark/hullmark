@@ -9,7 +9,7 @@ format = "markdown"  # table, json, markdown or sarif
 offline = true       # never use the network
 ```
 
-`format` applies to every command. If a command does not support the format, it exits with code 2: `sarif` works only with `vulns`, and `check` does not support `json` either. To use these formats, pass `--format` to the command instead of setting them in the file.
+`format` applies to every command. If a command does not support the format, it exits with code 2: `sarif` works only with `vulns`, and `check` does not support `json` either. `sarif` also stops `init` and `sbom generate`, although their output is the same for every other format. To use these formats, pass `--format` to the command instead of setting them in the file.
 
 A command-line flag takes precedence over the file, and the file takes precedence over the default (`format = "table"`, network allowed).
 

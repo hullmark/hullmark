@@ -119,7 +119,7 @@ Without `--fail-on`, `vulns` exits with 0 when the lookup finished, whatever it 
 
 Components that were skipped or not checked do not change the exit code, unless nothing could be checked. So with `--fail-on`, read the warnings in the log or the report too: a 0 covers only the checked components.
 
-The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails. Records with the level `unknown` reach only the threshold `unknown`. If there are such records and you set `critical`, `high` or `medium` without `unknown`, a note on standard error gives their number, so that you can review them (not with `--quiet`).
+The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails. Records with the level `unknown` reach only the threshold `unknown`. If there are such records and you set `critical`, `high` or `medium` without `unknown`, a line on standard error gives their number, so that you can review them: a warning, also with `--quiet`, if no threshold is reached, and otherwise a note.
 
 `--fail-on kev` needs the catalog. If it is unavailable and another threshold is reached, `vulns` exits with 1 and a warning says that KEV could not be checked. If no other threshold is reached and there are records that are not withdrawn, hullmark cannot say that no record is known to be exploited, so it prints the results and then exits with 3 (network or I/O error).
 

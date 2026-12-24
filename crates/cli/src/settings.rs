@@ -8,7 +8,7 @@ use hullmark_core::{Config, OutputFormat};
 use crate::GlobalArgs;
 use crate::error::CliError;
 
-/// How much the tool prints besides results and errors.
+/// How much the tool prints besides results, warnings and errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verbosity {
     Quiet,

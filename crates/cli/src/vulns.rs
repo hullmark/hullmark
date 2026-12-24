@@ -24,6 +24,7 @@ use crate::gaps;
 use crate::net;
 use crate::sbom::{SizeArg, emit};
 use crate::settings::{Settings, Verbosity};
+use crate::stderr;
 use crate::syft;
 
 /// Lines per reason in the list of components that were not checked; the
@@ -84,11 +85,11 @@ struct Output {
 pub fn run(args: &VulnsArgs, settings: &Settings) -> Result<Exit, CliError> {
     let (sbom, warnings) = load(args, settings)?;
     if let Some(line) = progress(&sbom, settings, std::io::stderr().is_terminal()) {
-        eprintln!("{line}");
+        stderr::line(line);
     }
     let output = check(&net::client(settings), &sbom, &warnings, args, settings)?;
     for line in &output.stderr {
-        eprintln!("{line}");
+        stderr::line(line);
     }
     emit(output.stdout.as_bytes())?;
     output.exit
@@ -116,7 +117,7 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), Cl
     // Escaped by the reader; they start with fixed text.
     let mut warnings: Vec<String> = warnings.iter().map(ToString::to_string).collect();
     for warning in &warnings {
-        eprintln!("warning: {warning}");
+        stderr::line(format!("warning: {warning}"));
     }
     if args.target.is_dir() {
         let quiet = settings.verbosity == Verbosity::Quiet;
@@ -203,27 +204,30 @@ fn check(
         OutputFormat::Sarif => result.to_sarif(&artifact_uri(&args.target)),
     };
     let fail_on: Vec<FailOn> = args.fail_on.iter().map(|f| FailOn::from(*f)).collect();
-    if settings.verbosity != Verbosity::Quiet {
-        if matches!(settings.format, OutputFormat::Json | OutputFormat::Sarif) {
-            stderr.push(format!("summary: {}", result.summary_line()));
-        }
-        let levels = fail_on.iter().any(|f| *f != FailOn::Kev);
-        let counted = fail_on.contains(&FailOn::Unknown);
-        // Also records that have a severity for another package.
-        let unknown: BTreeSet<&str> = (result.findings.iter())
-            .filter(|m| m.withdrawn.is_none() && m.severity.level == Level::Unknown)
-            .map(|m| m.id.as_str())
-            .collect();
-        let unknown = unknown.len();
-        if levels && !counted && unknown > 0 {
-            let s = if unknown == 1 { "" } else { "s" };
-            stderr.push(format!(
-                "note: {unknown} OSV record{s} with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
-            ));
-        }
+    let quiet = settings.verbosity == Verbosity::Quiet;
+    if !quiet && matches!(settings.format, OutputFormat::Json | OutputFormat::Sarif) {
+        stderr.push(format!("summary: {}", result.summary_line()));
     }
     let verdict = result.verdict(&fail_on);
-    if verdict == Verdict::Fail && fail_on.contains(&FailOn::Kev) && !result.kev.available {
+    let levels = fail_on.iter().any(|f| *f != FailOn::Kev);
+    let counted = fail_on.contains(&FailOn::Unknown);
+    // Also records that have a severity for another package.
+    let unknown: BTreeSet<&str> = (result.findings.iter())
+        .filter(|m| m.withdrawn.is_none() && m.severity.level == Level::Unknown)
+        .map(|m| m.id.as_str())
+        .collect();
+    let unknown = unknown.len();
+    // A run that does not fail can hide a severe vulnerability here; one
+    // that fails gets attention anyway.
+    let failed = verdict == Verdict::Fail;
+    if levels && !counted && unknown > 0 && !(failed && quiet) {
+        let kind = if failed { "note" } else { "warning" };
+        let s = if unknown == 1 { "" } else { "s" };
+        stderr.push(format!(
+            "{kind}: {unknown} OSV record{s} with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
+        ));
+    }
+    if failed && fail_on.contains(&FailOn::Kev) && !result.kev.available {
         stderr.push(
             "warning: --fail-on kev could not be checked (CISA KEV unavailable); exiting with 1 because another threshold is reached".to_owned(),
         );

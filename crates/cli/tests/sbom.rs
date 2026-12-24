@@ -245,7 +245,43 @@ fn generate_rejects_a_missing_directory_with_2() {
     let dir = TestDir::new();
     let output = dir.run(&["sbom", "generate", "no-such-dir"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(text(&output.stderr).contains("no-such-dir is not a directory"));
+    assert!(text(&output.stderr).starts_with("error: no-such-dir does not exist\n"));
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn generate_rejects_a_file_with_2() {
+    let dir = TestDir::new();
+    std::fs::write(dir.path("file"), "").unwrap();
+    let output = dir.run(&["sbom", "generate", "file"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).starts_with("error: file is not a directory\n"));
+    let output = dir.run(&["sbom", "generate", "file/x"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("does not exist"));
+}
+
+#[cfg(unix)]
+#[test]
+#[allow(clippy::unwrap_used)]
+fn generate_reports_missing_permissions_with_3() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TestDir::new();
+    let locked = dir.path("locked");
+    std::fs::create_dir_all(locked.join("project")).unwrap();
+    let mode = |mode| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode));
+    mode(0o000).unwrap();
+    if std::fs::metadata(locked.join("project")).is_ok() {
+        eprintln!("running with permissions that ignore file modes; skipping");
+        mode(0o755).unwrap();
+        return;
+    }
+    let output = dir.run(&["sbom", "generate", "locked/project"]);
+    mode(0o755).unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    let err = text(&output.stderr);
+    assert!(err.contains("ermission denied"), "{err}");
+    assert!(err.contains("hint: check the file permissions"), "{err}");
 }
 
 #[cfg(unix)]
@@ -609,6 +645,19 @@ mod fake_syft {
         assert_eq!(text(&output.stderr), "");
     }
 
+    /// Problems found while reading Syft's SBOM are shown with `--quiet` too.
+    #[test]
+    fn generate_warns_about_skipped_components_with_quiet() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(&ONE_COMPONENT.replace("\"name\":\"a\"", "\"version\":\"1\""));
+        let output = fake.run(&["sbom", "generate", "project", "-o", "s.json", "-q"]);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(
+            text(&output.stderr),
+            "warning: skipped a component without a name and without a valid package URL\nwarning: the SBOM lists no components\n"
+        );
+    }
+
     /// A report of `vulns` on a directory must not look clean when the SBOM
     /// lacks dependencies.
     #[test]
@@ -847,7 +896,7 @@ fn inspect_does_not_support_sarif() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
-    assert!(text(&output.stderr).contains("`sbom` does not support --format sarif"));
+    assert!(text(&output.stderr).contains("`sbom inspect` does not support --format sarif"));
 }
 
 #[test]
@@ -855,7 +904,8 @@ fn generate_does_not_support_sarif() {
     let dir = TestDir::new();
     let output = dir.run(&["sbom", "generate", ".", "--format", "sarif"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(text(&output.stderr).contains("`sbom` does not support --format sarif"));
+    assert!(text(&output.stderr).contains("leave out --format"));
+    assert!(text(&output.stderr).contains("`sbom generate` does not support --format sarif"));
 }
 
 /// Names of components without a package URL or version are examples in the

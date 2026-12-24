@@ -596,14 +596,24 @@ fn unknown_severity_is_noted_or_fails() {
     // A v3 vector, but not a valid one.
     let id = "X-1";
     let record = r#"{"id":"X-1","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:Q/AC:L"}]}"#;
-    let out = check_record(id, record, &["--fail-on", "medium"]);
-    assert_eq!(exit(&out), Exit::Ok);
-    assert_eq!(
-        out.stderr,
-        [
-            "note: 1 OSV record with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
-        ]
-    );
+    // No other threshold is reached: a warning, also with --quiet.
+    for flags in [&["--fail-on", "medium"][..], &["--fail-on", "medium", "-q"]] {
+        let out = check_record(id, record, flags);
+        assert_eq!(exit(&out), Exit::Ok);
+        assert_eq!(
+            out.stderr,
+            [
+                "warning: 1 OSV record with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
+            ]
+        );
+    }
+    for flags in [&[][..], &["--fail-on", "kev"]] {
+        let out = check_record(id, record, flags);
+        assert!(out.stderr.is_empty(), "{:?}", out.stderr);
+    }
+    // Another threshold is reached: `fail_on_thresholds` has the note.
+    let out = run(&Fake::new(), &["-q"]);
+    assert!(out.stderr.iter().all(|l| l.starts_with("warning: ")));
     let flags = ["--fail-on", "medium", "--fail-on", "unknown"];
     let out = check_record(id, record, &flags);
     assert_eq!(exit(&out), Exit::Findings);
@@ -613,7 +623,7 @@ fn unknown_severity_is_noted_or_fails() {
 /// A record with a severity for one package only: the other row is unknown,
 /// although the summary counts the record as high.
 #[test]
-fn the_note_counts_records_with_an_unknown_row() {
+fn records_with_an_unknown_row_are_counted() {
     let fake = Fake::new();
     let record = r#"{"id":"X-1","affected":[{"package":{"ecosystem":"npm","name":"a"},
         "severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"}]}]}"#;
@@ -640,7 +650,7 @@ fn the_note_counts_records_with_an_unknown_row() {
             .contains("1 high, 0 medium, 0 low, 0 none, 0 unknown")
     );
     assert!(
-        (out.stderr.iter()).any(|l| l.starts_with("note: 1 OSV record with unknown severity")),
+        (out.stderr.iter()).any(|l| l.starts_with("warning: 1 OSV record with unknown severity")),
         "{:?}",
         out.stderr
     );

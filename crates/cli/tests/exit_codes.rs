@@ -356,6 +356,42 @@ fn vulns_without_an_sbom_exits_with_2() {
     let output = dir.run(&["vulns", "missing.json", "--offline", "--cache-dir", "c"]);
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
     assert!(stderr(&output).contains("missing.json"));
+    assert!(stderr(&output).contains("also takes a directory"));
+}
+
+/// A closed pipe or a full disk behind standard error does not change the
+/// exit code.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn an_unusable_stderr_keeps_the_exit_code() {
+    let dir = TestDir::new();
+    let run = |args: &[&str], stderr: std::process::Stdio| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_hullmark"))
+            .current_dir(&dir.0)
+            .args(args)
+            .stderr(stderr)
+            .output()
+            .unwrap()
+    };
+    let cases = [
+        (&["vulns", "missing.json"][..], 2),
+        (&["--no-such-option"], 2),
+        (&["init", "--dry-run", "--support-until", "2001-01"], 0),
+        (&["check", "--init-answers", "a.toml", "--force"], 0),
+    ];
+    for (args, code) in cases {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = run(args, writer.into());
+        assert_eq!(output.status.code(), Some(code), "{args:?}");
+        // The result is still complete.
+        assert_eq!(output.stdout.is_empty(), args[0] != "init", "{args:?}");
+        if cfg!(target_os = "linux") {
+            let full = std::fs::File::options().write(true).open("/dev/full");
+            let output = run(args, full.unwrap().into());
+            assert_eq!(output.status.code(), Some(code), "{args:?}");
+        }
+    }
 }
 
 #[test]
