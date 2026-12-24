@@ -19,6 +19,9 @@ use crate::settings::{Settings, Verbosity};
 /// Existing files larger than this are not shown in a diff.
 const MAX_DIFF_INPUT: u64 = 1024 * 1024;
 
+/// Directories other than the root where `check` finds a `SECURITY.md`.
+const OTHER_POLICY_DIRS: [&str; 2] = [".github", "docs"];
+
 #[derive(Debug, Args)]
 pub struct InitArgs {
     /// Directory to create the files in
@@ -121,6 +124,11 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
             existing.push(*name);
         }
     }
+    if !quiet {
+        for name in other_policies(&args.dir) {
+            eprintln!("warning: there is already a security policy in {name}; keep only one");
+        }
+    }
     if args.dry_run {
         let mut out = String::new();
         for (name, path, text) in &files {
@@ -189,6 +197,20 @@ fn draft_error(e: CliError) -> CliError {
     }
 }
 
+/// The `SECURITY.md` files in [`OTHER_POLICY_DIRS`]. A link in place of the
+/// file counts, but no link is followed, also not one of the directories.
+fn other_policies(dir: &Path) -> Vec<String> {
+    let found = |name: &&str| {
+        let parent = dir.join(name);
+        fs::symlink_metadata(&parent).is_ok_and(|meta| meta.is_dir())
+            && fs::symlink_metadata(parent.join("SECURITY.md"))
+                .is_ok_and(|meta| meta.is_file() || meta.is_symlink())
+    };
+    (OTHER_POLICY_DIRS.iter().filter(|name| found(name)))
+        .map(|name| format!("{name}/SECURITY.md"))
+        .collect()
+}
+
 /// Whether `.well-known` exists. A symbolic link there is refused, so that
 /// files are never written through a link in the project.
 fn check_well_known(path: &Path) -> Result<bool, CliError> {
@@ -228,4 +250,30 @@ fn read_for_diff(path: &Path, quiet: bool) -> Result<Option<String>, CliError> {
         );
     }
     Ok(Some(text.unwrap_or_default()))
+}
+
+#[cfg(test)]
+mod tests {
+    use hullmark_core::rules::{Check, RuleSet};
+
+    use super::*;
+
+    /// `init` looks for a policy where the rules of `check` do.
+    #[test]
+    fn other_policies_are_where_check_looks() {
+        let rules = RuleSet::builtin().unwrap();
+        let root = "SECURITY.md".to_owned();
+        let mut seen = 0;
+        for rule in rules.rules() {
+            if let Some(Check::FileExists { paths }) = &rule.check
+                && paths.contains(&root)
+            {
+                let mut expected = vec![root.clone()];
+                expected.extend(OTHER_POLICY_DIRS.map(|dir| format!("{dir}/SECURITY.md")));
+                assert_eq!(paths, &expected, "{}", rule.id);
+                seen += 1;
+            }
+        }
+        assert!(seen > 0);
+    }
 }

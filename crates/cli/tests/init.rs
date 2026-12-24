@@ -359,3 +359,65 @@ fn a_failed_second_write_removes_the_first_file() {
     assert!(dir.read("SECURITY.md").starts_with("<!--"));
     std::fs::set_permissions(&well_known, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
+
+/// Writes a policy to `dir/SECURITY.md`; the content must never be shown.
+#[allow(clippy::unwrap_used)]
+fn add_policy(dir: &TestDir, name: &str) {
+    std::fs::create_dir(dir.path(name)).unwrap();
+    std::fs::write(dir.path(name).join("SECURITY.md"), "private text\n").unwrap();
+}
+
+#[test]
+fn a_policy_in_another_directory_gives_a_warning() {
+    const GITHUB: &str =
+        "warning: there is already a security policy in .github/SECURITY.md; keep only one\n";
+    const DOCS: &str =
+        "warning: there is already a security policy in docs/SECURITY.md; keep only one\n";
+    let dir = TestDir::new();
+    assert!(!text(&dir.run(&["--dry-run"]).stderr).contains("warning"));
+    add_policy(&dir, "docs");
+    let output = dir.run(&["--dry-run"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(text(&output.stderr).starts_with(DOCS));
+    assert!(!text(&output.stdout).contains("private text"));
+    assert!(!dir.path("SECURITY.md").exists());
+
+    add_policy(&dir, ".github");
+    let output = dir.run(&[]);
+    assert_eq!(output.status.code(), Some(0));
+    let stderr = text(&output.stderr);
+    let expected = format!("{GITHUB}{DOCS}wrote SECURITY.md\n");
+    assert!(stderr.starts_with(&expected), "{stderr}");
+    assert!(dir.path("SECURITY.md").exists());
+    assert_eq!(dir.read("docs/SECURITY.md"), "private text\n");
+
+    let output = dir.run(&["--quiet", "--force"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stderr), "");
+}
+
+#[test]
+fn a_directory_named_security_md_is_not_a_policy() {
+    let dir = TestDir::new();
+    std::fs::create_dir_all(dir.path("docs/SECURITY.md")).unwrap();
+    assert!(!text(&dir.run(&["--dry-run"]).stderr).contains("warning"));
+}
+
+#[cfg(unix)]
+#[test]
+fn links_to_a_policy_are_not_followed() {
+    use std::os::unix::fs::symlink;
+    let dir = TestDir::new();
+    // A link in place of the file counts, even if it leads nowhere.
+    std::fs::create_dir(dir.path("docs")).unwrap();
+    symlink("missing.md", dir.path("docs/SECURITY.md")).unwrap();
+    // A linked directory is not searched.
+    add_policy(&dir, "elsewhere");
+    symlink("elsewhere", dir.path(".github")).unwrap();
+    let stderr = text(&dir.run(&["--dry-run"]).stderr);
+    assert_eq!(stderr.matches("warning: ").count(), 1, "{stderr}");
+    assert!(
+        stderr.contains("policy in docs/SECURITY.md; keep"),
+        "{stderr}"
+    );
+}
