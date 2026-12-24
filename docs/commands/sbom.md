@@ -62,7 +62,7 @@ wrote 1 component to sbom.json
 | Dart and Flutter: `pubspec.yaml` | `pubspec.lock` |
 | npm, Yarn, pnpm, Bun: `package.json` | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `deno.lock`; not `npm-shrinkwrap.json` or `bun.lockb` |
 | .NET: `*.csproj`, `*.fsproj`, `*.vbproj` with `PackageReference` | `packages.lock.json`, or `*.deps.json` in the build output |
-| Python: `pyproject.toml`, `Pipfile`, `*requirements*.txt` without exact versions | `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `*requirements*.txt` (only entries with an exact version, `==`), or an installed `.venv` or `venv` |
+| Python: `pyproject.toml`, `Pipfile`, `*requirements*.txt` without exact versions, `requirements/*.txt` | `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `*requirements*.txt` (only entries with an exact version, `==`), or a `.venv` or `venv` with installed packages |
 | Composer: `composer.json` | `composer.lock` |
 | Bundler: `Gemfile` | `Gemfile.lock` |
 | Cargo: `Cargo.toml` | `Cargo.lock` |
@@ -70,11 +70,11 @@ wrote 1 component to sbom.json
 No warning does not mean that the SBOM is complete:
 
 - Only the files in the table are looked at. There is no warning for `setup.py`, `setup.cfg`, `packages.config`, `PackageReference` in `Directory.Build.props`, `gems.rb` or Carthage. For Maven, Syft reads `pom.xml`, which names only direct dependencies.
-- The content of a lock file is hardly checked: an empty, damaged or outdated one goes unnoticed. For Swift, every package must be pinned by name.
-- One exact version is enough for a requirements file, although Syft skips its other entries. Files with `dev`, `docs`, `lint` or `test` as a word in the name do not count as lock files.
+- The content of most lock files is not checked: an empty, damaged or outdated one goes unnoticed. For Swift, every package must be pinned by name; for requirements files and Gradle, see the next two points. A virtual environment (`.venv`, `venv`) can be outdated as well: it counts as soon as any package is installed in it.
+- One exact version is enough for a requirements file, although Syft skips its other entries. Files with `dev`, `docs`, `lint` or `test` as a word in the name do not count as lock files. Syft does not follow `-r`, and it reads an included file only if its name contains `requirements`.
 - One `gradle.lockfile` with libraries of the app is enough for a whole Gradle build (a directory with a settings file). If only some of its app modules are locked, there is no warning about the others.
 - A package in a directory below a workspace root counts as part of the workspace, even if the workspace does not list it.
-- Directories such as `.git`, `node_modules`, `vendor`, `Pods`, `build`, `dist` and `target` are not searched, and symbolic links are not followed, except from a lock file to another file in the scanned directory.
+- Directories such as `.git`, `node_modules`, `vendor`, `Pods`, `build`, `dist` and `target` are not searched, and symbolic links are not followed. Only a lock file may be a link: a relative one that points directly to a file in the scanned directory.
 - The search ends at 24 levels of directories, 200000 entries, 64 MiB of paths or 256 MiB read. A warning says so if a limit is reached or a directory cannot be read.
 
 The search does not take Syft's `exclude` setting into account, so it can warn about a project that you left out on purpose.

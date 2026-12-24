@@ -6,8 +6,9 @@
 //! such projects. The lists of files that Syft reads come from tests with
 //! Syft 1.57.2, not from its documentation.
 //!
-//! File names and contents are untrusted: the walk has limits, symbolic
-//! links are not followed, and files are read with a size limit.
+//! File names and contents are untrusted: the walk and the bytes read have
+//! limits, and symbolic links are not followed, except from a lock file to a
+//! file below the root (see [`link_target`]).
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -122,8 +123,12 @@ pub struct Search {
 /// - Swift: anywhere, if it pins every package the manifest names, since the
 ///   packages of an app are pinned in its Xcode project;
 /// - NuGet: also below the project, where the build writes `*.deps.json`;
-/// - Python: a virtual environment counts as a lock file, because Syft reads
-///   the packages installed in it.
+/// - Python: also in a `requirements` directory next to the manifest. A
+///   virtual environment with packages counts as a lock file, because Syft
+///   reads the packages installed in it.
+///
+/// Nothing is said about a manifest whose lock file may lie in a directory
+/// that was not searched because of a limit.
 pub fn find_unlocked(root: &Path) -> Search {
     find_with(root, &Limits::default())
 }
@@ -216,6 +221,21 @@ struct Lock {
 struct Files {
     manifests: Vec<(Manager, PathBuf)>,
     locks: Vec<Lock>,
+    /// Directories not searched, or only in part, because of a limit. Those
+    /// that cannot be read are not among them: Syft cannot read them either.
+    unsearched: Vec<PathBuf>,
+}
+
+impl Files {
+    /// Ends the walk at a limit in `dir`. Of its files only some may be
+    /// known, so its manifests are dropped.
+    fn stop(mut self, dir: PathBuf, queue: VecDeque<(PathBuf, usize)>) -> (Self, bool) {
+        self.manifests.retain(|(_, path)| parent(path) != dir);
+        self.unsearched.push(dir);
+        self.unsearched
+            .extend(queue.into_iter().map(|(dir, _)| dir));
+        (self, false)
+    }
 }
 
 /// Collects manifests and lock files breadth first, in name order, and
@@ -234,7 +254,7 @@ fn walk(root: &Path, limits: &Limits) -> (Files, bool) {
         let mut names: Vec<(OsString, fs::FileType)> = Vec::new();
         for entry in entries {
             if entries_left == 0 {
-                return (files, false);
+                return files.stop(dir, queue);
             }
             entries_left -= 1;
             match entry.and_then(|e| Ok((e.file_name(), e.file_type()?))) {
@@ -252,15 +272,20 @@ fn walk(root: &Path, limits: &Limits) -> (Files, bool) {
             let mut lock = None;
             if file_type.is_dir() {
                 if matches!(name, ".venv" | "venv") {
-                    lock = Some((Manager::Python, None));
+                    match has_packages_installed(&root.join(&path), &mut entries_left) {
+                        Some(true) => lock = Some((Manager::Python, None)),
+                        Some(false) => continue,
+                        None => return files.stop(dir, queue),
+                    }
                 } else if SKIPPED_DIRS.contains(&name) {
-                    continue;
-                } else if depth == limits.depth {
-                    complete = false;
                     continue;
                 }
             } else if file_type.is_file() {
-                lock = lock_file(name).map(|manager| (manager, None));
+                let listed = dir.ends_with("requirements")
+                    && name.ends_with(".txt")
+                    && !is_for_development(name);
+                lock = (lock_file(name).or(listed.then_some(Manager::Python)))
+                    .map(|manager| (manager, None));
             } else if file_type.is_symlink()
                 && let Some(manager) = lock_file(name)
                 && let Some(target) = link_target(root, &path)
@@ -275,7 +300,7 @@ fn walk(root: &Path, limits: &Limits) -> (Files, bool) {
                 .and_then(|(_, target)| Some(target.as_ref()?.as_os_str().len()))
                 .unwrap_or(0);
             let Some(left) = paths_left.checked_sub(size + target_size) else {
-                return (files, false);
+                return files.stop(dir, queue);
             };
             paths_left = left;
             if let Some((manager, target)) = lock {
@@ -286,12 +311,52 @@ fn walk(root: &Path, limits: &Limits) -> (Files, bool) {
                 });
             } else if let Some(manager) = manifest {
                 files.manifests.push((manager, path));
+            } else if depth == limits.depth {
+                complete = false;
+                files.unsearched.push(path);
             } else {
                 queue.push_back((path, depth + 1));
             }
         }
     }
     (files, complete)
+}
+
+/// Whether a virtual environment has a package besides those that a new one
+/// can start with; `None` if there are no entries left to look at. Symbolic
+/// links are not followed.
+fn has_packages_installed(venv: &Path, entries_left: &mut usize) -> Option<bool> {
+    let is_dir = |path: &Path| fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
+    let mut names = |dir: &Path| -> Option<Vec<OsString>> {
+        let mut names = Vec::new();
+        if is_dir(dir) {
+            for entry in fs::read_dir(dir).into_iter().flatten() {
+                *entries_left = entries_left.checked_sub(1)?;
+                names.extend(entry.map(|e| e.file_name()));
+            }
+        }
+        Some(names)
+    };
+    // `lib/python3.13/site-packages`, on Windows `Lib/site-packages`.
+    for lib in ["lib", "Lib"].map(|name| venv.join(name)) {
+        for name in names(&lib)? {
+            let mut dir = lib.join(&name);
+            if name != "site-packages" {
+                if !is_dir(&dir) {
+                    continue;
+                }
+                dir.push("site-packages");
+            }
+            for package in names(&dir)? {
+                let package = package.to_string_lossy();
+                let name = (package.strip_suffix(".dist-info")).and_then(|n| n.split('-').next());
+                if name.is_some_and(|n| !["pip", "setuptools", "wheel"].contains(&n)) {
+                    return Some(true);
+                }
+            }
+        }
+    }
+    Some(false)
 }
 
 /// The file that the symbolic link `link` points to, relative to `root`, if
@@ -365,20 +430,27 @@ fn lock_file(name: &str) -> Option<Manager> {
 
 /// `requirements.txt` and variants, but not those for development only.
 fn is_requirements(name: &str) -> bool {
+    is_read_as_requirements(name) && !is_for_development(name)
+}
+
+/// Whether Syft reads a file with this name as a requirements file.
+fn is_read_as_requirements(name: &str) -> bool {
+    name.contains("requirements") && name.ends_with(".txt")
+}
+
+fn is_for_development(name: &str) -> bool {
     const DEVELOPMENT: [&str; 7] = ["dev", "development", "doc", "docs", "lint", "test", "tests"];
-    name.contains("requirements")
-        && name.ends_with(".txt")
-        && !name
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .any(|word| DEVELOPMENT.contains(&word))
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| DEVELOPMENT.contains(&word))
 }
 
 /// What a requirements file means for an SBOM from Syft.
 #[derive(PartialEq, Eq)]
 enum Requirements {
-    /// Names no packages, only options such as `-r base.txt`.
+    /// Names no packages, only options and local projects.
     Empty,
-    /// Names packages, none with an exact version: Syft takes none.
+    /// Names packages, none with an exact version, or includes a file that
+    /// Syft does not read: Syft takes none.
     Unpinned,
     /// At least one package has an exact version.
     Pinned,
@@ -390,7 +462,19 @@ fn requirements(text: &str) -> Requirements {
         // Without the comment and the environment marker, which can hold a
         // `==` of its own.
         let requirement = line.split(['#', ';']).next().unwrap_or_default().trim();
-        if requirement.is_empty() || requirement.starts_with('-') {
+        // Syft does not follow `-r`; it reads the file if its name fits.
+        let included = (["-r", "--requirement"].iter())
+            .find_map(|option| requirement.strip_prefix(option))
+            .map(|file| file.trim_start_matches([' ', '\t', '=']));
+        if let Some(file) = included {
+            let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+            if !is_read_as_requirements(name) {
+                found = Requirements::Unpinned;
+            }
+            continue;
+        }
+        // Options and local projects, such as `-e .` and `./libs/a`.
+        if requirement.is_empty() || requirement.starts_with(['-', '.', '/']) {
             continue;
         }
         // Syft skips `==1.*`.
@@ -449,10 +533,16 @@ impl Files {
                     if dir.ends_with("requirements") {
                         dir = parent(dir);
                     }
+                    let is_read = (lock.path.file_name().and_then(|n| n.to_str()))
+                        .is_some_and(is_read_as_requirements);
                     match requirements(&text()) {
-                        Requirements::Pinned => {}
-                        Requirements::Unpinned => {
-                            unpinned.entry(dir).or_insert(&lock.path);
+                        Requirements::Pinned if is_read => {}
+                        Requirements::Pinned | Requirements::Unpinned => {
+                            // Not `docs/requirements.txt`.
+                            let name = dir.file_name().unwrap_or_default().to_string_lossy();
+                            if !is_for_development(&name) {
+                                unpinned.entry(dir).or_insert(&lock.path);
+                            }
                             continue;
                         }
                         Requirements::Empty => continue,
@@ -465,6 +555,17 @@ impl Files {
         if reader.exhausted.get() {
             return Vec::new();
         }
+        let unsearched: BTreeSet<&Path> = self.unsearched.iter().map(PathBuf::as_path).collect();
+        // Whether a lock file for `dir` may lie where the walk did not get.
+        let unknown = |manager, dir: &Path| match manager {
+            // Paths sort by component: what lies below `dir` follows it.
+            Manager::Gradle | Manager::NuGet => {
+                (unsearched.range(dir..).next()).is_some_and(|d| d.starts_with(dir))
+            }
+            Manager::Swift => !unsearched.is_empty(),
+            Manager::Python => unsearched.contains(dir.join("requirements").as_path()),
+            _ => false,
+        };
         let builds = self.gradle_builds();
         // A lock file belongs to the innermost build around it.
         let locked_builds: BTreeSet<&Path> = (locked.iter())
@@ -476,13 +577,14 @@ impl Files {
         for (manager, path) in &self.manifests {
             let (manager, path) = (*manager, path.as_path());
             let dir = parent(path);
+            if unknown(manager, dir) {
+                continue;
+            }
             let missing = match manager {
                 Manager::Gradle => builds.get(dir) == Some(&path) && !locked_builds.contains(dir),
                 Manager::Swift => (swift.get(path).and_then(Option::as_ref))
                     .is_none_or(|packages| !packages.is_subset(&swift_pins)),
                 Manager::NuGet => {
-                    // Paths sort by component: what lies below `dir`
-                    // follows it.
                     let below = (locked.range((manager, dir)..).next())
                         .is_some_and(|(m, lock_dir)| *m == manager && lock_dir.starts_with(dir));
                     !below && declares_dependencies(manager, path, reader)
@@ -510,7 +612,9 @@ impl Files {
         }
         unlocked.extend(
             (unpinned.into_iter())
-                .filter(|(dir, _)| !locked.contains(&(Manager::Python, *dir)))
+                .filter(|(dir, _)| {
+                    !locked.contains(&(Manager::Python, *dir)) && !unknown(Manager::Python, dir)
+                })
                 .map(|(_, path)| (Manager::Python, path)),
         );
         unlocked.sort_by_key(|(_, path)| path.components().count());

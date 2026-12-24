@@ -426,7 +426,7 @@ fn an_installed_virtual_environment_covers_python() {
     let project = ("pyproject.toml", "[project]\ndependencies = ['flask']\n");
     let requirements = ("requirements.txt", "flask\n");
     for dir in [".venv", "venv"] {
-        let installed = format!("{dir}/lib/python3.13/site-packages/x.py");
+        let installed = format!("{dir}/lib/python3.13/site-packages/flask-3.0.0.dist-info/RECORD");
         check("venv", &[project, requirements, (&installed, "")], &[]);
         // Not searched itself.
         let vendored = format!("{dir}/lib/package.json");
@@ -448,12 +448,15 @@ fn requirements_without_exact_versions_are_a_manifest() {
         "flask>=1.0 ; python_version == '3.8'\n",
         "# was flask==1.0\nflask>=1.0 # not ==1.0\n",
         "flask==1.*\n",
+        "-r base.txt\n",
+        "--requirement=requirements/base.txt # x\n",
+        "-rbase.txt\n",
     ] {
         check("req", &[("requirements.txt", text)], &missing);
     }
     for text in [
         "",
-        "# flask\n-r base.txt\n--hash=sha256:a==\n",
+        "# flask\n-r requirements-base.txt\n-c limits.txt\n--hash=sha256:a==\n",
         "flask\nsix==1.0\n",
     ] {
         check("req", &[("requirements.txt", text)], &[]);
@@ -590,4 +593,179 @@ fn a_link_does_not_declare_a_pnpm_workspace() {
         project.search(),
         [(Manager::Npm, "a/package.json".to_owned(), 0)]
     );
+}
+
+#[test]
+fn a_requirements_directory_is_a_manifest() {
+    let base = ("requirements/base.txt", "flask==1.0\n");
+    let expected = [(Manager::Python, "requirements/base.txt", 0)];
+    // Syft does not read files with these names.
+    check(
+        "req-dir",
+        &[base, ("requirements/prod.txt", "-r base.txt\n")],
+        &expected,
+    );
+    check(
+        "req-dir",
+        &[("requirements/tests.txt", "pytest==8.0\n")],
+        &[],
+    );
+    let read = ("requirements/requirements.txt", "flask==1.0\n");
+    check("req-dir", &[base, read], &[]);
+}
+
+#[test]
+fn local_projects_and_documentation_are_no_requirements() {
+    let local = ("requirements.txt", ".\n./libs/x\n../y[all]\n-e .\n");
+    check("req-local", &[local], &[]);
+    let sphinx = "sphinx\n";
+    for path in ["docs/requirements.txt", "tests/requirements/base.txt"] {
+        check("req-docs", &[(path, sphinx)], &[]);
+    }
+    // Syft reads the file, so it still covers a project next to it.
+    let project = (
+        "docs/pyproject.toml",
+        "[project]\ndependencies = ['sphinx']\n",
+    );
+    check(
+        "req-docs",
+        &[project, ("docs/requirements.txt", "sphinx==8.0\n")],
+        &[],
+    );
+    let expected = [(Manager::Python, "docs/pyproject.toml", 0)];
+    check(
+        "req-docs",
+        &[project, ("docs/requirements.txt", sphinx)],
+        &expected,
+    );
+}
+
+#[test]
+fn a_virtual_environment_without_packages_covers_nothing() {
+    let project = ("pyproject.toml", "[project]\ndependencies = ['flask']\n");
+    let missing = [(Manager::Python, "pyproject.toml", 0)];
+    let site = ".venv/lib/python3.13/site-packages";
+    let pip = format!("{site}/pip-24.0.dist-info/RECORD");
+    let module = format!("{site}/flask/app.py");
+    check("venv-empty", &[project, (".venv/pyvenv.cfg", "")], &missing);
+    check(
+        "venv-empty",
+        &[project, (&pip, ""), (&module, "")],
+        &missing,
+    );
+    let windows = ("venv/Lib/site-packages/flask-3.0.0.dist-info/RECORD", "");
+    check("venv-empty", &[project, windows], &[]);
+}
+
+#[test]
+fn looking_into_a_virtual_environment_counts_as_entries() {
+    let site = ".venv/lib/python3.13/site-packages";
+    let flask = format!("{site}/flask-3.0.0.dist-info/RECORD");
+    let files = [("requirements.txt", "flask\n"), (flask.as_str(), "")];
+    let project = Project::new("venv-limit", &files);
+    // Two entries in the root, `lib`'s and that of `site-packages`.
+    for entries in 0..=5 {
+        let limits = Limits {
+            entries,
+            ..Limits::default()
+        };
+        let search = find_with(&project.0, &limits);
+        assert_eq!(search.complete, entries >= 4, "{entries}");
+        assert_eq!(list(search), [], "{entries}");
+    }
+}
+
+/// With any limit, a manifest that has a lock file is never reported.
+#[test]
+fn a_search_cut_short_reports_nothing_false() {
+    let lock = "a:b:1=runtimeClasspath\n";
+    let nio = "https://example.org/nio";
+    let python = "[project]\ndependencies = ['flask']\n";
+    let project = Project::new(
+        "cut",
+        &[
+            ("g/settings.gradle", ""),
+            ("g/app/x/gradle.lockfile", lock),
+            ("n/a.csproj", "<PackageReference"),
+            ("n/bin/Release/a.deps.json", ""),
+            ("p/pyproject.toml", python),
+            ("p/requirements/requirements.txt", "flask==1.0\n"),
+            ("r/requirements.txt", "flask\n"),
+            ("r/requirements/requirements.txt", "flask==1.0\n"),
+            ("s/Package.swift", &format!(".package(url: \"{nio}\")")),
+            ("s/z/Package.resolved", &format!("\"{nio}\"")),
+            ("w/package.json", NPM),
+            ("w/yarn.lock", ""),
+        ],
+    );
+    let find = |limits: &Limits| {
+        let search = find_with(&project.0, limits);
+        assert_eq!(list(search.clone()), []);
+        search.complete
+    };
+    assert!(find(&Limits::default()));
+    let all = |max: usize, limits: fn(usize) -> Limits| {
+        assert!(!find(&limits(0)));
+        assert!(find(&limits(max)));
+        for limit in 0..max {
+            find(&limits(limit));
+        }
+    };
+    all(60, |entries| Limits {
+        entries,
+        ..Limits::default()
+    });
+    all(600, |paths| Limits {
+        paths,
+        ..Limits::default()
+    });
+    all(5, |depth| Limits {
+        depth,
+        ..Limits::default()
+    });
+    all(600, |read| Limits {
+        read: read as u64,
+        ..Limits::default()
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_directory_does_not_hide_a_gradle_build() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = Project::new("no-access", &[("build.gradle", ""), ("data/x", "")]);
+    let data = project.0.join("data");
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o000)).unwrap();
+    let search = find_unlocked(&project.0);
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        list(search),
+        [(Manager::Gradle, "build.gradle".to_owned(), 0)]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn links_in_a_virtual_environment_are_not_followed() {
+    use std::os::unix::fs::symlink;
+    let project = ("pyproject.toml", "[project]\ndependencies = ['flask']\n");
+    let outside = Project::new("venv-out", &[("site-packages/flask-3.0.0.dist-info/x", "")]);
+    let expected = [(Manager::Python, "pyproject.toml".to_owned(), 0)];
+    for link in [
+        "lib/python3.13",
+        "lib/site-packages",
+        "lib/a/site-packages",
+        "lib",
+    ] {
+        let inside = Project::new("venv-in", &[project, (".venv/pyvenv.cfg", "")]);
+        let link = inside.0.join(".venv").join(link);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let target = if link.ends_with("site-packages") {
+            outside.0.join("site-packages")
+        } else {
+            outside.0.clone()
+        };
+        symlink(target, &link).unwrap();
+        assert_eq!(inside.search(), expected, "{link:?}");
+    }
 }

@@ -766,3 +766,27 @@ fn golden_projects_match_the_lookup() {
         assert_eq!(shown, found, "{project}");
     }
 }
+
+#[test]
+#[allow(clippy::panic)]
+fn sbom_gaps_add_no_links_or_mentions_to_markdown() {
+    let args = ["hullmark", "--format", "markdown", "vulns", "x.json"];
+    let cli = Cli::try_parse_from(args).unwrap();
+    let Command::Vulns(vulns) = &cli.command else {
+        panic!("not vulns");
+    };
+    let settings = resolve(&cli.global, &Config::default()).unwrap();
+    let client = Client::with_transport(Box::new(Fake::new()), false).with_sleep(|_| {});
+    let path = Path::new(ROOT).join(SBOM);
+    let (sbom, _) = Sbom::read_file(&path, &Limits::default()).unwrap();
+    let gap =
+        "lacks @someone/`x`/build.gradle and www.example.org/<b>, see https://example.org/a#b";
+    let out = check(&client, &sbom, &[gap.to_owned()], vulns, &settings).unwrap();
+    let line = (out.stdout.lines())
+        .find(|l| l.starts_with("> **Warning:**"))
+        .unwrap();
+    assert_eq!(
+        line,
+        "> **Warning:** lacks `@someone/'x'/build.gradle` and `www.example.org/<b>`, see `https://example.org/a#b`"
+    );
+}
