@@ -6,7 +6,7 @@
 [[rule]]
 id = "report.exploited-vulnerability"
 title = "Report actively exploited vulnerabilities (24 hours, 72 hours, 14 days)"
-summary = "From 11 September 2026, a manufacturer that becomes aware of an actively exploited vulnerability in its product notifies it at the same time to the CSIRT designated as coordinator and to ENISA, through the single reporting platform: an early warning within 24 hours, a vulnerability notification within 72 hours, and a final report no later than 14 days after a corrective or mitigating measure is available."
+summary = "From 11 September 2026, a manufacturer that becomes aware of an actively exploited vulnerability in its product notifies it at the same time to the CSIRT designated as coordinator and to ENISA, through the single reporting platform: an early warning without undue delay and in any event within 24 hours, a vulnerability notification without undue delay and in any event within 72 hours, and a final report no later than 14 days after a corrective or mitigating measure is available."
 kind = "question"
 question = "Is there a written procedure (who decides, who is reachable, templates) to send, for any actively exploited vulnerability in the product, an early warning within 24 hours, a notification within 72 hours and a final report within 14 days after a corrective or mitigating measure is available?"
 answers = [
@@ -43,7 +43,7 @@ notes = "The 24-hour and 72-hour deadlines run from the moment the manufacturer 
 [[rule]]
 id = "report.severe-incident"
 title = "Report severe incidents (24 hours, 72 hours, one month)"
-summary = "From 11 September 2026, a manufacturer that becomes aware of a severe incident having an impact on the security of its product notifies it at the same time to the coordinating CSIRT and to ENISA, through the single reporting platform: an early warning within 24 hours, an incident notification within 72 hours, and a final report within one month after the incident notification."
+summary = "From 11 September 2026, a manufacturer that becomes aware of a severe incident having an impact on the security of its product notifies it at the same time to the coordinating CSIRT and to ENISA, through the single reporting platform: an early warning without undue delay and in any event within 24 hours, an incident notification without undue delay and in any event within 72 hours, and a final report within one month after the incident notification is submitted."
 kind = "question"
 question = "Is there a procedure to recognise a severe incident having an impact on the security of the product and to report it within 24 hours, 72 hours and one month?"
 answers = [
@@ -73,7 +73,7 @@ cra_ref = [
     { article = 3, paragraph = 44 },
 ]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "Article 14(5): an incident is severe if it negatively affects, or can affect, the product's ability to protect the availability, authenticity, integrity or confidentiality of sensitive or important data or functions, or if it has led, or can lead, to malicious code being introduced or executed in the product or in the user's network and information systems. A compromised build or update pipeline is a possible example; that example is not text of the regulation. The early warning states whether the incident is suspected to be caused by unlawful or malicious acts."
+notes = "Article 14(5): an incident is severe if it negatively affects, or can affect, the product's ability to protect the availability, authenticity, integrity or confidentiality of sensitive or important data or functions, or if it has led, or can lead, to malicious code being introduced or executed in the product or in the user's network and information systems. A compromised build or update pipeline is a possible example; that example is not text of the regulation. The 72-hour notification and the final report are needed unless the information was already given. The early warning states whether the incident is suspected to be caused by unlawful or malicious acts."
 
 [[rule]]
 id = "report.csirt-and-platform"
@@ -106,7 +106,7 @@ notes = "The main establishment is where decisions on cybersecurity are mainly t
 [[rule]]
 id = "report.inform-users"
 title = "Inform users about exploited vulnerabilities and severe incidents"
-summary = "After becoming aware of an actively exploited vulnerability or a severe incident, the manufacturer informs the affected users, and where appropriate all users, about it and about any risk mitigation and corrective measures they can take, where appropriate in a structured, machine-readable format that is easy to process automatically."
+summary = "After becoming aware of an actively exploited vulnerability or a severe incident, the manufacturer informs the affected users, and where appropriate all users, about it and, where necessary, about any risk mitigation and corrective measures they can take, where appropriate in a structured, machine-readable format that is easy to process automatically."
 kind = "question"
 question = "Is there a channel and a template to inform affected users about an actively exploited vulnerability or a severe incident and what they can do about it?"
 answers = [

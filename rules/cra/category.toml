@@ -84,4 +84,4 @@ evidence = ["Product description stating its core functionality."]
 severity = "high"
 cra_ref = [{ article = 8, paragraph = 1 }, { annex = "IV" }, { article = 32, paragraph = 4 }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "Article 8(1): the Commission may require a European cybersecurity certificate at level 'substantial' or higher by delegated act, with a transition of at least six months. Where no such act applies, Article 32(4) refers to the class II routes of Article 32(3). No such act was found in the EU Publications Office database on 2026-12-23."
+notes = "Article 8(1): the Commission may require a European cybersecurity certificate at level 'substantial' or higher by delegated act, with a transition of at least six months unless urgency justifies a shorter one. Where no such act applies, Article 32(4) refers to the class II routes of Article 32(3). No such act was found in the EU Publications Office database on 2026-12-23."

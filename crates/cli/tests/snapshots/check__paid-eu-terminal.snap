@@ -80,7 +80,7 @@ Gaps (25), high severity first:
       Not answered. Question: Are updates delivered through a channel that protects their authenticity and integrity, and do they reach users in a timely manner and, where applicable for security updates, automatically?
       See Regulation (EU) 2024/2847: Annex I, Part II(7), Annex VII(2)(b).
   [medium] vuln.third-party-components: Due diligence on components and reports upstream
-      Not answered. Question: Are third-party and open-source components assessed before they are integrated, and are vulnerabilities found in them reported, together with any fixes developed, to their maintainers?
+      Not answered. Question: Are third-party and open-source components assessed before they are integrated, and are vulnerabilities found in them reported, together with any fixes developed, to their manufacturers or maintainers?
       See Regulation (EU) 2024/2847: Article 13(5), Article 13(6), Article 13(7).
   [low] docs.retention: Documentation kept for 10 years
       Not answered. Question: Is there a plan to keep the technical documentation and the EU declaration of conformity of each version for at least 10 years after placing on the market, or until the end of the support period if that is later?

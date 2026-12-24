@@ -5,7 +5,7 @@
 [[rule]]
 id = "risk.assessment-documented"
 title = "Documented cybersecurity risk assessment"
-summary = "Manufacturers assess the cybersecurity risks of the product, document the assessment, keep it updated during the support period and include it in the technical documentation. It decides whether and how each requirement of Annex I Part I applies."
+summary = "Manufacturers assess the cybersecurity risks of the product, document the assessment, update it as appropriate during the support period and include it in the technical documentation. It decides whether and how each requirement of Annex I Part I applies."
 kind = "question"
 question = "Is there a written cybersecurity risk assessment for this product, kept up to date, that covers its intended purpose and reasonably foreseeable use, conditions of use such as the operating environment and the assets to protect, and expected time in use, and states whether and how each Annex I Part I requirement applies and how the vulnerability handling requirements of Annex I Part II are applied?"
 answers = [
