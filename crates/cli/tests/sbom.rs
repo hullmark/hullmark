@@ -669,6 +669,7 @@ mod fake_syft {
         let note = "note: Syft leaves out npm development dependencies";
         let fake = Fake::new(&cat_fixture());
         assert!(run(&fake, "", false).starts_with(note));
+        assert!(run(&fake, "", false).contains("if you use Yarn workspaces"));
         assert_eq!(run(&fake, "true", false), "");
         assert_eq!(run(&fake, "", true), "");
         // With development dependencies only, Syft may list no npm package.
@@ -741,6 +742,43 @@ mod fake_syft {
         std::fs::write(site.join("METADATA"), metadata).unwrap();
         let err = text(&dir.run(&args).stderr);
         assert_eq!(err, "wrote 1 component to s.json\n");
+    }
+
+    /// The note about Yarn workspaces: `run-time` is needed by a workspace
+    /// and by a development tool of the root package.
+    #[test]
+    #[ignore = "needs syft in PATH"]
+    #[allow(clippy::unwrap_used)]
+    fn real_syft_misses_run_time_dependencies_in_yarn_workspaces() {
+        let dir = TestDir::new();
+        std::fs::create_dir_all(dir.path("project/packages/a")).unwrap();
+        for (name, content) in [
+            (
+                "package.json",
+                r#"{"name":"root","private":true,"workspaces":["packages/*"],"devDependencies":{"tool":"^1.0.0"}}"#,
+            ),
+            (
+                "packages/a/package.json",
+                r#"{"name":"a","version":"1.0.0","dependencies":{"run-time":"^1.0.0"}}"#,
+            ),
+            (
+                "yarn.lock",
+                "# yarn lockfile v1\n\n\nrun-time@^1.0.0:\n  version \"1.0.0\"\n\ntool@^1.0.0:\n  version \"1.0.0\"\n  dependencies:\n    run-time \"^1.0.0\"\n",
+            ),
+        ] {
+            std::fs::write(dir.path("project").join(name), content).unwrap();
+        }
+        for (dev, listed) in [("false", false), ("true", true)] {
+            let output = hullmark()
+                .current_dir(&dir.0)
+                .env("SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES", dev)
+                .args(["sbom", "generate", "project"])
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+            let out = text(&output.stdout);
+            assert_eq!(out.contains("pkg:npm/run-time@1.0.0"), listed, "{out}");
+        }
     }
 
     /// Runs the real Syft from `PATH` on a project whose `.syft.yaml` (in

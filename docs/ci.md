@@ -13,7 +13,7 @@ Hullmark is a tool, not legal advice. Its output helps you prepare and supports 
 
 ```console
 $ hullmark --offline sbom generate . -o sbom.cdx.json
-note: Syft leaves out npm development dependencies (devDependencies) by default; if any of them end up in your product, set SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true to include them
+note: Syft leaves out npm development dependencies (devDependencies) by default. If any of them end up in your product, or if you use Yarn workspaces, where Syft can then also miss run-time dependencies, set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again
 wrote 3 components to sbom.cdx.json
 $ hullmark sbom inspect sbom.cdx.json
 Format:                CycloneDX 1.7
@@ -233,6 +233,7 @@ jobs:
 - **Upload after exit code 1.** By default GitHub skips the remaining steps once a step fails, so the report would be missing exactly when there are findings. The `if:` condition uploads it for exit codes 0 and 1, and the job still fails on 1. After 2 or 3 the report can be empty, so it is not uploaded.
 - **Permissions.** Only this job gets `security-events: write`. Keep the workflow default at `contents: read`.
 - **No `--offline` on `vulns`.** With it, the lookup would use only what the cache already holds.
+- **Dependencies missing from the SBOM.** Only `sbom generate`, and `vulns` with a directory, warn about projects without a lock file, whose dependencies are not in the SBOM. `vulns` with an SBOM file and `check` do not repeat these warnings, so read the log of the step that creates the SBOM. See [What the SBOM may miss](commands/sbom.md#what-the-sbom-may-miss).
 - **Alert location.** Every alert points to `sbom.cdx.json`, not to a line in your code or lockfile.
 
 ## Run the readiness checklist
