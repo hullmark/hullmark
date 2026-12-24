@@ -3,8 +3,8 @@
 //! Reads `components` (including nested `components`), skipping components
 //! of type `file`: they describe files such as lockfiles, not packages.
 //! `metadata.component.components`, the parts of the product, are read the
-//! same way and with the same limits, except for those with the product's
-//! own package URL (see [`ComponentList::product`]).
+//! same way and with the same limits, except for those that are the product
+//! itself (see [`ComponentList::product`]).
 //! A `group` is joined to the name with `/` (`org.slf4j/slf4j-api`), as in
 //! [`Component::from_purl`](super::Component::from_purl). A key repeated
 //! in a component, or in an entry of `dependencies`, is an error, as with
@@ -37,12 +37,12 @@ use std::fmt;
 use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
-use super::Product;
 use super::graph::BUFFERED_COST;
 use super::read::{
     Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, entry_cost, from_json, stream,
 };
 use super::stream::{BoundedList, OrNull, References, SeenFields};
+use super::{Product, is_unknown_version};
 use crate::error::Result;
 use crate::purl::Purl;
 
@@ -252,11 +252,13 @@ impl<'de> Visitor<'de> for ProductParts<'_> {
                 }
                 (MetadataField::Components, true) => {
                     seen.check(key as usize, &METADATA_FIELDS)?;
+                    let start = self.builder.len();
                     map.next_value_seed(OrNull(ComponentList {
                         builder: &mut *self.builder,
                         product: self.product,
                         depth: 1,
                     }))?;
+                    self.builder.product_parts = start..self.builder.len();
                 }
                 _ => {
                     map.next_value::<IgnoredAny>()?;
@@ -271,8 +273,9 @@ impl<'de> Visitor<'de> for ProductParts<'_> {
 struct ComponentList<'a> {
     builder: &'a mut Builder,
     /// Set for the parts of the product: parts with its package URL, apart
-    /// from qualifiers and subpath, are the product itself and left out.
-    /// cargo-cyclonedx lists the binaries and libraries of a crate so
+    /// from qualifiers and subpath, are the product itself and left out,
+    /// unless they state another version. cargo-cyclonedx lists the
+    /// binaries and libraries of a crate so
     /// (`pkg:cargo/app@1.0.0#src/main.rs`).
     product: Option<&'a Product>,
     depth: usize,
@@ -409,7 +412,11 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
             return Ok(());
         }
         if let (Some(product), Some(purl)) = (self.product, &raw.purl)
-            && Purl::parse(purl).is_ok_and(|purl| product.is_package(&purl))
+            && Purl::parse(purl).is_ok_and(|purl| {
+                let agrees =
+                    |v: &str| v.trim().is_empty() || is_unknown_version(v) || purl.same_version(v);
+                product.is_package(&purl) && raw.version.as_deref().is_none_or(agrees)
+            })
         {
             return Ok(());
         }

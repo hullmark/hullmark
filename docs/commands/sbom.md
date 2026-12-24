@@ -140,7 +140,7 @@ hullmark sbom inspect FILE [--max-size MIB]
 Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 
 - the format and its version;
-- the number of components, and how many there are per ecosystem (package URL type), most common first. In CycloneDX, the parts of the product (`metadata.component.components`) count too, except those with the product's own package URL, as cargo-cyclonedx writes for binaries and libraries. If a package is in two lock files, Syft lists it twice and both count;
+- the number of components, and how many there are per ecosystem (package URL type), most common first. In CycloneDX, the parts of the product (`metadata.component.components`) count too, except those with the product's own package URL and version, as cargo-cyclonedx writes for binaries and libraries. A component listed both there and in `components` counts twice. If a package is in two lock files, Syft lists it twice and both count;
 - components without a package URL or without a version: the count and the first 10 names. `UNKNOWN`, which Syft writes when it finds no version, counts as no version;
 - the number of components without any license (often high for an SBOM from Syft, since most lock files contain no licenses);
 - the number of direct dependencies, or `unknown` if the SBOM does not say (see below);

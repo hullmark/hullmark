@@ -50,7 +50,7 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 
   Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.
 
-  Components with the same package URL (or name and version) share a line, such as `(12 components)`. The product is always listed; for each other reason at most 5 lines are shown, then the number of components left out. `--format json` lists every component.
+  Components with the same package URL (or name and version) share a line, such as `(12 components)`. The product is always listed, but parts of it with the same package URL and version, such as the binaries of a crate, are not listed separately; for each other reason at most 5 lines are shown, then the number of components left out. `--format json` lists every component.
 
   "0 checked" is not "no vulnerabilities": if nothing was looked up, the summary says so, and a warning on standard error (also with `--quiet`) gives the counts; with `--fail-on`, `vulns` then exits with 2, because no threshold can be decided.
 - **Summary**: the last line. Counts are per OSV record, not per row.

@@ -540,7 +540,9 @@ fn is_pinned(requirement: &str) -> bool {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         && version.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && !version.contains([',', '$', '*'])
+        && !version.contains([',', '$', '*', '<', '>'])
+        // A single `!` is the epoch (`1!2.0`).
+        && !version.contains("!=")
 }
 
 fn parent(path: &Path) -> &Path {

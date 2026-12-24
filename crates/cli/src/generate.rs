@@ -5,6 +5,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use hullmark_core::file::random;
 use hullmark_core::{escape_for_terminal, escape_json_for_terminal};
 
 use crate::error::CliError;
@@ -189,13 +190,14 @@ fn file_mode(meta: &fs::Metadata) -> fs::Permissions {
     meta.permissions()
 }
 
-/// Creates `.hullmark.<pid>-<n>.tmp` in `dir` with `create_new`, trying a
-/// few names. The name of the target is not part of it: it can be as long
+/// Creates `.hullmark.<pid>-<random>.tmp` in `dir` with `create_new`, trying
+/// a few names. The name of the target is not part of it: it can be as long
 /// as the file system allows.
 fn create_temp(dir: &Path) -> std::io::Result<(PathBuf, File)> {
     let mut last = None;
     for n in 0..100 {
-        let temp = dir.join(format!(".hullmark.{}-{n}.tmp", std::process::id()));
+        let pid = std::process::id();
+        let temp = dir.join(format!(".hullmark.{pid}-{:016x}.tmp", random(n)));
         match OpenOptions::new().write(true).create_new(true).open(&temp) {
             Ok(file) => return Ok((temp, file)),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => last = Some(e),

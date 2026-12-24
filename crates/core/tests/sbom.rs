@@ -1685,6 +1685,56 @@ fn parts_of_the_product_are_components() {
 }
 
 #[test]
+fn a_part_with_another_version_than_its_purl_is_kept() {
+    let read = |fields: &str| {
+        let root = format!(
+            r#"{{"name":"app","version":"4.17.20","purl":"pkg:npm/lodash@4.17.20",
+                "components":[{{"purl":"pkg:npm/lodash@4.17.20#x",{fields}}}]}}"#
+        );
+        let (sbom, warnings) = parse(with_root(&root, "").as_bytes()).unwrap();
+        (sbom.components.len(), warnings)
+    };
+    let (kept, warnings) = read(r#""name":"openssl","version":"1.0.1""#);
+    assert_eq!((kept, warnings.len()), (1, 1));
+    assert_eq!(
+        warnings[0].message(),
+        "component `openssl`: version `1.0.1` differs from the package URL version `4.17.20`"
+    );
+    for fields in [
+        r#""name":"lodash-cli","version":"4.17.20""#,
+        r#""name":"lodash-cli""#,
+        r#""name":"lodash-cli","version":" ""#,
+        r#""name":"lodash-cli","version":"UNKNOWN""#,
+    ] {
+        assert_eq!(read(fields).0, 0, "{fields}");
+    }
+}
+
+#[test]
+fn a_part_with_the_bom_ref_of_the_product_is_not_the_product() {
+    let metadata = r#""metadata":{"component":{"name":"app","bom-ref":"root","components":[
+        {"name":"part","bom-ref":"root","purl":"pkg:npm/part@1"}]}}"#;
+    let components = r#""components":[{"name":"app","bom-ref":"root"}]"#;
+    let read = |fields: &[&str]| {
+        let json = format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6",{}}}"#,
+            fields.join(",")
+        );
+        let (sbom, warnings) = parse(json.as_bytes()).unwrap();
+        let components: Vec<(String, bool)> = (sbom.components.into_iter())
+            .map(|c| (c.name, c.is_product))
+            .collect();
+        (components, warnings.len())
+    };
+    let expected = vec![("app".to_owned(), true), ("part".to_owned(), false)];
+    // One warning: the part shares the `bom-ref`.
+    assert_eq!(read(&[metadata, components]), (expected.clone(), 1));
+    assert_eq!(read(&[components, metadata]), (expected, 1));
+    let alone = vec![("part".to_owned(), false)];
+    assert_eq!(read(&[metadata]), (alone, 1));
+}
+
+#[test]
 fn parts_of_the_product_have_the_limits_of_components() {
     let list = nested(MAX_NESTING + 1);
     let list = list.split_once("\"components\": ").unwrap().1;

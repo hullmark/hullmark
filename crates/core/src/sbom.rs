@@ -164,6 +164,7 @@ pub struct Component {
     pub direct: Option<bool>,
     /// Whether the SBOM marks this component as the product itself: the
     /// first CycloneDX component, in document order, with the `bom-ref` of
+    /// `metadata.component`, except the parts listed inside
     /// `metadata.component`. Further components with that `bom-ref` are
     /// not marked, and a reading warning counts them (as SPDX packages that
     /// reuse the product's SPDXID).

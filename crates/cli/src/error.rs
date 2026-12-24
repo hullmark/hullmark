@@ -288,7 +288,7 @@ impl CliError {
                 "check that this is the right file; --max-size raises the size limit"
             }
             Self::Core(E::SbomTooLarge { .. }) => {
-                "this safety limit cannot be changed; check that this is the right file, or split the SBOM into smaller ones"
+                "this safety limit cannot be changed; check that the SBOM is the right one, or create a separate SBOM for each part of the product"
             }
             Self::Core(E::SbomUtf16) => {
                 "save the file as UTF-8, or write the SBOM with `hullmark sbom generate -o FILE` instead of `>`: Windows PowerShell 5.1 writes redirected output as UTF-16"
