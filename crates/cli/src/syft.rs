@@ -368,7 +368,7 @@ mod tests {
         for name in [
             " ",
             "a\u{1b}b",
-            "x::y",
+            "xx::y",
             "##[add-mask]s",
             "a\u{202e}b",
             "a\nb",
