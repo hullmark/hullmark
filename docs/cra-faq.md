@@ -117,7 +117,7 @@ Sources: CRA Articles 69 and 71; Guidance points 11 and 13 to 15, section 2.7.
 
 ## What are the 24-hour, 72-hour and 14-day notifications?
 
-Deadlines for reporting an **actively exploited vulnerability** in your product. They run from the moment you become aware of it, and they apply since 11 September 2026:
+Deadlines for reporting an **actively exploited vulnerability** in your product. They apply since 11 September 2026, and the first two run from the moment you become aware of it:
 
 - **within 24 hours:** an early warning, naming, where applicable, the Member States where the product is made available;
 - **within 72 hours:** a vulnerability notification;
@@ -230,4 +230,4 @@ It has no telemetry, and what it sends over the network is described in [privacy
 
 ---
 
-Last updated: 23 December 2026. The Regulation text was checked on EUR-Lex on 7 December 2026, the Commission guidance and the ENISA FAQ on 8 December 2026. Delegated Regulation (EU) 2025/1535, guidance example 14 and points 61, 62 and 241 to 246, and ENISA FAQ 9 were checked on 23 December 2026.
+Last updated: 24 December 2026. The Regulation text was checked on 24 December 2026 against the version published in the Official Journal. The Commission guidance and the ENISA FAQ were checked on 8 December 2026. Delegated Regulation (EU) 2025/1535, guidance example 14 and points 61, 62 and 241 to 246, and ENISA FAQ 9 were checked on 23 December 2026.
