@@ -669,7 +669,7 @@ mod fake_syft {
         let note = "note: Syft leaves out npm development dependencies";
         let fake = Fake::new(&cat_fixture());
         assert!(run(&fake, "", false).starts_with(note));
-        assert!(run(&fake, "", false).contains("Set it also for Yarn workspaces"));
+        assert!(run(&fake, "", false).contains("if you use Yarn workspaces"));
         assert_eq!(run(&fake, "true", false), "");
         assert_eq!(run(&fake, "", true), "");
         // With development dependencies only, Syft may list no npm package.

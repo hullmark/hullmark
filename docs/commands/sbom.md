@@ -15,7 +15,7 @@ Scans the directory `PATH` (default: the current directory) with Syft and writes
 
 ```console
 $ hullmark sbom generate my-app -o sbom.json
-note: Syft leaves out npm development dependencies (devDependencies) by default; if any of them end up in your product, set SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true to include them. Set it also for Yarn workspaces: without it, Syft can miss run-time dependencies there
+note: Syft leaves out npm development dependencies (devDependencies) by default. If any of them end up in your product, or if you use Yarn workspaces, where Syft can then also miss run-time dependencies, set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again
 wrote 4 components to sbom.json
 ```
 
@@ -121,7 +121,7 @@ Syft leaves out npm development dependencies (`devDependencies` and what only th
 SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true hullmark sbom generate . -o sbom.cdx.json
 ```
 
-With Yarn workspaces, set it to `true` in any case. Without it, Syft 1.57 can also leave out packages needed at run time, for example when a development tool of the root package needs them too. In our test with a large Yarn monorepo, about 200 of 3,200 run-time packages were missing and the result varied between runs; with the variable, none of them were missing.
+With Yarn workspaces, always set it to `true`. Without it, Syft 1.57 can also leave out packages needed at run time, for example when a development tool of the root package needs them too. In our test with a large Yarn monorepo, about 200 of 3,200 run-time packages were missing and the result varied between runs; with the variable, none of them were missing.
 
 ### Test projects and fixtures
 
