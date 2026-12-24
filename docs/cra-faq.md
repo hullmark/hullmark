@@ -89,7 +89,7 @@ Free and open-source software that its manufacturer does not monetise is not sup
 
 - **Open core:** the guidance treats a paid edition as placed on the market and a free community edition as not placed on the market (point 52). Answer the questions for the edition you assess.
 - **Paid support:** support offered as a separate, optional service next to software that anyone can download freely does not by itself make the software commercial; a paid edition, or support bundled with access at a price above cost recovery, does (Guidance points 52 and 55 to 58).
-- **Open-source software stewards:** a legal person, such as a foundation, that is not the manufacturer but systematically and sustainably supports the development of free and open-source software intended for commercial activities, and ensures its viability, has a lighter set of duties (Article 3(14), Article 24) and is not subject to administrative fines (Article 64(10)(b)).
+- **Open-source software stewards:** a legal person, such as a foundation, that is not the manufacturer but systematically supports, on a sustained basis, the development of free and open-source software intended for commercial activities, and ensures its viability, has a lighter set of duties (Article 3(14), Article 24) and is not subject to administrative fines (Article 64(10)(b)).
 - **Components you use:** if you are a manufacturer and integrate open-source components, you exercise due diligence and report vulnerabilities you find to whoever makes or maintains the component (Article 13(5) and 13(6)).
 
 Sources: CRA Articles 3(14), 13(5), 13(6), 24, 64(10)(b), recitals 18 to 20; Guidance points 52 and 55 to 58.
