@@ -1233,6 +1233,18 @@ fn spdx_purl_after_many_other_references_is_kept() {
 }
 
 #[test]
+fn spdx_purl_references_may_have_the_type_as_a_uri() {
+    let package = |ty: &str| {
+        let json = format!(
+            r#"[{{"name": "a", "externalRefs": [{{"referenceType": "{ty}", "referenceLocator": "pkg:npm/a@1"}}]}}]"#
+        );
+        purls(spdx(&json, "[]").as_bytes()).len()
+    };
+    assert_eq!(package("http://spdx.org/rdf/references/purl"), 1);
+    assert_eq!(package("http://spdx.org/rdf/references/swh"), 0);
+}
+
+#[test]
 fn spdx_null_and_missing_lists() {
     let (sbom, warnings) = parse(spdx("null", "null").as_bytes()).unwrap();
     assert!(sbom.components.is_empty());
@@ -1571,6 +1583,7 @@ fn read_file_checks_type_and_size() {
     for (path, reason) in [
         (dir.clone(), "not a regular file"),
         (dir.join("missing.json"), "file not found"),
+        (file.join("x"), "file not found"),
     ] {
         match Sbom::read_file(&path, &limits) {
             Err(Error::SbomFile { reason: r, .. }) => assert_eq!(r, reason),
@@ -1608,6 +1621,148 @@ fn the_product_comes_from_metadata_component() {
     assert_eq!(marked, ["my-app"]);
 }
 
+/// Names and `direct` of the components of a document whose
+/// `metadata.component` is `my-app` with the given `parts`.
+// Test helper: input that cannot be read must fail the calling test.
+#[allow(clippy::unwrap_used)]
+fn parts_of_my_app(parts: &str) -> Vec<(String, Option<bool>)> {
+    let root = format!(
+        r#"{{"type":"application","name":"my-app","version":"1.0.0","bom-ref":"root",
+            "purl":"pkg:cargo/my-app@1.0.0?download_url=file://.","components":{parts}}}"#
+    );
+    let json = with_root(&root, r#"{"name":"a","bom-ref":"a"}"#);
+    let graph = r#","dependencies":[{"ref":"root","dependsOn":["a","part"]}]}"#;
+    let json = format!("{}{graph}", json.strip_suffix('}').unwrap());
+    let (sbom, warnings) = parse(json.as_bytes()).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    (sbom.components.into_iter())
+        .map(|c| (c.name, c.direct))
+        .collect()
+}
+
+#[test]
+fn parts_of_the_product_are_components() {
+    let own = |names: &[(&str, bool)]| -> Vec<(String, Option<bool>)> {
+        (names.iter())
+            .map(|(name, direct)| ((*name).to_owned(), Some(*direct)))
+            .collect()
+    };
+    let part = r#"{"name":"part","version":"1","purl":"pkg:npm/part@1","bom-ref":"part",
+        "components":[{"name":"inner","bom-ref":"inner"}]}"#;
+    assert_eq!(
+        parts_of_my_app(&format!("[{part}]")),
+        own(&[("a", true), ("inner", false), ("part", true)])
+    );
+    assert_eq!(parts_of_my_app("null"), own(&[("a", true)]));
+    // cargo-cyclonedx: a binary of the product, here with a part of its own.
+    let target = |purl: &str| {
+        format!(
+            r#"[{{"type":"application","name":"my-app","bom-ref":"bin",
+                "purl":"{purl}","components":[{part}]}}]"#
+        )
+    };
+    assert_eq!(
+        parts_of_my_app(&target(
+            "pkg:cargo/my-app@1.0.0?download_url=file://.#src/main.rs"
+        )),
+        own(&[("a", true), ("inner", false), ("part", true)])
+    );
+    // Another version, type or namespace is another package.
+    for purl in [
+        "pkg:cargo/my-app@1.0.1#src/main.rs",
+        "pkg:npm/my-app@1.0.0",
+        "pkg:cargo/x/my-app@1.0.0",
+        "pkg:cargo/my-app",
+    ] {
+        let expected = own(&[
+            ("a", true),
+            ("inner", false),
+            ("my-app", false),
+            ("part", true),
+        ]);
+        assert_eq!(parts_of_my_app(&target(purl)), expected, "{purl}");
+    }
+}
+
+#[test]
+fn a_part_with_another_version_than_its_purl_is_kept() {
+    let read = |fields: &str| {
+        let root = format!(
+            r#"{{"name":"app","version":"4.17.20","purl":"pkg:npm/lodash@4.17.20",
+                "components":[{{"purl":"pkg:npm/lodash@4.17.20#x",{fields}}}]}}"#
+        );
+        let (sbom, warnings) = parse(with_root(&root, "").as_bytes()).unwrap();
+        (sbom.components.len(), warnings)
+    };
+    let (kept, warnings) = read(r#""name":"openssl","version":"1.0.1""#);
+    assert_eq!((kept, warnings.len()), (1, 1));
+    assert_eq!(
+        warnings[0].message(),
+        "component `openssl`: version `1.0.1` differs from the package URL version `4.17.20`"
+    );
+    for fields in [
+        r#""name":"lodash-cli","version":"4.17.20""#,
+        r#""name":"lodash-cli""#,
+        r#""name":"lodash-cli","version":" ""#,
+        r#""name":"lodash-cli","version":"UNKNOWN""#,
+    ] {
+        assert_eq!(read(fields).0, 0, "{fields}");
+    }
+}
+
+#[test]
+fn a_part_with_the_bom_ref_of_the_product_is_not_the_product() {
+    let metadata = r#""metadata":{"component":{"name":"app","bom-ref":"root","components":[
+        {"name":"part","bom-ref":"root","purl":"pkg:npm/part@1"}]}}"#;
+    let components = r#""components":[{"name":"app","bom-ref":"root"}]"#;
+    let read = |fields: &[&str]| {
+        let json = format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6",{}}}"#,
+            fields.join(",")
+        );
+        let (sbom, warnings) = parse(json.as_bytes()).unwrap();
+        let components: Vec<(String, bool)> = (sbom.components.into_iter())
+            .map(|c| (c.name, c.is_product))
+            .collect();
+        (components, warnings.len())
+    };
+    let expected = vec![("app".to_owned(), true), ("part".to_owned(), false)];
+    // One warning: the part shares the `bom-ref`.
+    assert_eq!(read(&[metadata, components]), (expected.clone(), 1));
+    assert_eq!(read(&[components, metadata]), (expected, 1));
+    let alone = vec![("part".to_owned(), false)];
+    assert_eq!(read(&[metadata]), (alone, 1));
+}
+
+#[test]
+fn parts_of_the_product_have_the_limits_of_components() {
+    let list = nested(MAX_NESTING + 1);
+    let list = list.split_once("\"components\": ").unwrap().1;
+    let list = list.strip_suffix('}').unwrap();
+    let limited = |parts: &str, max_components| {
+        let json = with_root(&format!(r#"{{"name":"app","components":{parts}}}"#), "{}");
+        let limits = Limits {
+            max_components,
+            ..Limits::default()
+        };
+        Sbom::from_json_bytes_with_limits(json.as_bytes(), &limits)
+    };
+    assert!(limited("[{},{}]", 3).is_ok());
+    for (parts, limit) in [
+        ("[{},{},{}]", "components"),
+        (list, "levels of nested components"),
+    ] {
+        match limited(parts, if parts == list { 100 } else { 3 }) {
+            Err(Error::SbomTooLarge { what, .. }) => assert_eq!(what, limit),
+            other => unreachable!("{other:?}"),
+        }
+    }
+    for parts in ["5", "[5]", "{}", r#"[],"components":[]"#] {
+        let err = limited(parts, 3).unwrap_err();
+        assert!(matches!(err, Error::SbomInvalid { .. }), "{parts}: {err}");
+    }
+}
+
 #[test]
 fn an_invalid_product_purl_is_noted() {
     let json = with_root(
@@ -1641,6 +1796,7 @@ fn version_case_follows_the_purl_type() {
         "{\"name\": \"django\", \"version\": \"1.0RC1\", \"purl\": \"pkg:pypi/django@1.0RC1\"}",
         "{\"name\": \"flask\", \"version\": \"2.0RC1\", \"purl\": \"pkg:pypi/flask@2.0rc2\"}",
         "{\"name\": \"foo\", \"version\": \"1.0RC1\", \"purl\": \"pkg:npm/foo@1.0rc1\"}",
+        "{\"name\": \"rpm\", \"version\": \"0:5.1-2.el9\", \"purl\": \"pkg:rpm/redhat/rpm@5.1-2.el9?epoch=0\"}",
     ]);
     let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
     let versions: Vec<_> = sbom
@@ -1648,7 +1804,15 @@ fn version_case_follows_the_purl_type() {
         .iter()
         .map(|c| c.version.as_deref())
         .collect();
-    assert_eq!(versions, [Some("1.0RC1"), Some("2.0RC1"), Some("1.0RC1")]);
+    assert_eq!(
+        versions,
+        [
+            Some("1.0RC1"),
+            Some("2.0RC1"),
+            Some("1.0RC1"),
+            Some("0:5.1-2.el9")
+        ]
+    );
     let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
     assert_eq!(
         messages,

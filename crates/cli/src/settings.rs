@@ -30,8 +30,9 @@ pub struct Settings {
 /// Merges flags with the configuration file. A flag wins over the file;
 /// the file wins over the default.
 ///
-/// Fails if `--no-cache` meets offline mode from the file (the flags
-/// themselves conflict in clap): offline mode reads only the cache.
+/// Fails if `--no-cache` meets `--cache-dir` or offline mode, which reads
+/// only the cache. clap sees a conflict between flags only if both stand
+/// before the subcommand or both after it.
 pub fn resolve(args: &GlobalArgs, file: &Config) -> Result<Settings, CliError> {
     let offline_source = if args.offline {
         Some(OfflineSource::Flag)
@@ -43,6 +44,9 @@ pub fn resolve(args: &GlobalArgs, file: &Config) -> Result<Settings, CliError> {
     let offline = offline_source.is_some();
     if args.no_cache && offline {
         return Err(CliError::NoCacheOffline);
+    }
+    if args.no_cache && args.cache_dir.is_some() {
+        return Err(CliError::NoCacheWithCacheDir);
     }
     Ok(Settings {
         format: args
@@ -146,5 +150,11 @@ mod tests {
         };
         let err = resolve(&args, &offline_file).unwrap_err();
         assert!(matches!(err, CliError::NoCacheOffline), "{err}");
+        let with_dir = GlobalArgs {
+            cache_dir: Some(PathBuf::from("c")),
+            ..args
+        };
+        let err = resolve(&with_dir, &Config::default()).unwrap_err();
+        assert!(matches!(err, CliError::NoCacheWithCacheDir), "{err}");
     }
 }

@@ -39,8 +39,10 @@ pub enum CliError {
         /// The start of the argument, not escaped.
         start: String,
     },
-    /// `--no-cache` with offline mode from `hullmark.toml`.
+    /// `--no-cache` with offline mode, from the flag or `hullmark.toml`.
     NoCacheOffline,
+    /// `--no-cache` with `--cache-dir`.
+    NoCacheWithCacheDir,
     /// The command does not support the output format.
     FormatNotSupported(&'static str, &'static str),
     /// `--fail-on kev` was given, but the CISA KEV catalog is unavailable.
@@ -60,6 +62,8 @@ pub enum CliError {
         /// The last lines of the program's standard error, not escaped.
         stderr: Vec<String>,
     },
+    /// Syft ended normally, but its output is not an SBOM that can be read.
+    ToolOutput(hullmark_core::Error),
     /// The private working directory for an external program could not be
     /// created in the system temporary directory.
     ToolWorkdir(std::io::Error),
@@ -106,6 +110,9 @@ impl fmt::Display for CliError {
             Self::NoCacheOffline => {
                 f.write_str("--no-cache cannot be used in offline mode, which reads only the cache")
             }
+            Self::NoCacheWithCacheDir => {
+                f.write_str("--no-cache cannot be used together with --cache-dir")
+            }
             Self::NothingChecked => f.write_str(
                 "nothing could be checked: no component of the SBOM was looked up (see the warning above), so --fail-on cannot be decided",
             ),
@@ -122,6 +129,7 @@ impl fmt::Display for CliError {
             ),
             Self::ToolNotFound(tool) => write!(f, "`{tool}` was not found in PATH"),
             Self::ToolFailed { message, .. } => f.write_str(message),
+            Self::ToolOutput(err) => write!(f, "the output of Syft cannot be used: {err}"),
             Self::ToolWorkdir(source) => write!(
                 f,
                 "cannot create a working directory for syft in {}: {source}",
@@ -160,6 +168,8 @@ impl CliError {
             | Self::FormatNotSupported(..)
             | Self::NothingChecked
             | Self::NoCacheOffline
+            | Self::NoCacheWithCacheDir
+            | Self::ToolOutput(_)
             | Self::NoAnswers
             | Self::ReportOverAnswers(_)
             | Self::ToolNotFound(_)
@@ -216,7 +226,10 @@ impl CliError {
                 "use --format table, json or markdown (SARIF is available for `vulns`), or set another `format` in hullmark.toml"
             }
             Self::NoCacheOffline => {
-                "remove --no-cache, or remove `offline = true` from hullmark.toml (or pass another file with --config)"
+                "remove --no-cache, or turn off offline mode: remove --offline, or remove `offline = true` from hullmark.toml (or pass another file with --config)"
+            }
+            Self::NoCacheWithCacheDir => {
+                "remove one of them: with --no-cache, no cache directory is used"
             }
             Self::NothingChecked => {
                 "the warning gives the reasons; if versions or package URLs are missing, regenerate the SBOM (for example with `hullmark sbom generate`), or check that this is the SBOM you meant"
@@ -238,6 +251,9 @@ impl CliError {
             }
             Self::ToolFailed { .. } => {
                 "run `syft scan dir:<PATH> -o cyclonedx-json` yourself to see the full output"
+            }
+            Self::ToolOutput(_) => {
+                "run `syft scan dir:<PATH> -o cyclonedx-json` yourself to see the output, or create the SBOM with another tool and pass that file to `hullmark sbom inspect` or `hullmark vulns`"
             }
             Self::NotADirectory(_) => "pass the path of an existing directory",
             Self::OutputExists(_) => "pass --force to replace it, or choose another file",
@@ -268,8 +284,11 @@ impl CliError {
             Self::Core(E::SbomInvalid { .. }) => {
                 "check that the file is a complete CycloneDX or SPDX JSON document"
             }
+            Self::Core(E::SbomTooLarge { what: "bytes", .. }) => {
+                "check that this is the right file or directory; --max-size raises the size limit"
+            }
             Self::Core(E::SbomTooLarge { .. }) => {
-                "the SBOM exceeds a safety limit; check that this is the right file (--max-size raises the size limit)"
+                "this safety limit cannot be changed; check that the SBOM is the right one, or create a separate SBOM for each part of the product"
             }
             Self::Core(E::SbomUtf16) => {
                 "save the file as UTF-8, or write the SBOM with `hullmark sbom generate -o FILE` instead of `>`: Windows PowerShell 5.1 writes redirected output as UTF-16"
@@ -523,6 +542,15 @@ mod tests {
     }
 
     #[test]
+    fn only_the_size_limit_of_an_sbom_can_be_raised() {
+        let hint = |what| CliError::from(E::SbomTooLarge { what, limit: 1 }).hint();
+        assert!(hint("bytes").contains("--max-size"));
+        for what in ["components", "bytes of data kept in memory"] {
+            assert!(!hint(what).contains("--max-size"), "{what}");
+        }
+    }
+
+    #[test]
     fn http_status_hints() {
         let hint = |status, retry_after| {
             CliError::from(E::HttpStatus {
@@ -561,6 +589,8 @@ mod tests {
         assert_eq!(unknown.exit(), Exit::Usage);
         assert_eq!(CliError::NoCacheOffline.exit(), Exit::Usage);
         assert!(CliError::NoCacheOffline.report().contains("offline = true"));
+        assert!(CliError::NoCacheOffline.hint().contains("--offline"));
+        assert_eq!(CliError::NoCacheWithCacheDir.exit(), Exit::Usage);
         assert!(unknown.report().contains("HOME"));
         let io = CliError::from(E::CacheIo {
             path: PathBuf::from("cache"),

@@ -14,7 +14,7 @@ use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqA
 use super::read::{Builder, entry_cost};
 
 /// Reads `null` as the default value and anything else with the seed `S`,
-/// which reads an array.
+/// which reads an array or an object.
 pub(super) struct OrNull<S>(pub S);
 
 impl<'de, S> DeserializeSeed<'de> for OrNull<S>
@@ -37,7 +37,7 @@ where
     type Value = S::Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("an array or null")
+        f.write_str("an array, an object or null")
     }
 
     fn visit_unit<E: de::Error>(self) -> Result<S::Value, E> {

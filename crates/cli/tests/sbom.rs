@@ -152,8 +152,11 @@ fn inspect_escapes_names() {
 #[test]
 fn inspect_rejects_bad_input_with_2() {
     let dir = TestDir::new();
-    let cases: [(&[&str], &str); 4] = [
+    std::fs::write(dir.path("file.json"), "{}").unwrap_or_else(|e| unreachable!("{e}"));
+    let cases: [(&[&str], &str); 6] = [
         (&["sbom", "inspect", "missing.json"], "file not found"),
+        (&["sbom", "inspect", "file.json/x"], "file not found"),
+        (&["vulns", "file.json/x"], "file not found"),
         (&["sbom", "inspect", "."], "not a regular file"),
         (
             &["sbom", "inspect", "--max-size", "0", "x.json"],
@@ -416,6 +419,9 @@ mod fake_syft {
         let output = fake.run(&["sbom", "generate", "project", "-o", "no/sbom.json"]);
         assert_eq!(output.status.code(), Some(2));
         assert!(text(&output.stderr).contains("directory no does not exist"));
+        let output = fake.run(&["sbom", "generate", "project", "-o", "no/"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(text(&output.stderr).contains("choose a file name"));
         assert!(!fake.dir.path("argv.txt").exists());
     }
 
@@ -561,6 +567,14 @@ mod fake_syft {
         assert_eq!(output.status.code(), Some(2));
         assert!(text(&output.stderr).contains("invalid SBOM"));
         assert!(!fake.dir.path("sbom.json").exists());
+        let fake = Fake::new("echo '{}'");
+        for args in [&["sbom", "generate", "project"][..], &["vulns", "project"]] {
+            let output = fake.run(args);
+            assert_eq!(output.status.code(), Some(2));
+            let err = text(&output.stderr);
+            let start = "error: the output of Syft cannot be used: unsupported SBOM: neither";
+            assert!(err.starts_with(start), "{err}");
+        }
     }
 
     const GRADLE_WARNING: &str = "the SBOM lacks Gradle dependencies of build.gradle.kts, so `hullmark vulns` cannot check them: Syft needs a gradle.lockfile";
@@ -832,6 +846,14 @@ fn inspect_does_not_support_sarif() {
         .arg(fixture("npm.cdx-1.6.json"))
         .output()
         .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("`sbom` does not support --format sarif"));
+}
+
+#[test]
+fn generate_does_not_support_sarif() {
+    let dir = TestDir::new();
+    let output = dir.run(&["sbom", "generate", ".", "--format", "sarif"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output.stderr).contains("`sbom` does not support --format sarif"));
 }

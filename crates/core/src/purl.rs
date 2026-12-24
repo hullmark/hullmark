@@ -487,10 +487,19 @@ impl Purl {
     /// Whether `version` (from another field, such as an SBOM component's
     /// version) is this package URL's version after the type's
     /// normalisation: pypi, huggingface and vscode-extension versions are
-    /// compared case-insensitively, others exactly. `false` if this package
-    /// URL has no version.
+    /// compared case-insensitively, others exactly. An rpm version may have
+    /// the epoch in front (`0:5.1-2.el9`), where the package URL has it as
+    /// the qualifier `epoch` (none means 0); the epochs must be the same.
+    /// `false` if this package URL has no version.
     pub fn same_version(&self, version: &str) -> bool {
         self.version.as_deref().is_some_and(|own| {
+            if self.ty == "rpm"
+                && own != version
+                && let Some((epoch, version)) = version.split_once(':')
+            {
+                let own_epoch = self.qualifiers.get("epoch").map_or("0", String::as_str);
+                return own == version && own_epoch == epoch;
+            }
             let (_, _, lower_version) = case_rules(&self.ty);
             if lower_version {
                 own.eq_ignore_ascii_case(version)
@@ -908,6 +917,25 @@ mod type_tests {
         assert!(!same(&pypi, "1.0rc2"));
         assert!(same(&npm, "1.0RC1") && !same(&npm, "1.0rc1"));
         assert!(!same(&none, "1.0"));
+    }
+
+    #[test]
+    fn rpm_versions_may_have_the_epoch_in_front() {
+        let same = |purl: &str, version: &str| {
+            Purl::parse(&format!("pkg:rpm/redhat/bash@{purl}"))
+                .is_ok_and(|p| p.same_version(version))
+        };
+        assert!(same("5.1-2.el9?epoch=0", "0:5.1-2.el9"));
+        assert!(same("5.1-2.el9?arch=x86_64&epoch=1", "1:5.1-2.el9"));
+        assert!(same("5.1-2.el9", "0:5.1-2.el9"));
+        assert!(same("5.1-2.el9?epoch=1", "5.1-2.el9"));
+        assert!(same("1:5.1-2.el9", "1:5.1-2.el9"));
+        assert!(!same("5.1-2.el9?epoch=1", "0:5.1-2.el9"));
+        assert!(!same("5.1-2.el9", "1:5.1-2.el9"));
+        assert!(!same("5.1-2.el9?epoch=0", "0:5.1-3.el9"));
+        // Only rpm has the epoch apart from the version.
+        let deb = Purl::parse("pkg:deb/debian/bash@5.1?epoch=1");
+        assert!(deb.is_ok_and(|p| !p.same_version("1:5.1")));
     }
 
     #[test]

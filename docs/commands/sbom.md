@@ -30,15 +30,15 @@ How Syft is found and run:
 - With `--offline` (or `offline = true` in `hullmark.toml`), the other Syft features that use the network are turned off as well: `SYFT_ENRICH` is set to empty, and `SYFT_GOLANG_SEARCH_REMOTE_LICENSES`, `SYFT_JAVA_USE_NETWORK`, `SYFT_JAVA_RESOLVE_TRANSITIVE_DEPENDENCIES`, `SYFT_JAVASCRIPT_SEARCH_REMOTE_LICENSES` and `SYFT_PYTHON_SEARCH_REMOTE_LICENSES` to `false`. Syft does not use these for directory scans by default, unless your configuration turns them on.
 - Syft may run for up to 10 minutes; then it is stopped and the command exits with code 3. Processes that Syft started itself are not stopped.
 - If Syft fails, the command exits with code 3 and shows the last 20 lines of Syft's error output, with colour codes removed, control characters escaped and CI service messages broken up (see below).
-- The SBOM is read back with the same reader as `sbom inspect` before it is written. If it cannot be read (for example, it exceeds `--max-size`, 50 MiB by default), nothing is written. Problems found while reading it are printed as warnings.
+- The SBOM is read back with the same reader as `sbom inspect` before it is written. If it cannot be read (for example, it exceeds `--max-size`, 50 MiB by default), nothing is written and the command exits with code 2. Problems found while reading it are printed as warnings.
 
 Writing the file:
 
-- The directory of `FILE` must exist; this and an existing `FILE` are checked before Syft runs.
+- The directory of `FILE` must exist, and `FILE` must end in a file name (not `out/`); this and an existing `FILE` are checked before Syft runs.
 - The SBOM is written to a temporary file in the same directory, synced to disk and then moved into place, so `FILE` never holds partial output. The temporary file is removed on errors.
 - An existing `FILE` is never replaced without `--force`; the final step fails if `FILE` appeared while Syft was running. With `--force`, a regular file or a symbolic link is replaced, not rewritten in place: a symbolic link itself is replaced, not the file it points to, and a replaced regular file keeps its permissions. A directory or device is not replaced.
 - Without `-o`, the SBOM is printed to standard output as the same JSON value, with control and invisible characters and the `[` of CI service messages written as `\u` escapes, so that names from the project cannot affect the terminal or a CI log. Files get Syft's output unchanged.
-- The global `--format` option does not apply: the SBOM is always CycloneDX JSON, as produced by Syft.
+- The global `--format` option does not change the output: the SBOM is always CycloneDX JSON, as produced by Syft. `--format sarif` is an error (exit code 2), as for every command except `vulns`.
 
 ## What the SBOM may miss
 
@@ -71,7 +71,7 @@ No warning does not mean that the SBOM is complete:
 
 - Only the files in the table are looked at. There is no warning for `setup.py`, `setup.cfg`, `packages.config`, `PackageReference` in `Directory.Build.props`, `gems.rb` or Carthage. For Maven, Syft reads `pom.xml`, which names only direct dependencies.
 - The content of most lock files is not checked: an empty, damaged or outdated one goes unnoticed. For Swift, every package must be pinned by name; for requirements files and Gradle, see the next two points. A virtual environment (`.venv`, `venv`) can be outdated as well: it counts as soon as any package is installed in it.
-- One exact version is enough for a requirements file, although Syft skips its other entries. A requirements file without exact versions gets no warning if it contains a line of plain text. Files with `dev`, `docs`, `lint` or `test` as a word in the name do not count as lock files. Syft does not follow `-r`, and it reads an included file only if its name contains `requirements`.
+- One exact version is enough for a requirements file, although Syft skips its other entries. Exact means a single `name==version`: entries such as `name>=1,==1.5`, `name==1.*` and `name==$VERSION` do not count. A requirements file without exact versions gets no warning if it contains a line of plain text. Files with `dev`, `docs`, `lint` or `test` as a word in the name do not count as lock files. Syft does not follow `-r`, and it reads an included file only if its name contains `requirements`.
 - One `gradle.lockfile` with libraries of the app is enough for a whole Gradle build (a directory with a settings file). If only some of its app modules are locked, there is no warning about the others.
 - A package in a directory below a workspace root counts as part of the workspace, even if the workspace does not list it.
 - Directories such as `.git`, `node_modules`, `vendor`, `Pods`, `build`, `dist` and `target` are not searched, and symbolic links are not followed. Only a lock file may be a link: a relative one that points directly to a file in the scanned directory.
@@ -140,11 +140,13 @@ hullmark sbom inspect FILE [--max-size MIB]
 Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 
 - the format and its version;
-- the number of components, and how many there are per ecosystem (package URL type), most common first;
+- the number of components, and how many there are per ecosystem (package URL type), most common first (see below);
 - components without a package URL or without a version: the count and the first 10 names. `UNKNOWN`, which Syft writes when it finds no version, counts as no version;
 - the number of components without any license (often high for an SBOM from Syft, since most lock files contain no licenses);
 - the number of direct dependencies, or `unknown` if the SBOM does not say (see below);
 - warnings found while reading the SBOM.
+
+In CycloneDX, the parts of the product (`metadata.component.components`) count as components too, except those with the product's own package URL and version, as cargo-cyclonedx writes for binaries and libraries. A component listed twice counts twice: for example in both `metadata.component.components` and `components`, or, in an SBOM from Syft, a package found in two lock files.
 
 Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If there is no subject, or the subject is a directory and declares no dependencies, as in SBOMs that Syft creates for a directory, hullmark infers them from the dependency graph between the components. A directory is a CycloneDX component of type `file`, or in SPDX a described package with `primaryPackagePurpose` `FILE` or a described element that is not a package. The inference works like this:
 
@@ -250,7 +252,7 @@ $ hullmark --format markdown sbom inspect app.cdx.json
 | Code | When |
 |---:|---|
 | 0 | The SBOM was generated or inspected. |
-| 2 | Syft is not in `PATH`; the directory to scan does not exist; the directory of `FILE` does not exist; `FILE` exists without `--force`, or is a directory or device; the SBOM file does not exist or is not a regular file; the SBOM is invalid, unsupported or exceeds a limit. |
+| 2 | Syft is not in `PATH`; the directory to scan does not exist; the directory of `FILE` does not exist; `FILE` exists without `--force`, is a directory or device, or ends in a separator; the SBOM file does not exist or is not a regular file; the output of Syft is not an SBOM; the SBOM is invalid, unsupported or exceeds a limit. |
 | 3 | Syft could not be started, failed or timed out; a file could not be read or written. |
 
 See [exit codes](../exit-codes.md) for all commands.

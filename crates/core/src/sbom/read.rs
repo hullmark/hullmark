@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::ops::Range;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -192,11 +193,13 @@ impl Sbom {
     /// detected from the content: a top-level `bomFormat` of `CycloneDX`
     /// with a `specVersion`, or an `spdxVersion`. CycloneDX XML, SPDX
     /// tag-value, SPDX 3 and other formats are recognised but not
-    /// supported. Unknown fields
-    /// are ignored. Components that cannot be used (no name, name too long)
-    /// are skipped and invalid package URLs, versions, licenses and hashes
-    /// are dropped; each such problem gives a [`Warning`]. The result is
-    /// sorted with [`Sbom::sort`].
+    /// supported. Unknown fields are ignored. The parts of a CycloneDX
+    /// product (`metadata.component.components`) are components too, except
+    /// those with the product's own package URL (qualifiers and subpath
+    /// aside), unless they state another version. Components that cannot be
+    /// used (no name, name too long) are skipped and invalid package URLs,
+    /// versions, licenses and hashes are dropped; each such problem gives a
+    /// [`Warning`]. The result is sorted with [`Sbom::sort`].
     ///
     /// Direct dependencies are those the SBOM's subject (CycloneDX
     /// `metadata.component`, the only described SPDX package) declares. If
@@ -469,6 +472,9 @@ pub(super) struct Builder {
     /// The key of the product (CycloneDX `metadata.component.bom-ref`): the
     /// first component with this key is marked [`Component::is_product`].
     pub(super) product_key: Option<String>,
+    /// Which `components` are parts of the product (CycloneDX
+    /// `metadata.component.components`): they are never the product.
+    pub(super) product_parts: Range<usize>,
     /// Keys of direct dependencies; empty if the SBOM does not say.
     direct_keys: BTreeSet<String>,
     /// The graph between components, if it is read (see [`graph`]).
@@ -493,6 +499,7 @@ impl Builder {
             components: Vec::new(),
             keys: Vec::new(),
             product_key: None,
+            product_parts: 0..0,
             direct_keys: BTreeSet::new(),
             graph: None,
             retained: 0,
@@ -504,6 +511,11 @@ impl Builder {
             graph_dropped: false,
             fatal: None,
         }
+    }
+
+    /// The number of components added so far.
+    pub fn len(&self) -> usize {
+        self.components.len()
     }
 
     pub fn limits(&self) -> &Limits {
@@ -774,21 +786,22 @@ impl Builder {
             self.warn("the SBOM lists no components".to_owned());
         }
         // Like SPDX: only the first component with the product's key, in
-        // document order, is the product; others are checked.
+        // document order, is the product; others are checked, and so are
+        // parts of the product with its key.
         let mut sharing = 0usize;
         if let Some(product) = &self.product_key {
             let mut marked = false;
-            for (component, key) in self.components.iter_mut().zip(&self.keys) {
+            for (i, (component, key)) in self.components.iter_mut().zip(&self.keys).enumerate() {
                 if key.as_ref() == Some(product) {
-                    component.is_product = !marked;
-                    sharing += usize::from(marked);
-                    marked = true;
+                    component.is_product = !marked && !self.product_parts.contains(&i);
+                    sharing += usize::from(!component.is_product);
+                    marked |= component.is_product;
                 }
             }
         }
         if sharing > 0 {
             self.warn(format!(
-                "{sharing} components share the bom-ref of the product and are checked"
+                "{sharing} components share the bom-ref of the product; this does not exclude them from checks"
             ));
         }
         if self.suppressed > 0 {

@@ -11,7 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Deliberately not `#[non_exhaustive]`: callers match every case.
 #[derive(Debug)]
 pub enum ReadError {
-    /// Nothing exists at the path.
+    /// Nothing exists at the path, or a parent of it is not a directory.
     NotFound,
     /// The path is a symbolic link and links were not to be followed.
     Symlink,
@@ -69,7 +69,10 @@ pub(crate) fn read_limited_verified(
     };
     let before = match before {
         Ok(meta) => meta,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Err(ReadError::NotFound),
+        // `NotADirectory` for `file.json/x`; Windows reports `NotFound`.
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Err(ReadError::NotFound);
+        }
         Err(e) => return Err(ReadError::Io(e)),
     };
     if before.file_type().is_symlink() {
