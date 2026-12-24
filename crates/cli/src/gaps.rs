@@ -18,7 +18,7 @@ const NPM_DEV_ENV: &str = "SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES";
 /// `warning: `.
 pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) -> Vec<String> {
     let search = find_unlocked(dir);
-    let warnings = warnings(dir, &search);
+    let warnings = warnings(&search);
     for warning in &warnings {
         eprintln!("warning: {warning}");
     }
@@ -33,12 +33,13 @@ pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) -> Vec<String> {
     warnings
 }
 
-fn warnings(dir: &Path, search: &Search) -> Vec<String> {
+/// The warnings, without the path of the searched directory: they become part
+/// of reports that are published, and the path can be an absolute one.
+fn warnings(search: &Search) -> Vec<String> {
     let mut lines: Vec<String> = search.unlocked.iter().map(warning).collect();
     if !search.complete {
         lines.push(format!(
-            "{} was searched only in part for projects without a lock file (unreadable directory, or over a limit such as {MAX_ENTRIES} entries, {MAX_DEPTH} levels or {} MiB read); the SBOM may lack more dependencies",
-            escape_for_log_line(&dir.display().to_string()),
+            "the directory was searched only in part for projects without a lock file (unreadable directory, or over a limit such as {MAX_ENTRIES} entries, {MAX_DEPTH} levels or {} MiB read); the SBOM may lack more dependencies",
             MAX_READ / (1024 * 1024)
         ));
     }
@@ -145,10 +146,10 @@ mod tests {
             complete: true,
             npm_lock: false,
         };
-        assert!(warnings(Path::new("app"), &search).is_empty());
+        assert!(warnings(&search).is_empty());
         search.complete = false;
-        let lines = warnings(Path::new("app"), &search);
+        let lines = warnings(&search);
         assert_eq!(lines.len(), 1);
-        assert!(lines[0].starts_with("app was searched only in part"));
+        assert!(lines[0].starts_with("the directory was searched only in part"));
     }
 }

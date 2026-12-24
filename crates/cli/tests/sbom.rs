@@ -620,6 +620,37 @@ mod fake_syft {
         }
     }
 
+    /// Reports are published: they must not hold paths of this machine.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn vulns_reports_do_not_show_the_absolute_path() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(ONE_COMPONENT);
+        let project = fake.dir.path("project");
+        std::fs::write(project.join("Podfile"), "").unwrap();
+        // More levels than are searched; works for root too, unlike a
+        // directory without permissions.
+        std::fs::create_dir_all(project.join("d/".repeat(30))).unwrap();
+        let project = project.to_str().unwrap();
+        for format in ["json", "markdown", "sarif"] {
+            let args = ["--format", format, "vulns", project, "--offline"];
+            let output = fake.run(&[&args[..], &["--cache-dir", "c"]].concat());
+            let err = text(&output.stderr);
+            assert_eq!(output.status.code(), Some(0), "{err}");
+            let out = text(&output.stdout);
+            assert!(out.contains("searched only in part"), "{format}: {out}");
+            assert!(out.contains("CocoaPods dependencies of Podfile"), "{out}");
+            // Also not with the escapes of Markdown.
+            let dir = fake.dir.0.file_name().unwrap().to_str().unwrap();
+            for out in [&out, &out.replace('\\', "")] {
+                assert!(
+                    !out.contains(project) && !out.contains(dir),
+                    "{format}: {out}"
+                );
+            }
+        }
+    }
+
     #[test]
     #[allow(clippy::unwrap_used)]
     fn npm_projects_give_a_note_about_development_dependencies() {

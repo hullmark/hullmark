@@ -77,9 +77,8 @@ impl VulnReport {
 }
 
 /// Warnings for `invocations[0].toolExecutionNotifications`: dependencies
-/// that the SBOM lacks, how many
-/// components were checked, how many were not and why (in a fixed order),
-/// and an unavailable KEV catalog.
+/// that the SBOM lacks, how many components were checked, how many were not
+/// and why (in a fixed order), and an unavailable KEV catalog.
 fn notifications(report: &VulnReport) -> Vec<Value> {
     let t = &report.summary;
     let mut texts = report.sbom_gaps.clone();

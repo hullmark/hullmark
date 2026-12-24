@@ -28,6 +28,8 @@ pub const MAX_READ: u64 = 256 * 1024 * 1024;
 pub const MAX_PATHS: usize = 64 * 1024 * 1024;
 /// Names of Swift packages kept in one search.
 const MAX_SWIFT_NAMES: usize = 100_000;
+/// Components of the target of a symbolic link; each one is looked up.
+const MAX_LINK_COMPONENTS: usize = 64;
 /// Largest manifest that is parsed (1 MiB).
 const MAX_MANIFEST: u64 = 1024 * 1024;
 /// Largest lock file or Xcode project that is searched as text (16 MiB).
@@ -349,7 +351,9 @@ fn has_packages_installed(venv: &Path, entries_left: &mut usize) -> Option<bool>
             }
             for package in names(&dir)? {
                 let package = package.to_string_lossy();
-                let name = (package.strip_suffix(".dist-info")).and_then(|n| n.split('-').next());
+                let name = (package.strip_suffix(".dist-info"))
+                    .or_else(|| package.strip_suffix(".egg-info"))
+                    .and_then(|n| n.split('-').next());
                 if name.is_some_and(|n| !["pip", "setuptools", "wheel"].contains(&n)) {
                     return Some(true);
                 }
@@ -362,10 +366,15 @@ fn has_packages_installed(venv: &Path, entries_left: &mut usize) -> Option<bool>
 /// The file that the symbolic link `link` points to, relative to `root`, if
 /// it lies below `root`: Syft follows such links. Every step is checked
 /// before the next one, so that nothing outside `root` is touched; links to
-/// further links are not followed.
+/// further links are not followed, nor those with more than
+/// [`MAX_LINK_COMPONENTS`].
 fn link_target(root: &Path, link: &Path) -> Option<PathBuf> {
     let mut path = parent(link).to_path_buf();
-    for component in fs::read_link(root.join(link)).ok()?.components() {
+    let target = fs::read_link(root.join(link)).ok()?;
+    if target.components().count() > MAX_LINK_COMPONENTS {
+        return None;
+    }
+    for component in target.components() {
         match component {
             Component::CurDir => {}
             Component::ParentDir if path.pop() => {}
@@ -447,7 +456,8 @@ fn is_for_development(name: &str) -> bool {
 /// What a requirements file means for an SBOM from Syft.
 #[derive(PartialEq, Eq)]
 enum Requirements {
-    /// Names no packages, only options and local projects.
+    /// Names no packages, only options and local projects, or is a text
+    /// about requirements of another kind.
     Empty,
     /// Names packages, none with an exact version, or includes a file that
     /// Syft does not read: Syft takes none.
@@ -458,6 +468,9 @@ enum Requirements {
 
 fn requirements(text: &str) -> Requirements {
     let mut found = Requirements::Empty;
+    let mut is_prose = false;
+    // Syft joins lines that end in a backslash.
+    let text = text.replace("\\\r\n", " ").replace("\\\n", " ");
     for line in text.lines() {
         // Without the comment and the environment marker, which can hold a
         // `==` of its own.
@@ -477,13 +490,29 @@ fn requirements(text: &str) -> Requirements {
         if requirement.is_empty() || requirement.starts_with(['-', '.', '/']) {
             continue;
         }
+        if !is_requirement(requirement) {
+            is_prose = true;
+            continue;
+        }
         // Syft skips `==1.*`.
         if requirement.contains("==") && !requirement.contains(".*") {
             return Requirements::Pinned;
         }
         found = Requirements::Unpinned;
     }
-    found
+    if is_prose { Requirements::Empty } else { found }
+}
+
+/// Whether a line names a package: a URL, or a name followed by nothing, an
+/// extra, a version, a URL or an option. "The device shall start" does not.
+fn is_requirement(line: &str) -> bool {
+    let rest = line
+        .trim_start_matches(|c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    let after = rest.trim_start();
+    let is_end = after.is_empty()
+        || after.starts_with("--")
+        || after.starts_with(['[', '(', '<', '>', '=', '!', '~', '@']);
+    line.contains("://") || (rest.len() < line.len() && is_end)
 }
 
 fn parent(path: &Path) -> &Path {
@@ -563,7 +592,9 @@ impl Files {
                 (unsearched.range(dir..).next()).is_some_and(|d| d.starts_with(dir))
             }
             Manager::Swift => !unsearched.is_empty(),
-            Manager::Python => unsearched.contains(dir.join("requirements").as_path()),
+            Manager::Python => {
+                unsearched.contains(dir) || unsearched.contains(dir.join("requirements").as_path())
+            }
             _ => false,
         };
         let builds = self.gradle_builds();

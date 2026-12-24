@@ -655,23 +655,65 @@ fn a_virtual_environment_without_packages_covers_nothing() {
     );
     let windows = ("venv/Lib/site-packages/flask-3.0.0.dist-info/RECORD", "");
     check("venv-empty", &[project, windows], &[]);
+    for (info, expected) in [("flask-3.0.0", &[][..]), ("pip-24.0", &missing)] {
+        let info = format!("{site}/{info}.egg-info/PKG-INFO");
+        check("venv-empty", &[project, (&info, "")], expected);
+    }
 }
 
 #[test]
 fn looking_into_a_virtual_environment_counts_as_entries() {
-    let site = ".venv/lib/python3.13/site-packages";
-    let flask = format!("{site}/flask-3.0.0.dist-info/RECORD");
-    let files = [("requirements.txt", "flask\n"), (flask.as_str(), "")];
-    let project = Project::new("venv-limit", &files);
-    // Two entries in the root, `lib`'s and that of `site-packages`.
-    for entries in 0..=5 {
-        let limits = Limits {
-            entries,
-            ..Limits::default()
-        };
-        let search = find_with(&project.0, &limits);
-        assert_eq!(search.complete, entries >= 4, "{entries}");
-        assert_eq!(list(search), [], "{entries}");
+    // `.venv` comes before `requirements.txt` in the directory, `venv` after.
+    for venv in [".venv", "venv"] {
+        let flask = format!("{venv}/lib/python3.13/site-packages/flask-3.0.0.dist-info/RECORD");
+        let files = [("requirements.txt", "flask\n"), (flask.as_str(), "")];
+        let project = Project::new("venv-limit", &files);
+        // Two entries in the root, that of `lib` and that of `site-packages`.
+        for entries in 0..=5 {
+            let limits = Limits {
+                entries,
+                ..Limits::default()
+            };
+            let search = find_with(&project.0, &limits);
+            assert_eq!(search.complete, entries >= 4, "{venv} {entries}");
+            assert_eq!(list(search), [], "{venv} {entries}");
+        }
+    }
+}
+
+#[test]
+fn texts_about_other_requirements_are_not_packages() {
+    for (path, text) in [
+        (
+            "requirements/display.txt",
+            "Overview\n========\n\nThe device shall start within 5 seconds.\n",
+        ),
+        (
+            "system-requirements.txt",
+            "Windows 10 or later, 4 GB of memory\nmacOS\n",
+        ),
+        ("requirements/list.txt", "1. Display (main)\n- Buttons\n"),
+    ] {
+        check("prose", &[(path, text)], &[]);
+    }
+    let missing = [(Manager::Python, "requirements.txt", 0)];
+    for text in [
+        "flask\n",
+        "uvicorn[standard]\n",
+        "flask >= 1.0, < 3 ; python_version > '3.8'\n",
+        "flask (>=1.0)\n",
+        "flask ~=3.0 \\\n    --hash=sha256:a \\\n    --hash=sha256:b\n",
+        "flask --hash=sha256:a\n",
+        "flask @ https://example.org/flask.zip\n",
+        "git+https://example.org/flask.git@main#egg=flask\n",
+    ] {
+        check("prose", &[("requirements.txt", text)], &missing);
+    }
+    for text in [
+        "flask \\\n  ==1.0\n",
+        "flask==1.0 \\\r\n  --hash=sha256:a\r\n",
+    ] {
+        check("prose", &[("requirements.txt", text)], &[]);
     }
 }
 
@@ -767,5 +809,19 @@ fn links_in_a_virtual_environment_are_not_followed() {
         };
         symlink(target, &link).unwrap();
         assert_eq!(inside.search(), expected, "{link:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn links_with_very_long_targets_do_not_count() {
+    let project = Project::new("long-link", &[("a/package.json", NPM), ("a/real", "")]);
+    let link = project.0.join("a/yarn.lock");
+    // `../a/` is two components.
+    for (repeat, expected) in [(31, 0), (32, 1)] {
+        let _ = fs::remove_file(&link);
+        let target = format!("{}real", "../a/".repeat(repeat));
+        std::os::unix::fs::symlink(target, &link).unwrap();
+        assert_eq!(project.search().len(), expected, "{repeat}");
     }
 }
