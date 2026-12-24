@@ -27,6 +27,11 @@ use crate::syft;
 /// product is always listed in full, JSON lists everything.
 const NOT_CHECKED_SHOWN: usize = 5;
 
+/// Most bytes of a table with aligned columns. One very long cell, such as
+/// the names of thousands of components with the same package URL, would
+/// otherwise add its width to every row.
+const MAX_ALIGNED: usize = 16 * 1024 * 1024;
+
 #[derive(Debug, Args)]
 pub struct VulnsArgs {
     /// SBOM file (CycloneDX or SPDX JSON), or a directory to scan with Syft
@@ -163,7 +168,9 @@ fn check(
             Kev::Unavailable(&error)
         }
     };
-    let mut result = VulnReport::build(sbom, &report, kev);
+    let mut result = VulnReport::build(sbom, &report, kev)?;
+    // Its records can take as much memory as the result.
+    drop(report);
     // Warnings about the KEV catalog are part of the report, like those
     // about OSV.
     result.warnings.extend(warnings);
@@ -440,10 +447,16 @@ fn table(report: &VulnReport) -> String {
                 *w = (*w).max(cell.chars().count());
             }
         }
+        if widths.iter().sum::<usize>().saturating_mul(rows.len()) > MAX_ALIGNED {
+            widths = [0; 7];
+        }
         for row in &rows {
             let mut line = String::new();
             for (cell, width) in row.iter().zip(widths) {
-                let _ = write!(line, "{cell:<width$}  ");
+                line.push_str(cell);
+                // Not `{cell:<width$}`: it panics for a width over 65535.
+                let padding = width.saturating_sub(cell.chars().count()) + 2;
+                line.extend(std::iter::repeat_n(' ', padding));
             }
             let _ = writeln!(out, "{}", line.trim_end());
         }
