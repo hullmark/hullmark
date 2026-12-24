@@ -82,12 +82,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: x86_64-unknown-linux-musl,  os: ubuntu-24.04,     run: true }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, run: true }
-          - { target: aarch64-apple-darwin,       os: macos-15,         run: true }
-          # Cross-compiled on Apple silicon; the binary is not run.
-          - { target: x86_64-apple-darwin,        os: macos-15,         run: false }
-          - { target: x86_64-pc-windows-msvc,     os: windows-2025,     run: true }
+          - { target: x86_64-unknown-linux-musl,  os: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: aarch64-apple-darwin,       os: macos-15 }
+          - { target: x86_64-apple-darwin,        os: macos-15-intel }
+          - { target: x86_64-pc-windows-msvc,     os: windows-2025 }
     env:
       TARGET: ${{ matrix.target }}
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -133,7 +132,6 @@ jobs:
           fi
           RUSTFLAGS="$flags" cargo auditable build --release --locked -p hullmark --target "$TARGET"
       - name: Smoke test
-        if: matrix.run
         run: |
           set -euo pipefail
           out=$(./target/"$TARGET"/release/hullmark --version)
