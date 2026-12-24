@@ -107,6 +107,8 @@ jobs:
         if: ${{ !contains(matrix.target, 'windows') }}
         with:
           tool: cargo-auditable@0.7.7,cargo-audit@0.23.0
+          # Only downloads with a checksum in the pinned action.
+          fallback: none
       # install-action needs unzip, which the Windows runner does not have.
       - name: Install the cargo tools on Windows
         if: contains(matrix.target, 'windows')
