@@ -579,6 +579,44 @@ fn unknown_severity_is_noted_or_fails() {
     assert!(out.stderr.is_empty(), "{:?}", out.stderr);
 }
 
+/// A record with a severity for one package only: the other row is unknown,
+/// although the summary counts the record as high.
+#[test]
+fn the_note_counts_records_with_an_unknown_row() {
+    let fake = Fake::new();
+    let record = r#"{"id":"X-1","affected":[{"package":{"ecosystem":"npm","name":"a"},
+        "severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"}]}]}"#;
+    {
+        let mut replies = fake.replies.lock().unwrap();
+        let batch = br#"{"results":[{"vulns":[{"id":"X-1"}]},{"vulns":[{"id":"X-1"}]}]}"#;
+        replies.insert(QUERYBATCH_URL.to_owned(), (200, batch.to_vec()));
+        let body = record.as_bytes().to_vec();
+        replies.insert(format!("{VULNS_URL}X-1"), (200, body));
+    }
+    let dir = TempDir::new();
+    let file = dir.0.join("bom.cdx.json");
+    // The version of the package URL was looked up, not the one next to it.
+    let doc = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{},
+        {{"type":"library","name":"b","version":"9.9.9","purl":"pkg:npm/b@1.0.0"}}]}}"#,
+        from_purl("a", "pkg:npm/a@2.0.0")
+    );
+    std::fs::write(&file, doc).unwrap();
+    let argv = ["hullmark", "vulns", "x.json", "--fail-on", "critical"];
+    let out = check_argv(fake, &argv, &file);
+    assert!(
+        out.stdout
+            .contains("1 high, 0 medium, 0 low, 0 none, 0 unknown")
+    );
+    assert!(
+        (out.stderr.iter()).any(|l| l.starts_with("note: 1 OSV record with unknown severity")),
+        "{:?}",
+        out.stderr
+    );
+    let row = out.stdout.lines().find(|l| l.starts_with("b ")).unwrap();
+    assert!(row.contains(" 1.0.0 ") && !row.contains("9.9.9"), "{row}");
+}
+
 /// The most rows with small records that fit in a report: run alone, in
 /// release, to measure memory:
 /// `cargo test --release -p hullmark memory_report -- --ignored --nocapture`.

@@ -157,7 +157,7 @@ A note on standard error reports records that `critical`, `high` and `medium` ca
 note: 5 OSV records with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown
 ```
 
-These include every record for the Go standard library and records with only a CVSS v4 vector. For a Go project, add `--fail-on unknown`; otherwise a vulnerable standard library does not fail the job. Records of malicious packages (`MAL-*`) count as critical.
+These are, for example, records for the Go standard library and records with only a CVSS v4 vector. For a Go project, add `--fail-on unknown`; otherwise a vulnerable standard library does not fail the job. Records of malicious packages (`MAL-*`) count as critical.
 
 New vulnerabilities are published for code that has not changed, so run the check on a schedule as well as on every push.
 

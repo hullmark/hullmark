@@ -150,16 +150,13 @@ impl Severity {
         Self::from_entries(vulnerability.severity.iter())
     }
 
-    /// This severity of `vulnerability` as a whole or, if its level is
-    /// unknown, the one that the record gives for `package`.
-    fn for_package(&self, vulnerability: &Vulnerability, package: &LookedUp) -> Self {
+    /// This severity of the record as a whole or, if its level is unknown,
+    /// the one that the entries of the record for a package give.
+    fn for_package(&self, affected: &[&osv::Affected]) -> Self {
         if self.level != Level::Unknown {
             return self.clone();
         }
-        let entries: Vec<&osv::Severity> = affected_by(vulnerability, package)
-            .flat_map(|a| &a.severity)
-            .collect();
-        let own = Self::from_entries(entries.into_iter());
+        let own = Self::from_entries(affected.iter().flat_map(|a| &a.severity));
         if own.level != Level::Unknown || self.vector.is_none() {
             own
         } else {
@@ -189,6 +186,11 @@ impl Severity {
             cvss_version: cvss.map(|c| c.version),
             vector: cvss.map(|c| c.vector.to_owned()),
         }
+    }
+
+    /// Whether the record is about a malicious package.
+    pub fn is_malicious(&self) -> bool {
+        self.source == Some(SeveritySource::MaliciousPackage)
     }
 
     /// The score as text, such as `7.2`.
@@ -490,8 +492,9 @@ impl VulnReport {
             let known_exploited = kev_flag(v, kev);
             let record_cost = record_cost(v, &known_exploited);
             for package in (finding.packages.iter()).filter_map(|p| report.packages.get(*p)) {
-                let fixed = fixed_for(v, package);
-                let severity = record_severity.for_package(v, package);
+                let affected = affected_by(v, package);
+                let fixed = fixed_in(&affected);
+                let severity = record_severity.for_package(&affected);
                 budget.charge(
                     record_cost
                         + severity.vector.as_deref().map_or(0, text_cost)
@@ -798,22 +801,20 @@ fn same_package(package: &osv::Package, purl: &str) -> bool {
 }
 
 /// The entries of `v` for `package`.
-fn affected_by<'a>(
-    v: &'a Vulnerability,
-    package: &LookedUp,
-) -> impl Iterator<Item = &'a osv::Affected> {
-    (v.affected.iter()).filter(|a| {
-        (a.package.as_ref()).is_some_and(|p| package.queries.iter().any(|q| same_package(p, q)))
-    })
+fn affected_by<'a>(v: &'a Vulnerability, package: &LookedUp) -> Vec<&'a osv::Affected> {
+    let is_package = |p| package.queries.iter().any(|q| same_package(p, q));
+    (v.affected.iter())
+        .filter(|a| a.package.as_ref().is_some_and(is_package))
+        .collect()
 }
 
-/// The fixed versions in the `SEMVER` and `ECOSYSTEM` ranges for `package`
+/// The fixed versions in the `SEMVER` and `ECOSYSTEM` ranges of `affected`
 /// (`GIT` ranges name commits, not versions), in the order of the record,
-/// without duplicates; empty if the record names no range for it.
-fn fixed_for<'a>(v: &'a Vulnerability, package: &LookedUp) -> Vec<&'a str> {
+/// without duplicates.
+fn fixed_in<'a>(affected: &[&'a osv::Affected]) -> Vec<&'a str> {
     let mut fixed = Vec::new();
     let mut seen = BTreeSet::new();
-    let ranges = affected_by(v, package)
+    let ranges = (affected.iter())
         .flat_map(|a| &a.ranges)
         .filter(|r| matches!(r.kind.as_str(), "SEMVER" | "ECOSYSTEM"));
     for event in ranges.flat_map(|r| &r.events) {

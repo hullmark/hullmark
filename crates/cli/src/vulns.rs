@@ -1,7 +1,7 @@
 //! `hullmark vulns`: known vulnerabilities of the components of an SBOM,
 //! from OSV, with CISA KEV flags.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::IsTerminal;
 use std::path::{Component, Path, PathBuf};
@@ -10,9 +10,10 @@ use clap::{Args, ValueEnum};
 use hullmark_core::kev;
 use hullmark_core::net::{CACHE_PROBLEM, Client, cache_warnings};
 use hullmark_core::osv::{self, Options, SkipReason};
+use hullmark_core::purl::Purl;
 use hullmark_core::sbom::Sbom;
 use hullmark_core::vulns::{
-    FailOn, Kev, KevState, Level, Match, REASONS, SeveritySource, Verdict, VulnReport, reason_text,
+    FailOn, Kev, KevState, Level, Match, REASONS, Verdict, VulnReport, reason_text,
 };
 use hullmark_core::{
     OutputFormat, escape_for_log_line, escape_for_terminal, shown_name, shown_version,
@@ -209,7 +210,12 @@ fn check(
         }
         let levels = fail_on.iter().any(|f| *f != FailOn::Kev);
         let counted = fail_on.contains(&FailOn::Unknown);
-        let unknown = result.summary.unknown;
+        // Also records that have a severity for another package.
+        let unknown: BTreeSet<&str> = (result.findings.iter())
+            .filter(|m| m.withdrawn.is_none() && m.severity.level == Level::Unknown)
+            .map(|m| m.id.as_str())
+            .collect();
+        let unknown = unknown.len();
         if levels && !counted && unknown > 0 {
             let s = if unknown == 1 { "" } else { "s" };
             stderr.push(format!(
@@ -308,16 +314,22 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>, escape: fn(&str) -> String
 }
 
 /// The distinct names and versions of the components of `m`, without local
-/// paths and addresses.
-pub(crate) fn names_and_versions(m: &Match) -> (Vec<&str>, Vec<&str>) {
+/// paths and addresses. A version that differs from the package URL was not
+/// the one looked up: the one in the package URL is shown instead.
+pub(crate) fn names_and_versions(m: &Match) -> (Vec<&str>, Vec<String>) {
+    let purl = Purl::parse(&m.purl).ok();
+    let looked_up = |version: &str| match &purl {
+        Some(purl) if !purl.same_version(version) => purl.version().map(str::to_owned),
+        _ => shown_version(version).map(str::to_owned),
+    };
     let mut names: Vec<&str> = m.components.iter().map(|c| shown_name(&c.name)).collect();
-    let mut versions: Vec<&str> = (m.components.iter())
-        .filter_map(|c| c.version.as_deref().and_then(shown_version))
+    let mut versions: Vec<String> = (m.components.iter())
+        .filter_map(|c| c.version.as_deref().and_then(looked_up))
         .collect();
-    for list in [&mut names, &mut versions] {
-        list.sort_unstable();
-        list.dedup();
-    }
+    names.sort_unstable();
+    names.dedup();
+    versions.sort_unstable();
+    versions.dedup();
     (names, versions)
 }
 
@@ -326,7 +338,7 @@ pub(crate) fn names_and_versions(m: &Match) -> (Vec<&str>, Vec<&str>) {
 /// Only fixed text and checked CVSS versions.
 pub(crate) fn severity_cell(m: &Match) -> String {
     let s = &m.severity;
-    if s.source == Some(SeveritySource::MaliciousPackage) {
+    if s.is_malicious() {
         return format!("{} (malicious package)", s.level.name());
     }
     match (s.score_text(), s.cvss_version) {
@@ -437,7 +449,7 @@ fn table(report: &VulnReport) -> String {
         let (names, versions) = names_and_versions(m);
         rows.push([
             list(names, escape_for_log_line),
-            list(versions, escape_for_log_line),
+            list(versions.iter().map(String::as_str), escape_for_log_line),
             id_cell(m),
             list(m.aliases.iter().map(String::as_str), str::to_owned),
             severity_cell(m),

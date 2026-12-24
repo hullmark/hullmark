@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
-use super::{KevState, Level, Match, REASONS, SeveritySource, VulnReport, reason_text};
+use super::{KevState, Level, Match, REASONS, VulnReport, reason_text};
 use crate::osv::SkipReason;
 use crate::text::{escape_for_terminal, to_json_for_terminal};
 
@@ -158,7 +158,7 @@ fn notifications(report: &VulnReport) -> Vec<Value> {
 fn rule(m: &Match) -> Value {
     let summary = m.summary.as_deref().unwrap_or(&m.id);
     let mut properties = json!({"tags": ["security", "vulnerability"]});
-    let malicious = is_malicious(m).then(|| "10.0".to_owned());
+    let malicious = m.severity.is_malicious().then(|| "10.0".to_owned());
     if let Some(score) = m.severity.score_text().or(malicious) {
         properties["security-severity"] = Value::String(score);
     }
@@ -172,10 +172,6 @@ fn rule(m: &Match) -> Value {
     })
 }
 
-fn is_malicious(m: &Match) -> bool {
-    m.severity.source == Some(SeveritySource::MaliciousPackage)
-}
-
 fn help(m: &Match) -> String {
     let mut text = format!("{} (OSV)", m.id);
     if !m.aliases.is_empty() {
@@ -183,7 +179,7 @@ fn help(m: &Match) -> String {
     }
     match &m.severity.vector {
         Some(vector) => text.push_str(&format!(". Severity: {vector}.")),
-        None if is_malicious(m) => {
+        None if m.severity.is_malicious() => {
             text.push_str(". Severity: critical, because the package is malicious.");
         }
         None => text.push_str(". Severity: unknown."),
@@ -199,7 +195,7 @@ fn result(m: &Match, rule_index: usize, artifact_uri: &str) -> Value {
             .as_deref()
             .map_or(m.id.clone(), |s| format!("{}: {s}", m.id))
     );
-    if is_malicious(m) {
+    if m.severity.is_malicious() {
         text.push_str(". Malicious package");
     }
     if !m.fixed_versions.is_empty() {
