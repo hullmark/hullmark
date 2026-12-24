@@ -22,6 +22,14 @@ const MAX_DIFF_INPUT: u64 = 1024 * 1024;
 /// Directories other than the root where `check` finds a `SECURITY.md`.
 const OTHER_POLICY_DIRS: [&str; 2] = [".github", "docs"];
 
+/// Files other than `.well-known/security.txt` where `check` finds a
+/// `security.txt`.
+const OTHER_SECURITY_TXT: [&str; 3] = [
+    "security.txt",
+    "public/.well-known/security.txt",
+    "static/.well-known/security.txt",
+];
+
 #[derive(Debug, Args)]
 pub struct InitArgs {
     /// Directory to create the files in
@@ -125,8 +133,14 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
         }
     }
     if !quiet {
-        for name in other_policies(&args.dir) {
+        let policies = OTHER_POLICY_DIRS.map(|dir| format!("{dir}/SECURITY.md"));
+        for name in policies.iter().filter(|name| is_file(&args.dir, name)) {
             eprintln!("warning: there is already a security policy in {name}; keep only one");
+        }
+        for name in OTHER_SECURITY_TXT {
+            if is_file(&args.dir, name) {
+                eprintln!("warning: there is already another security.txt: {name}; keep only one");
+            }
         }
     }
     if args.dry_run {
@@ -185,7 +199,9 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
         }
         eprintln!("A \"Support period\" section for your README:");
     }
-    emit(drafts.support_period.as_bytes())
+    // The empty line keeps the heading on a line of its own when the output
+    // is appended to a README that does not end with a line break.
+    emit(format!("\n{}", drafts.support_period).as_bytes())
 }
 
 /// `init` has no option for the file names, so an existing file needs its
@@ -197,18 +213,18 @@ fn draft_error(e: CliError) -> CliError {
     }
 }
 
-/// The `SECURITY.md` files in [`OTHER_POLICY_DIRS`]. A link in place of the
+/// Whether `dir` has the file `name` (`/`-separated). A link in place of the
 /// file counts, but no link is followed, also not one of the directories.
-fn other_policies(dir: &Path) -> Vec<String> {
-    let found = |name: &&str| {
-        let parent = dir.join(name);
-        fs::symlink_metadata(&parent).is_ok_and(|meta| meta.is_dir())
-            && fs::symlink_metadata(parent.join("SECURITY.md"))
-                .is_ok_and(|meta| meta.is_file() || meta.is_symlink())
-    };
-    (OTHER_POLICY_DIRS.iter().filter(|name| found(name)))
-        .map(|name| format!("{name}/SECURITY.md"))
-        .collect()
+fn is_file(dir: &Path, name: &str) -> bool {
+    let (parents, file) = name.rsplit_once('/').unwrap_or(("", name));
+    let mut path = dir.to_path_buf();
+    for parent in parents.split('/').filter(|p| !p.is_empty()) {
+        path.push(parent);
+        if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_dir()) {
+            return false;
+        }
+    }
+    fs::symlink_metadata(path.join(file)).is_ok_and(|meta| meta.is_file() || meta.is_symlink())
 }
 
 /// Whether `.well-known` exists. A symbolic link there is refused, so that
@@ -258,22 +274,17 @@ mod tests {
 
     use super::*;
 
-    /// `init` looks for a policy where the rules of `check` do.
+    /// `init` looks for existing files where the rules of `check` do.
     #[test]
-    fn other_policies_are_where_check_looks() {
+    fn other_files_are_where_check_looks() {
         let rules = RuleSet::builtin().unwrap();
-        let root = "SECURITY.md".to_owned();
-        let mut seen = 0;
-        for rule in rules.rules() {
-            if let Some(Check::FileExists { paths }) = &rule.check
-                && paths.contains(&root)
-            {
-                let mut expected = vec![root.clone()];
-                expected.extend(OTHER_POLICY_DIRS.map(|dir| format!("{dir}/SECURITY.md")));
-                assert_eq!(paths, &expected, "{}", rule.id);
-                seen += 1;
-            }
+        let mut policy = vec!["SECURITY.md".to_owned()];
+        policy.extend(OTHER_POLICY_DIRS.map(|dir| format!("{dir}/SECURITY.md")));
+        let mut txt = vec![".well-known/security.txt".to_owned()];
+        txt.extend(OTHER_SECURITY_TXT.map(str::to_owned));
+        for (id, expected) in [("vuln.cvd-policy", policy), ("vuln.contact", txt)] {
+            let check = rules.get(id).and_then(|rule| rule.check.as_ref());
+            assert_eq!(check.map(Check::paths), Some(&expected[..]), "{id}");
         }
-        assert!(seen > 0);
     }
 }

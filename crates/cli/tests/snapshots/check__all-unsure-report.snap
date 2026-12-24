@@ -112,8 +112,8 @@ High severity first.
 
 ### Security updates free of charge, with advisory messages (`vuln.free-updates`, high severity)
 
-- Not answered. Question: Are security updates provided to all users without delay and free of charge (unless agreed otherwise with a business user for a tailor-made product), with a message that explains the issue and what users should do?
-- What the rule asks: Where security updates are available, manufacturers disseminate them without delay and free of charge (unless otherwise agreed with a business user for a tailor-made product), with advisory messages that give users the relevant information, including on actions to take.
+- Not answered. Question: Are security updates provided to all users without delay, with a message that explains the issue and what users should do, and free of charge (unless a price is agreed with a business user for a tailor-made product)?
+- What the rule asks: Where security updates are available, manufacturers disseminate them without delay, with advisory messages that give users the relevant information, including on actions to take, and free of charge. Only the price can be agreed otherwise, with a business user for a tailor-made product.
 - Evidence to keep: Licence or subscription terms on updates. Update notes.
 - Notes: Annex I Part II(8) requires security updates to be free of charge. Its only exception is an agreement with a business user for a tailor-made product; it does not mention licences or subscriptions. If you sell the product with an expiring licence or subscription, check how users who do not renew but keep using the product get security updates during the support period. Recital 60 and the Commission's FAQ on the CRA (`https://digital-strategy.ec.europa.eu/en/library/cyber-resilience-act-implementation-frequently-asked-questions`, version 1.4, entry 4.5.2, not binding, read on 2026-12-23) do not answer this, except for free and open-source software monetised only through paid support subscriptions, where the FAQ sets the support period equal to the active subscription. Otherwise they mention subscriptions only for the length of the support period: it can be shorter than five years for some software that can by nature only be offered by subscription, in particular where it becomes unavailable once the subscription expires, if it is expected to be in use for less than five years. Recital 64 repeats that security updates are provided free of charge. Under Article 13(10), where users can move to the latest version free of charge and without additional costs, older versions do not need their own fixes; the Commission guidance C/2026/6013 (not binding, footnote 19) adds that security updates for such earlier versions may then be offered for a fee.
 - See Regulation (EU) 2024/2847: Article 13(10), Annex I, Part II(8).
@@ -217,9 +217,9 @@ High severity first.
 
 ### Due diligence on components and reports upstream (`vuln.third-party-components`, medium severity)
 
-- Not answered. Question: Are third-party and open-source components assessed before they are integrated, and are vulnerabilities found in them reported, together with any fixes developed, to their manufacturers or maintainers?
-- What the rule asks: Manufacturers exercise due diligence when integrating third-party components, including free and open-source ones, report vulnerabilities they find in a component to the person or entity manufacturing or maintaining it, and share the fixes they develop.
-- Evidence to keep: Dependency selection policy. Record of reports and fixes sent upstream.
+- Not answered. Question: Are third-party and open-source components assessed before they are integrated, and are vulnerabilities found in them remediated in the product and reported, together with any fixes developed, to their manufacturers or maintainers?
+- What the rule asks: Manufacturers exercise due diligence when integrating third-party components, including free and open-source ones, report vulnerabilities they find in a component to the person or entity manufacturing or maintaining it, address and remediate them, and share the fixes they develop.
+- Evidence to keep: Dependency selection policy. Record of vulnerabilities found in components, how they were remediated, and the reports and fixes sent upstream.
 - Notes: Article 13(6): fixes are shared with the manufacturer or maintainer, where appropriate in a machine-readable format. Article 13(7): relevant cybersecurity aspects, including vulnerabilities and information from third parties, are documented and the risk assessment updated where applicable. The Commission guidance C/2026/6013 (not binding) adds cases in which an upstream report is not needed, for example when the maintainer already knows.
 - See Regulation (EU) 2024/2847: Article 13(5), Article 13(6), Article 13(7).
 
@@ -237,18 +237,18 @@ High severity first.
 - Vulnerability contact and single point of contact (`vuln.contact`): found `.well-known/security.txt`
 - Coordinated vulnerability disclosure policy (`vuln.cvd-policy`): found `SECURITY.md`
 
-## Answers that decide which rules apply
+## Answers about your product (not scored)
 
 - Product with digital elements: Not sure yet
 - Supplied in the course of a commercial activity: Not sure yet
 - Data connection to a device or network: Not sure yet
 - Made available on the EU market: Not sure yet
-- Open-source software steward: Not sure yet
 - National security, defence or identical spare part: Not sure yet
 - Sector law excluded from the CRA: Not sure yet
 - Only a remotely accessed service: Not sure yet
 - Microenterprise or small enterprise: Not sure yet
 - Your role for this product: Not sure yet
+- Open-source software steward: Not sure yet
 - Only units or versions already placed on the market before 11 December 2027: Not sure yet
 - Remote data processing (own backend): Not sure yet
 - Critical product (Annex IV): Not sure yet

@@ -177,6 +177,101 @@ fn file_contains_options() {
     assert!(dir.run(&check).passed.is_none());
 }
 
+/// Which lines are headings, as CommonMark has it.
+#[test]
+fn headings_in_comments_and_indented_code_do_not_count() {
+    let dir = TestDir::new();
+    let heading = contains_with(&["README.md"], "Support period", true, true);
+    for text in [
+        "   ## Support period\n",
+        "<!-- note -->\n## Support period\n",
+        "<!--\nnote\n-->\n## Support period\n",
+        "<!--\n```\n-->\n## Support period\n",
+        // Text before the marks: not a comment that hides the next line.
+        "Text <!--\n## Support period\n-->\n",
+        "`<!--` starts a comment\n## Support period\n",
+        // Not a fence, a comment or a heading, but code.
+        "    ```\n## Support period\n",
+        "    <!--\n## Support period\n",
+        "```\n<!--\n```\n## Support period\n",
+        // A fence in a list item, closed one space further in.
+        "1. a\n   ```\n   code\n    ```\n\n## Support period\n",
+        "- a\n\t```\n\tcode\n\t```\n\n## Support period\n",
+        // A fence that starts next to the list marker.
+        "- ```sh\n  code\n  ```\n\n## Support period\n",
+        "1. ```sh\n   code\n   ```\n\n## Support period\n",
+        "10) - ```\n      code\n      ```\n## Support period\n",
+        "-\t~~~\n\tcode\n\t~~~\n## Support period\n",
+        // A fence in a list item, closed further to the left.
+        "1. a\n\n    ```sh\n    code\n   ```\n\n## Support period\n",
+        "- a\n    ```\n    code\n  ```\n## Support period\n",
+        // The end of a list item ends what is open in it.
+        "- a\n  ```\n  code\n## Support period\n",
+        "- <!--\n## Support period\n",
+        "-\n## Support period\n",
+        // A byte order mark, and what may follow the marks.
+        "\u{feff}## Support period\n",
+        "\u{feff}<!-- note -->\n## Support period\n",
+        "#\tSupport period\n",
+        "###### Support period\n",
+    ] {
+        dir.write("README.md", text);
+        assert!(dir.run(&heading).passed.is_some(), "{text}");
+    }
+    for text in [
+        "<!--\n## Support period\n-->\n",
+        "<!-- draft\n\n## Support period\n\nUntil 2030.\n-->\n",
+        "  <!--\r\n## Support period\r\n-->\r\n",
+        "<!--\n## Support period\n",
+        "<!--\n--> ## Support period\n",
+        "<!-- ## Support period -->\n",
+        "    ## Support period\n",
+        "\t## Support period\n",
+        "  \t## Support period\n",
+        "```\n    ```\n## Support period\n```\n",
+        "- ```\n  ## Support period\n  ```\n",
+        "1. a\n\n   ```\n   ## Support period\n   ```\n",
+        "- a\n\n  <!--\n  ## Support period\n  -->\n",
+        "-     ```\n\n```\n## Support period\n```\n",
+        "\u{feff}```\n## Support period\n```\n",
+        "- ## Support period\n",
+        "#Support period\n",
+        "##2. Support period\n",
+        "####### Support period\n",
+    ] {
+        dir.write("README.md", text);
+        assert_eq!(
+            kinds(&dir.run(&heading)),
+            [ProblemKind::TextMissing],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn empty_files_do_not_count() {
+    let dir = TestDir::new();
+    let checks = [
+        exists(&["SECURITY.md"]),
+        contains(&["SECURITY.md"], "Contact:"),
+        contains_with(&["SECURITY.md"], "Support period", true, true),
+    ];
+    for text in ["", " \t\r\n\n", "\u{feff}", "\u{feff}\n\u{a0}\n"] {
+        dir.write("SECURITY.md", text);
+        for check in &checks {
+            assert_eq!(kinds(&dir.run(check)), [ProblemKind::Empty], "{text:?}");
+        }
+    }
+    // Only one problem, not also a list of missing fields.
+    dir.write("security.txt", "\n");
+    let txt = dir.run(&contains(&["security.txt"], "Contact:"));
+    assert_eq!(kinds(&txt), [ProblemKind::Empty]);
+    // Another file with content is enough.
+    dir.write("docs/SECURITY.md", "x");
+    let found = dir.run(&exists(&["SECURITY.md", "docs/SECURITY.md"]));
+    assert_eq!(found.passed.as_deref(), Some("docs/SECURITY.md"));
+}
+
 #[test]
 fn security_txt_must_be_valid() {
     let dir = TestDir::new();
@@ -826,4 +921,50 @@ fn not_applicable_without_a_risk_assessment_is_a_gap() {
             assert_eq!(gap.map(|i| i.status.clone()), expected, "{id}");
         }
     }
+}
+
+/// Notes are given for the answers of questions that apply or may apply.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn notes_of_the_given_answers() {
+    let dir = TestDir::new();
+    let repo = Repo::open(&dir.repo()).unwrap();
+    let rules = builtin();
+    let noted = |given: &Answers| -> Vec<(String, String)> {
+        readiness::evaluate(&rules, given, &repo, now())
+            .notes
+            .iter()
+            .map(|n| (n.rule.id.clone(), n.note.to_owned()))
+            .collect()
+    };
+    let mut given = answers(PAID_EU);
+    assert_eq!(noted(&given), []);
+    let role = "scope.manufacturer-role";
+    for (answer, article) in [("importer", "Article 19"), ("distributor", "Article 20")] {
+        given.insert(role.to_owned(), answer.to_owned());
+        let notes = noted(&given);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert_eq!(notes[0].0, role);
+        assert!(notes[0].1.contains(article), "{notes:?}");
+    }
+    // An open scope question: the role may matter, and no scored rule
+    // applies, so the note is needed here too.
+    given.remove("scope.eu-market");
+    assert_eq!(noted(&given).len(), 1);
+    given.insert("scope.eu-market".to_owned(), "no".to_owned());
+    assert_eq!(noted(&given), []);
+
+    let mut given = answers(PAID_EU);
+    for (question, article) in [
+        ("category.important-class-i", "Article 32(2)"),
+        ("category.important-class-ii", "Article 32(3)"),
+        ("category.critical", "Article 32(4)"),
+    ] {
+        given.insert(question.to_owned(), "yes".to_owned());
+        let notes = noted(&given);
+        let note = notes.iter().find(|(id, _)| id == question);
+        assert!(note.is_some_and(|(_, n)| n.contains(article)), "{notes:?}");
+        assert!(note.is_some_and(|(_, n)| n.contains("Article 32(5)")));
+    }
+    assert_eq!(noted(&given).len(), 3);
 }

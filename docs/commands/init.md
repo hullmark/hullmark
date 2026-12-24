@@ -34,6 +34,7 @@ wrote SECURITY.md
 wrote .well-known/security.txt
 7 placeholders to fill in: search for "[REPLACE:"
 A "Support period" section for your README:
+
 ## Support period
 
 We provide security updates for this product until at least
@@ -55,7 +56,7 @@ Preferred-Languages: en, de
 # Canonical: [REPLACE: https:// URL where this file is published]
 ```
 
-Status messages go to standard error; standard output has only the README section (and, with `--dry-run`, the diff before it), so `hullmark init -q >> README.md` appends the section.
+Status messages go to standard error; standard output has only the README section (and, with `--dry-run`, the diff before it), so `hullmark init -q >> README.md` appends the section. It starts with an empty line, so that the heading gets a line of its own even if the README does not end with a line break.
 
 ## Placeholders
 
@@ -83,7 +84,7 @@ RFC 9116 recommends signing `security.txt` with an OpenPGP cleartext signature, 
 
 - `SECURITY.md` and `.well-known/security.txt` are never replaced without `--force`. Both are checked before either is written, so if one exists nothing is written (exit code 2).
 - `SECURITY.md` is written first. If writing `security.txt` then fails (exit code 3), a `SECURITY.md` created by this run is removed again, and so is a `.well-known` directory created by this run if it is empty. A `SECURITY.md` replaced with `--force` stays replaced: the old content is not restored.
-- If there is already a `SECURITY.md` in `.github/` or `docs/`, a warning says so (not with `--quiet`), also with `--dry-run`. The files are created all the same; keep only one policy. Symbolic links are not followed.
+- If there is already a `SECURITY.md` in `.github/` or `docs/`, a warning says so (not with `--quiet`), also with `--dry-run`. The same goes for another `security.txt` where [`check`](check.md) looks for one: in the project directory itself, `public/.well-known/` or `static/.well-known/`. The files are created all the same; keep only one of each. Symbolic links are not followed.
 - Files are written like `sbom generate -o`: to a temporary file in the same directory, synced, then moved into place. With `--force`, a symbolic link at `SECURITY.md` or `security.txt` is itself replaced, not the file it points to, and a replaced regular file keeps its permissions. A directory in their place is not replaced.
 - If `.well-known` is a symbolic link, the command refuses to write through it (exit code 2). Create the files elsewhere with `--dir` and copy them if you need that layout. If `.well-known` is a file, the command stops with exit code 2 and asks you to rename or remove it.
 - `.well-known` is checked at the start and again just before `security.txt` is written. Someone who can change the directory between that check and the write could still redirect it; run `init` only in directories that other users cannot write to.
@@ -155,6 +156,7 @@ Standard output (run in the directory of the example above):
 +# Policy: [REPLACE: https:// URL of your SECURITY.md]
 +Preferred-Languages: en
  # Canonical: [REPLACE: https:// URL where this file is published]
+
 ## Support period
 
 We provide security updates for this product until at least

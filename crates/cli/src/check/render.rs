@@ -55,6 +55,7 @@ impl Style {
 pub fn terminal(rules: &RuleSet, report: &Report) -> String {
     let s = Style::Terminal;
     let mut out = format!("CRA readiness check\n\n{DISCLAIMER}\n\n{}\n", score(report));
+    notes(&mut out, report, s);
     overrides(&mut out, rules, s, "");
     let _ = match report.gaps.len() {
         0 => writeln!(out, "\nGaps (0)"),
@@ -97,7 +98,7 @@ pub fn terminal(rules: &RuleSet, report: &Report) -> String {
             let _ = writeln!(out, "  {}: {}", s.code(&rule.id), s.esc(&rule.title));
         }
     }
-    let _ = writeln!(out, "\nAnswers that decide which rules apply:");
+    let _ = writeln!(out, "\nAnswers about your product (not scored):");
     for c in &report.context {
         let _ = writeln!(
             out,
@@ -117,6 +118,7 @@ pub fn markdown(rules: &RuleSet, report: &Report) -> String {
         "# CRA readiness report\n\n> {DISCLAIMER}\n\n## Summary\n\n{}\n",
         score(report)
     );
+    notes(&mut out, report, s);
     overrides(&mut out, rules, s, "- ");
     out.push_str("\n## Gaps\n\n");
     out.push_str(if report.gaps.is_empty() {
@@ -171,7 +173,7 @@ pub fn markdown(rules: &RuleSet, report: &Report) -> String {
             let _ = writeln!(out, "- {} ({})", s.esc(&rule.title), s.code(&rule.id));
         }
     }
-    let _ = writeln!(out, "\n## Answers that decide which rules apply\n");
+    let _ = writeln!(out, "\n## Answers about your product (not scored)\n");
     for c in &report.context {
         let _ = writeln!(
             out,
@@ -217,6 +219,20 @@ fn score(report: &Report) -> String {
         n => format!(" {n} rules do not apply, based on your answers."),
     });
     text
+}
+
+/// What the answers mean beyond the score, such as duties that the
+/// checklist does not cover.
+fn notes(out: &mut String, report: &Report, s: Style) {
+    if !report.notes.is_empty() {
+        let _ = writeln!(out, "\nNotes on your answers:");
+    }
+    for n in &report.notes {
+        let _ = match s {
+            Style::Terminal => writeln!(out, "  {}: {}", s.code(&n.rule.id), s.esc(n.note)),
+            Style::Markdown => writeln!(out, "- {}: {}", s.esc(&n.rule.title), s.esc(n.note)),
+        };
+    }
 }
 
 /// Rules that are not built in, so that changed content is visible.
@@ -393,7 +409,10 @@ fn gap_lines(rules: &RuleSet, item: &Item, s: Style) -> Vec<String> {
                     ProblemKind::Empty | ProblemKind::OtherXml | ProblemKind::SbomUnusable(_)
                 )
             });
-            lines.extend(create.map(|p| sbom_hint(p.path == SBOM_NAME, s)));
+            lines.extend(create.and_then(|p| match rule.check.as_ref()? {
+                Check::Sbom { .. } => Some(sbom_hint(p.path == SBOM_NAME, s)),
+                check => tool_hint(check, s),
+            }));
             lines
         }
         Status::MetByAnswer(_) | Status::MetByCheck(_) => Vec::new(),
@@ -424,6 +443,21 @@ impl<'a> Needle<'a> {
             format!("a Markdown heading that starts with {text} (for example {example})")
         } else {
             text
+        }
+    }
+
+    /// The message for a file that is empty or lacks the text; `None` for
+    /// other problems.
+    fn missing_from(&self, kind: &ProblemKind, s: Style) -> Option<String> {
+        let text = self.describe(s);
+        let verb = if self.heading { "have" } else { "contain" };
+        match kind {
+            ProblemKind::TextMissing if self.heading => Some(format!(
+                "does not {verb} {text}; headings in code blocks and HTML comments do not count"
+            )),
+            ProblemKind::TextMissing => Some(format!("does not {verb} {text}")),
+            ProblemKind::Empty => Some(format!("the file is empty; it should {verb} {text}")),
+            _ => None,
         }
     }
 }
@@ -463,13 +497,8 @@ fn sbom_hint(replace: bool, s: Style) -> String {
 
 /// One problem of a file; `needle` is what a `file_contains` check looks for.
 fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
-    if let (ProblemKind::TextMissing, Some(needle)) = (&p.kind, needle) {
-        let verb = if needle.heading {
-            "does not have"
-        } else {
-            "does not contain"
-        };
-        return format!("{}: {verb} {}", s.code(&p.path), needle.describe(s));
+    if let Some(what) = needle.and_then(|n| n.missing_from(&p.kind, s)) {
+        return format!("{}: {what}", s.code(&p.path));
     }
     let what = match &p.kind {
         ProblemKind::Placeholder => {
@@ -477,7 +506,7 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
                 .to_owned()
         }
         ProblemKind::TextMissing => "does not contain the expected text".to_owned(),
-        ProblemKind::SecurityTxt(problem) => format!("security.txt: {problem}"),
+        ProblemKind::SecurityTxt(problem) => problem.to_string(),
         ProblemKind::OutsideRepository => {
             "a symbolic link that leads outside the project, not followed".to_owned()
         }
@@ -538,6 +567,7 @@ mod tests {
             unknown: vec![rule; n],
             not_applicable: n,
             context: Vec::new(),
+            notes: Vec::new(),
         };
         let one = score(&report(1));
         assert!(one.contains(" 1 more rule may apply,"), "{one}");

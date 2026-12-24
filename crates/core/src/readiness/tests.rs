@@ -152,6 +152,7 @@ fn report(gaps: usize, met: usize, unknown: usize) -> Report<'static> {
             unknown: Vec::new(),
             not_applicable: 0,
             context: Vec::new(),
+            notes: Vec::new(),
         };
     };
     let item = |status: Status| Item { rule, status };
@@ -163,6 +164,7 @@ fn report(gaps: usize, met: usize, unknown: usize) -> Report<'static> {
         unknown: vec![rule; unknown],
         not_applicable: 0,
         context: Vec::new(),
+        notes: Vec::new(),
     }
 }
 

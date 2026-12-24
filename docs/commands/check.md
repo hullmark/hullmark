@@ -45,7 +45,14 @@ The file is read as untrusted input: at most 256 KiB, UTF-8 TOML. An unknown que
 
 ## Score
 
-Rules are scored if they are automatic checks or questions about an obligation (questions with `met_by` in the rule schema). Scope and category questions only decide which rules apply; the report lists their answers.
+Rules are scored if they are automatic checks or questions about an obligation (questions with `met_by` in the rule schema). Scope and category questions are not scored; the report lists their answers. Most scope questions decide which rules apply. The questions about open-source software stewards, remote data processing, enterprise size and the category (important or critical product) do not change the score.
+
+Some answers come with a note, which the report prints right after the score:
+
+- The checklist covers only the duties of manufacturers. For importers, distributors and open-source software stewards, the note says that they have duties of their own (Articles 19, 20 and 24), which are not checked.
+- For important and critical products, the note names the conformity assessment procedures of Article 32.
+
+How the score is counted:
 
 - **Y**, the applicable rules: scored rules that apply given your answers. Rules that do not apply are counted separately.
 - **X**, the met rules: checks that pass, and questions whose answer is one of the answers that count as met. For the built-in rules that is "Yes"; for the support period, a documented period that matches the expected time of use (at least five years, or shorter for a shorter expected use). An answer that a requirement, or a part of it, does not apply counts only if the risk assessment question is answered "Yes"; otherwise it is a gap that says so. "Partly", "No", "Planned", "Not sure yet" and unanswered questions are gaps.
@@ -65,6 +72,7 @@ Checks look for files in the project directory:
 A file counts only if:
 
 - it is a regular file inside the project, of at most 1 MiB (50 MiB for an SBOM). Symbolic links are followed only while they stay inside; other links are reported and not read. On Linux this is also checked for the opened file through `/proc`: without `/proc`, for example in some containers, no file counts, and the report says why.
+- it is not empty or only whitespace.
 - it has no `[REPLACE:` placeholder left from [`hullmark init`](init.md): a draft that is not filled in is a gap. SBOMs are not searched for it.
 - it contains the text the check looks for: a `Contact:` field, or a Markdown heading that starts with "Support period", both in any letter case. The [rule schema](../../rules/schema.md#check) describes how headings are matched. The check does not read what the support period section says, for example whether it gives the end date with month and year, which Article 13(19) asks for.
 - a `security.txt` passes the format checks of RFC 9116. An `Expires` more than a year ahead and an OpenPGP signature (not checked) are only warnings.

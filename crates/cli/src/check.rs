@@ -175,7 +175,13 @@ fn ask(rules: &RuleSet, mut input: impl BufRead, mut err: impl Write) -> Result<
                 answers.insert(rule.id.clone(), answer.id.clone());
                 break;
             }
-            write_prompt(&mut err, "Please type the number of an answer.\n")?;
+            let ids: Vec<&str> = rule.answers.iter().map(|a| a.id.as_str()).collect();
+            let help = format!(
+                "Please type the number (1-{}) or the id ({}) of an answer.\n",
+                ids.len(),
+                escape_for_terminal(&ids.join(", "))
+            );
+            write_prompt(&mut err, &help)?;
         }
     }
     Ok(answers)
@@ -251,7 +257,8 @@ mod tests {
         );
         assert!(prompts.starts_with("\n[1/"), "{prompts}");
         assert!(prompts.ends_with("(Enter to skip): \n"), "{prompts}");
-        assert!(prompts.contains("Please type the number of an answer."));
+        let help = "Please type the number (1-3) or the id (yes, no, unsure) of an answer.\n";
+        assert_eq!(prompts.matches(help).count(), 1, "{prompts}");
         assert!(prompts.contains("  3) Not sure yet\n"));
     }
 

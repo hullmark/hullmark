@@ -72,7 +72,7 @@ pub enum ProblemKind {
     /// Larger than the limit, given in bytes: [`MAX_CHECKED_FILE_SIZE`], or
     /// [`MAX_CHECKED_SBOM_SIZE`] for an `sbom` check.
     TooLarge(u64),
-    /// An SBOM file with no content.
+    /// A file with no content, or only whitespace.
     Empty,
     /// An SBOM that cannot be read; the reader's message, already escaped
     /// and shortened.
@@ -124,13 +124,14 @@ impl Repo {
     ///
     /// A file counts only if it is a regular file of at most
     /// [`MAX_CHECKED_FILE_SIZE`] inside the repository (symbolic links are
-    /// followed only while they stay inside), does not contain the
-    /// placeholder `[REPLACE:`, contains the text of a `file_contains`
-    /// check (with its `ignore_case` option; with `heading`, at the start of
-    /// a Markdown heading outside fenced code blocks), and, if it is named
-    /// `security.txt`, passes [`security_txt::validate`]; `Expires` more
-    /// than a year ahead and a signed file are only warnings. Problems are
-    /// returned in the result, not as errors.
+    /// followed only while they stay inside), is not empty or blank, does
+    /// not contain the placeholder `[REPLACE:`, contains the text of a
+    /// `file_contains` check (with its `ignore_case` option; with `heading`,
+    /// at the start of a Markdown heading outside code blocks and HTML
+    /// comments), and, if it is named `security.txt`, passes
+    /// [`security_txt::validate`]; `Expires` more than a year ahead and a
+    /// signed file are only warnings. Problems are returned in the result,
+    /// not as errors.
     ///
     /// For an `sbom` check, the file may have up to [`MAX_CHECKED_SBOM_SIZE`]
     /// bytes and only has to be an SBOM that
@@ -328,31 +329,77 @@ impl Needle<'_> {
         if !self.heading {
             return contains(bytes, self.text, self.ignore_case);
         }
-        // The character and length of the code fence we are in.
-        let mut fence: Option<(u8, usize)> = None;
+        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+        // The columns where the text of the open list items starts, and the
+        // block that hides the lines we are in.
+        let mut items: Vec<usize> = Vec::new();
+        let mut hidden = None;
         for line in bytes.split(|&b| b == b'\n') {
-            let line = line.trim_ascii_start();
-            let mark = line.first().copied().unwrap_or_default();
-            let run = line.iter().take_while(|&&b| b == mark).count();
-            if matches!(mark, b'`' | b'~') && run >= 3 {
-                let rest = &line[run..];
-                match fence {
-                    Some((m, n)) if m == mark && run >= n && rest.trim_ascii().is_empty() => {
-                        fence = None;
-                        continue;
-                    }
-                    // Backquotes later in the line: inline code, not a fence.
-                    None if mark == b'~' || !rest.contains(&b'`') => {
-                        fence = Some((mark, run));
-                        continue;
-                    }
-                    _ => {}
-                }
+            let indent = indentation(line, 0);
+            let (mut column, mut line) = (indent, line.trim_ascii_start());
+            // Text further to the left ends a list item and what is in it.
+            while !line.is_empty() && items.last().is_some_and(|&at| column < at) {
+                items.pop();
+                hidden = None;
             }
-            if fence.is_some() || !line.starts_with(b"#") {
+            let mut item = items.last().copied().unwrap_or(0);
+            match hidden {
+                Some(Hidden::Comment) => {
+                    if contains(line, b"-->", false) {
+                        hidden = None;
+                    }
+                    continue;
+                }
+                Some(Hidden::Fence(mark, length)) => {
+                    let (run, rest) = marks(line, mark);
+                    if run >= length && column < item + 4 && rest.trim_ascii().is_empty() {
+                        hidden = None;
+                    }
+                    continue;
+                }
+                None => {}
+            }
+            while column < item + 4
+                && let Some(marker) = list_marker(line)
+            {
+                let end = column + marker;
+                column = indentation(&line[marker..], end);
+                line = line[marker..].trim_ascii_start();
+                // An empty item, or one that starts with indented code.
+                let far = line.is_empty() || column > end + 4;
+                item = if far { end + 1 } else { column };
+                items.push(item);
+            }
+            // An indented code block.
+            if column >= item + 4 {
                 continue;
             }
-            let title = heading_title(line);
+            // As in CommonMark, a comment hides the lines after it only if
+            // it starts its line.
+            if line.starts_with(b"<!--") {
+                if !contains(line, b"-->", false) {
+                    hidden = Some(Hidden::Comment);
+                }
+                continue;
+            }
+            let mark = line.first().copied().unwrap_or_default();
+            let (run, rest) = marks(line, mark);
+            // Backquotes later in the line: inline code, not a fence.
+            if run >= 3 && (mark == b'~' || mark == b'`' && !rest.contains(&b'`')) {
+                hidden = Some(Hidden::Fence(mark, run));
+                continue;
+            }
+            // Headings next to a list marker or far to the right in a list do
+            // not count.
+            if mark != b'#'
+                || run > 6
+                || column != indent
+                || indent >= 4
+                || !matches!(rest.first(), Some(b' ' | b'\t'))
+            {
+                continue;
+            }
+            let title = without_number(rest.trim_ascii_start());
             let starts = title.get(..self.text.len()).is_some_and(|head| {
                 if self.ignore_case {
                     head.eq_ignore_ascii_case(self.text)
@@ -368,19 +415,63 @@ impl Needle<'_> {
     }
 }
 
-/// The text of a heading line without the `#` marks, spaces and a leading
-/// number such as `2.` or `2.1`.
-fn heading_title(line: &[u8]) -> &[u8] {
-    let rest = line.trim_ascii_start();
-    let rest = &rest[rest.iter().take_while(|&&b| b == b'#').count()..];
-    let rest = rest.trim_ascii_start();
-    let number = rest
+/// What hides the lines of a Markdown text that look like headings.
+enum Hidden {
+    /// An HTML comment.
+    Comment,
+    /// A fenced code block, with the character and length of its fence.
+    Fence(u8, usize),
+}
+
+/// How often `mark` is repeated at the start of a line, and what follows.
+fn marks(line: &[u8], mark: u8) -> (usize, &[u8]) {
+    let run = line.iter().take_while(|&&b| b == mark).count();
+    (run, &line[run..])
+}
+
+/// The column after the spaces and tabs at the start of `text`, which itself
+/// starts at `column`. Tab stops are every four columns.
+fn indentation(text: &[u8], column: usize) -> usize {
+    text.iter()
+        .take_while(|b| matches!(b, b' ' | b'\t'))
+        .fold(column, |at, &b| match b {
+            b'\t' => (at / 4 + 1) * 4,
+            _ => at + 1,
+        })
+}
+
+/// The length of a list marker (`-`, `*`, `+`, `1.` or `1)`) at the start of
+/// a line.
+fn list_marker(line: &[u8]) -> Option<usize> {
+    let digits = line.iter().take_while(|b| b.is_ascii_digit()).count();
+    let marks: &[u8] = match digits {
+        0 => b"-*+",
+        1..=9 => b".)",
+        _ => return None,
+    };
+    let after = line.get(digits + 1);
+    (line.get(digits).is_some_and(|b| marks.contains(b))
+        && after.is_none_or(u8::is_ascii_whitespace))
+    .then_some(digits + 1)
+}
+
+/// Whether a file has no content besides whitespace and byte order marks.
+fn is_blank(bytes: &[u8]) -> bool {
+    String::from_utf8_lossy(bytes)
+        .chars()
+        .all(|c| c.is_whitespace() || c == '\u{feff}')
+}
+
+/// A heading's text without a leading number such as `2.` or `2.1`.
+fn without_number(text: &[u8]) -> &[u8] {
+    let number = text
         .iter()
         .take_while(|&&b| b.is_ascii_digit() || b == b'.')
         .count();
-    match rest.get(..number) {
-        Some(n) if n.first().is_some_and(u8::is_ascii_digit) => rest[number..].trim_ascii_start(),
-        _ => rest,
+    if text.first().is_some_and(u8::is_ascii_digit) {
+        text[number..].trim_ascii_start()
+    } else {
+        text
     }
 }
 
@@ -391,6 +482,9 @@ fn examine(
     needle: Option<&Needle>,
     now: SystemTime,
 ) -> (Vec<ProblemKind>, Vec<ProblemKind>) {
+    if is_blank(bytes) {
+        return (vec![ProblemKind::Empty], Vec::new());
+    }
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
     if contains(bytes, PLACEHOLDER.as_bytes(), false) {
         errors.push(ProblemKind::Placeholder);
