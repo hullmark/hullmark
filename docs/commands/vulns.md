@@ -105,7 +105,7 @@ The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails
 
 Other errors: an SBOM that cannot be read exits with 2; a failed OSV lookup (network error, an error status, a response that cannot be parsed or exceeds a limit, data missing from the cache in offline mode) exits with 3, and nothing is printed on standard output. See [exit codes](../exit-codes.md).
 
-The report is limited to 64 MiB of data in memory. It lists every vulnerability with every component it affects, so an SBOM that repeats a vulnerable package URL thousands of times can exceed the limit. Then `vulns` exits with 3 instead of printing part of the findings. Remove the repeated components, or split the SBOM and check the parts. A report with 5,000 findings normally stays well below the limit.
+The report is limited to 64 MiB of data in memory. It lists every vulnerability with every component it affects, so an SBOM that repeats a vulnerable package URL thousands of times can exceed the limit. Then `vulns` exits with 3 instead of printing part of the findings. Remove the repeated components, or split the SBOM and check the parts. A report with 5,000 findings normally stays well below the limit. A table that would take more than 16 MiB with aligned columns is printed without alignment.
 
 ## Warnings
 

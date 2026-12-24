@@ -167,7 +167,8 @@ pub enum Error {
 
     /// A lookup in OSV exceeds a limit that depends on the size of the SBOM
     /// rather than on a single response: too many pages, vulnerabilities,
-    /// matches or kept data (see the `MAX_*` constants in [`crate::osv`]).
+    /// matches or kept data (see the `MAX_*` constants in [`crate::osv`]), or
+    /// a report over [`crate::vulns::MAX_REPORT_BYTES`].
     #[error("the OSV lookup exceeds a limit: {message}")]
     OsvLimit {
         /// Which limit.

@@ -503,10 +503,7 @@ fn a_report_over_the_limit_is_an_error() {
         let (sbom, report) = large(records, purls, components);
         let err = VulnReport::build(&sbom, &report, Kev::Unavailable("x")).unwrap_err();
         assert!(matches!(err, Error::OsvLimit { .. }), "{err}");
-        assert!(
-            err.to_string().contains("more than 67108864 bytes"),
-            "{err}"
-        );
+        assert!(err.to_string().contains("more than 64 MiB"), "{err}");
     }
 }
 
@@ -524,7 +521,7 @@ fn a_large_ordinary_report_is_within_the_limit() {
 }
 
 #[test]
-fn everything_copied_into_the_report_is_counted() {
+fn findings_and_skipped_components_are_counted() {
     let text = |len: usize| 32 + len;
     let item = |len: usize| size_of::<String>() + text(len);
     let sbom = Sbom {

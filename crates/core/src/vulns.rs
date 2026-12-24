@@ -40,15 +40,16 @@ pub const VULNS_SCHEMA_VERSION: u32 = 1;
 ///
 /// The report repeats an OSV record for every package URL it affects, and
 /// a component for every record that affects it, so a small SBOM can ask
-/// for a very large report. Everything is counted before it is copied:
-/// each row and each component that was not checked with twice its fixed
-/// size (list growth and sorting), list entries with their size, and each
-/// string with its length and 32 bytes. Characters that become longer when
-/// they are escaped for output count more.
+/// for a very large report. Findings and components that were not checked
+/// are counted before they are copied (warnings are not counted): each row
+/// and each component that was not checked with twice its fixed size (list
+/// growth and sorting), list entries with their size, and each string with
+/// its length and 32 bytes. Characters that become longer when they are
+/// escaped for output count more.
 ///
 /// Measured (peak resident memory of `hullmark vulns` with cached
 /// responses, release build, Linux): 40 MiB for 5,000 rows of recorded Go
-/// records as JSON, and below 200 MiB in every format for reports close to
+/// records as JSON, and below 300 MiB in every format for reports close to
 /// this limit. It was 385 MiB with a large SBOM (140,000 components) and
 /// 5,000 records close to [`osv::MAX_RETAINED_BYTES`] as well. The test
 /// `memory_report` in the `vulns` command measures a report of 75,000 rows.
@@ -602,8 +603,8 @@ impl Budget {
     fn charge(&mut self, bytes: usize) -> Result<()> {
         self.left = self.left.checked_sub(bytes).ok_or_else(|| Error::OsvLimit {
             message: format!(
-                "the list of vulnerabilities with every component they affect, and of components not checked, would take more than {} bytes",
-                self.limit
+                "the report, which lists every vulnerability with every component it affects, would hold more than {} MiB of data",
+                self.limit / (1024 * 1024)
             ),
         })?;
         Ok(())
@@ -612,10 +613,12 @@ impl Budget {
 
 /// The bytes `text` counts for: the allocation, and its length, or its
 /// length when escaped in the output if that is much larger (`\u{1}` in
-/// Markdown takes 8 bytes, U+E0001 in JSON takes 12).
+/// Markdown takes 8 bytes, U+E0001 in JSON takes 12, `]` in SARIF takes 3).
 fn text_cost(text: &str) -> usize {
     let char_cost = |c: char| match c {
-        '"' | '\\' => 2,
+        '"' => 2,
+        '[' | ']' => 3,
+        '\\' => 4,
         c if is_invisible_or_control(c) => 12,
         c => c.len_utf8(),
     };
