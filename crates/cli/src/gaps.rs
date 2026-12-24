@@ -27,7 +27,7 @@ pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) -> Vec<String> {
     let npm = search.npm_lock || (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Npm);
     if !quiet && !decided && npm {
         eprintln!(
-            "note: Syft leaves out npm development dependencies (devDependencies) by default; if any of them end up in your product, set {NPM_DEV_ENV}=true to include them"
+            "note: Syft leaves out npm development dependencies (devDependencies) by default; if any of them end up in your product, set {NPM_DEV_ENV}=true to include them. Set it also for Yarn workspaces: without it, Syft can miss run-time dependencies there"
         );
     }
     warnings

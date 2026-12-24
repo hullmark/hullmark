@@ -13,7 +13,7 @@ Hullmark is a tool, not legal advice. Its output helps you prepare and supports 
 
 ```console
 $ hullmark --offline sbom generate . -o sbom.cdx.json
-note: Syft leaves out npm development dependencies (devDependencies) by default; if any of them end up in your product, set SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true to include them
+note: Syft leaves out npm development dependencies (devDependencies) by default; if any of them end up in your product, set SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true to include them. Set it also for Yarn workspaces: without it, Syft can miss run-time dependencies there
 wrote 3 components to sbom.cdx.json
 $ hullmark sbom inspect sbom.cdx.json
 Format:                CycloneDX 1.7
