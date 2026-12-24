@@ -6,7 +6,7 @@
 [[rule]]
 id = "docs.user-information"
 title = "Information and instructions for users (Annex II)"
-summary = "Products come with the information and instructions of Annex II, on paper or electronically, clear and in a language easily understood by users, and kept available for at least 10 years after placing on the market or for the support period, whichever is longer."
+summary = "Products come with the information and instructions of Annex II, on paper or electronically, clear and in a language easily understood by users and market surveillance authorities, and kept available for at least 10 years after placing on the market or for the support period, whichever is longer."
 kind = "question"
 question = "Is there user information that covers the points of Annex II: manufacturer name and contact; the single point of contact for vulnerabilities and where the disclosure policy is published; product identification; intended purpose and security properties; foreseeable circumstances that may lead to significant cybersecurity risks; where applicable, the address of the EU declaration of conformity; the type of security support and the end date of the support period; instructions for secure use, the effect of changes, installing security updates, secure decommissioning and data removal, and turning off automatic updates; information for integrators where relevant; and where the SBOM can be accessed, if it is shared; and is it kept available for at least 10 years after placing on the market or for the support period, whichever is longer?"
 answers = [
@@ -35,7 +35,7 @@ notes = "Annex II 8(f): for products intended to be integrated into other produc
 [[rule]]
 id = "docs.manufacturer-identification"
 title = "Product identification and manufacturer contact details"
-summary = "Products bear a type, batch or serial number or other element for identification (or it is given on the packaging or an accompanying document), and the manufacturer's name, registered trade name or trademark, postal address, e-mail or other digital contact and website, where available."
+summary = "Products bear a type, batch or serial number or other element for identification (or, where that is not possible, it is given on the packaging or in an accompanying document), and the manufacturer's name, registered trade name or trademark, postal address, e-mail or other digital contact and website, where available."
 kind = "question"
 question = "Can each product version be uniquely identified (for example by name and version number), and do the product or its accompanying documents show your name, registered trade name or registered trademark, a postal address, a digital contact and, where applicable, your website?"
 answers = [
@@ -143,7 +143,7 @@ notes = "Article 28(3): one declaration where several EU acts require one. Artic
 [[rule]]
 id = "docs.ce-marking"
 title = "CE marking"
-summary = "The CE marking is affixed before the product is placed on the market, after conformity is demonstrated. For software, it may be on the EU declaration of conformity or on the website accompanying the product; for hardware, visibly, legibly and indelibly on the product, or where that is not possible, on the packaging and the declaration."
+summary = "The CE marking is affixed before the product is placed on the market, after conformity is demonstrated. For software, it is affixed either to the EU declaration of conformity or on the website accompanying the product; for hardware, visibly, legibly and indelibly on the product, or, where that is not possible or not warranted by the nature of the product, on the packaging and the declaration."
 kind = "question"
 question = "Is the CE marking affixed (for software, on the EU declaration of conformity or on the website accompanying the product), after the conformity assessment was completed and before the product is placed on the market?"
 answers = [

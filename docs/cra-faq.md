@@ -50,7 +50,7 @@ It can, if all of these are true:
 - **It is a product with digital elements:** software, hardware with software, or a software or hardware component placed on the market on its own, including its remote data processing (Article 3(1)).
 - **It connects:** its intended purpose or reasonably foreseeable use includes a direct or indirect, logical or physical data connection to a device or network (Article 2(1)). "Indirect" and "reasonably foreseeable" make this broad.
 - **It is made available on the EU market:** supplied for distribution or use in the EU in the course of a commercial activity, paid or free of charge (Article 3(21) and 3(22)). Where the product is made available decides this, not where you are established.
-- **No exclusion applies:** the CRA does not apply to products covered by the EU rules on medical devices, in vitro diagnostics, motor vehicle type-approval, certified civil aviation products and marine equipment (Article 2(2) to 2(4)), to products made exclusively for national security or defence, or to identical spare parts (Article 2(6) and 2(7)).
+- **No exclusion applies:** the CRA does not apply to products covered by the EU rules on medical devices, in vitro diagnostics, motor vehicle type-approval, certified civil aviation products and marine equipment (Article 2(2) to 2(4)), to products developed or modified exclusively for national security or defence or specifically designed to process classified information, or to identical spare parts (Article 2(6) and 2(7)).
   - **By delegated act:** the Commission may limit or exclude further products (Article 2(5)). Delegated Regulation (EU) 2025/1535 excludes two- or three-wheel vehicles and quadricycles under Regulation (EU) No 168/2013, except L1e vehicles designed to pedal. We found no other such act on 23 December 2026.
   - **Vehicle components:** under the guidance, a component for these vehicles, or for motor vehicles under type-approval, is excluded only if it is made exclusively for them (points 241 to 246).
 
@@ -79,7 +79,7 @@ Not necessarily, but a price is not the only sign. Making available means supply
 
 The guidance treats a free and open-source app through which the publisher monetises other products or services, for example with advertisements, commissions or subscription fees, as placed on the market (example 14). Our reading of recital 15 is that the same applies to free apps that are not open source.
 
-For free and open-source software supported only by donations, the guidance is more lenient than recital 15: donations above the costs do not usually make it commercial, unless they work like a price, for example where access or updates depend on donating (points 61 and 62).
+Recital 15 adds that accepting donations without the intention of making a profit is not a commercial activity. For free and open-source software supported only by donations, the guidance says that donations above the costs do not usually make it commercial, unless they work like a price, for example where access or updates depend on donating (points 61 and 62).
 
 Sources: CRA Article 3(22), recital 15; Guidance points 61 and 62, example 14.
 
@@ -89,14 +89,14 @@ Free and open-source software that its manufacturer does not monetise is not sup
 
 - **Open core:** the guidance treats a paid edition as placed on the market and a free community edition as not placed on the market (point 52). Answer the questions for the edition you assess.
 - **Paid support:** support offered as a separate, optional service next to software that anyone can download freely does not by itself make the software commercial; a paid edition, or support bundled with access at a price above cost recovery, does (Guidance points 52 and 55 to 58).
-- **Open-source software stewards:** a legal person, such as a foundation, that is not the manufacturer but systematically supports the development of free and open-source software intended for commercial activities has a lighter set of duties (Article 3(14), Article 24) and is not subject to administrative fines (Article 64(10)(b)).
-- **Components you use:** when you integrate open-source components into your product, you are expected to exercise due diligence and report vulnerabilities you find to their maintainers (Article 13(5) and 13(6)).
+- **Open-source software stewards:** a legal person, such as a foundation, that is not the manufacturer but systematically supports, on a sustained basis, the development of free and open-source software intended for commercial activities, and ensures its viability, has a lighter set of duties (Article 3(14), Article 24) and is not subject to administrative fines (Article 64(10)(b)).
+- **Components you use:** if you are a manufacturer and integrate open-source components, you exercise due diligence and report vulnerabilities you find to whoever makes or maintains the component (Article 13(5) and 13(6)).
 
 Sources: CRA Articles 3(14), 13(5), 13(6), 24, 64(10)(b), recitals 18 to 20; Guidance points 52 and 55 to 58.
 
 ## What about SaaS and my own backend?
 
-No article excludes SaaS by name. Under the definitions and the guidance, software that runs only remotely and is used only through a browser or remote API is not in itself a product with digital elements; cloud services such as SaaS fall under a different law, Directive (EU) 2022/2555 (recital 12). Browser extensions, installed apps and mobile apps do run on the user's device and are products (Guidance points 20 and 21).
+No article excludes SaaS by name. Under the definitions and the guidance, software that runs only remotely and is used only through a browser or remote API is not in itself a product with digital elements; a different law, Directive (EU) 2022/2555, applies to cloud services such as SaaS if the provider is medium-sized or larger (recital 12). Browser extensions, installed apps and mobile apps do run on the user's device and are products (Guidance points 20 and 21).
 
 If you also supply a product, a backend that you design and develop, or have developed under your responsibility, is part of that product when the product could not perform one of its functions without it. This is "remote data processing" (Article 3(2)). Recital 11 gives a mobile app that reaches the manufacturer's API or database as an example. The requirements, the SBOM and vulnerability handling then cover that backend too.
 
@@ -111,25 +111,27 @@ Sources: CRA Article 3(1) and 3(2), recitals 11 and 12; Guidance points 20 and 2
 | **11 September 2026** | Reporting under Article 14 applies (Article 71(2)). This includes products placed on the market before 11 December 2027 (Article 69(3)). |
 | **11 December 2027** | All other provisions apply (Article 71(2)). |
 
-Products placed on the market before 11 December 2027 are subject to the CRA only if they are substantially modified after that date, apart from the reporting of Article 14 (Article 69(2) and 69(3)). Placing on the market concerns each individual product, not a type or model: a hardware unit first supplied in the EU from 11 December 2027 is covered even if its design is older (Guidance point 11). For standalone software, the guidance treats all copies of a version as placed on the market when that version is first offered (points 13 to 15). The guidance does not apply this to Article 69(2) in so many words; that it does apply is our reading.
+Products placed on the market before 11 December 2027 are subject to the CRA only if they are substantially modified on or after that date, apart from the reporting of Article 14 (Article 69(2) and 69(3)). Placing on the market concerns each individual product, not a type or model: a hardware unit first supplied in the EU from 11 December 2027 is covered even if its design is older (Guidance point 11). For standalone software, the guidance treats all copies of a version as placed on the market when that version is first offered (points 13 to 15). The guidance does not apply this to Article 69(2) in so many words; that it does apply is our reading.
 
 Sources: CRA Articles 69 and 71; Guidance points 11 and 13 to 15, section 2.7.
 
 ## What are the 24-hour, 72-hour and 14-day notifications?
 
-Deadlines for reporting an **actively exploited vulnerability** in your product. They run from the moment you become aware of it, and they apply since 11 September 2026:
+Deadlines for reporting an **actively exploited vulnerability** in your product. They have applied since 11 September 2026. The first two run from the moment you become aware of it:
 
 - **within 24 hours:** an early warning, naming, where applicable, the Member States where the product is made available;
 - **within 72 hours:** a vulnerability notification;
 - **within 14 days** after a corrective or mitigating measure is available: a final report.
 
+The 24 and 72 hours are outer limits: the early warning and the notification are due without undue delay. The notification and the final report are not needed if the information was already provided (Article 14(2)).
+
 "Actively exploited" means there is reliable evidence that a malicious actor has exploited the vulnerability in a system without the owner's permission (Article 3(42)).
 
-A **severe incident** having an impact on the security of your product has a similar sequence: an early warning within 24 hours, an incident notification within 72 hours and a final report within one month after the notification (Article 14(3) to 14(5)).
+A **severe incident** having an impact on the security of your product has a similar sequence, also without undue delay and with the same exception for information already provided: an early warning within 24 hours, an incident notification within 72 hours and a final report within one month after the notification is submitted (Article 14(3) to 14(5)).
 
 Also:
 
-- After either event, you inform the affected users, and where appropriate all users, about it and about what they can do (Article 14(8)).
+- After either event, you inform the affected users, and where appropriate all users, about it and, where necessary, about what they can do (Article 14(8)).
 - Micro and small enterprises are not fined for missing the 24-hour early warning deadlines (Article 64(10)(a), as corrected in the [corrigendum of 2 July 2025](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555)). The duty to report, and the other deadlines, remain.
 - The guidance says you do not have to report retroactively an exploitation you were already aware of before 11 September 2026. If you become aware of active exploitation on or after that date, the duty applies even if the vulnerability was known earlier (Guidance point 217).
 - [`hullmark deadlines`](commands/deadlines.md) calculates these dates from the times you enter.
@@ -148,7 +150,7 @@ Sources: CRA Articles 14(1), 14(3), 14(7), 16; ENISA announcement and FAQ 9 and 
 
 Yes, if the CRA applies to your product, from 11 December 2027 (Article 71(2)). Manufacturers identify and document the vulnerabilities and components of the product, including by drawing up a software bill of materials (SBOM) in a commonly used, machine-readable format that covers at least the top-level dependencies (Annex I Part II, point 1).
 
-- The SBOM is part of the technical documentation and is given to a market surveillance authority on reasoned request (Annex VII, point 8).
+- The SBOM is part of the technical documentation and is given to a market surveillance authority on reasoned request, where the authority needs it to check the requirements of Annex I (Annex VII, point 8).
 - You do not have to publish it (Annex II, point 9; recital 77).
 - If your product relies on your own backend (remote data processing), the SBOM should cover it too.
 - Hullmark reads CycloneDX and SPDX JSON SBOMs and generates CycloneDX with Syft.
@@ -186,7 +188,7 @@ Sources: CRA Articles 7(1), 32, Annexes III and IV; Implementing Regulation (EU)
 
 Beyond reporting, the SBOM and the support period, from 11 December 2027 (Article 71(2)):
 
-- **Risk assessment:** assess and document the cybersecurity risks of the product, keep the assessment updated during the support period, and use it to decide how each requirement of Annex I Part I applies (Article 13(2) to 13(4)).
+- **Risk assessment:** assess and document the cybersecurity risks of the product, update the assessment as appropriate during the support period, and use it to decide how each requirement of Annex I Part I applies (Article 13(2) to 13(4)).
 - **Security requirements:** for example, no known exploitable vulnerabilities when the product is made available, a secure by default configuration, security updates, protection of data and access, and a limited attack surface (Annex I Part I, point 2).
 - **Vulnerability handling:** fix vulnerabilities without delay, test regularly, publish information about fixed vulnerabilities, have a coordinated vulnerability disclosure policy, give a contact address for reporting vulnerabilities, and distribute updates securely (Annex I Part II).
 - **User information:** the information and instructions of Annex II, including where to report vulnerabilities (point 2) and the end of the support period (point 7), kept available for at least 10 years or for the support period if that is longer (Article 13(18)).
@@ -230,4 +232,4 @@ It has no telemetry, and what it sends over the network is described in [privacy
 
 ---
 
-Last updated: 23 December 2026. The Regulation text was checked on EUR-Lex on 7 December 2026, the Commission guidance and the ENISA FAQ on 8 December 2026. Delegated Regulation (EU) 2025/1535, guidance example 14 and points 61, 62 and 241 to 246, and ENISA FAQ 9 were checked on 23 December 2026.
+Last updated: 24 December 2026. The Regulation text was checked on 24 December 2026 against the version published in the Official Journal. The Commission guidance and the ENISA FAQ were checked on 8 December 2026. Delegated Regulation (EU) 2025/1535, guidance example 14 and points 61, 62 and 241 to 246, and ENISA FAQ 9 were checked on 23 December 2026.
