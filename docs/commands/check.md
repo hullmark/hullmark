@@ -41,14 +41,14 @@ The file has one table, `[answers]`, from question ids to answer ids:
 "vuln.testing" = "partial"
 ```
 
-The file is read as untrusted input: at most 256 KiB, UTF-8 TOML. An unknown question, an answer the question does not have, a repeated key, a value that is not a string or any key outside `[answers]` is an error (exit code 2); the message names the expected answers. Every question accepts `unsure`. For scope questions it is the answer "Not sure yet", which keeps the rules that depend on the question applicable, so open questions do not hide obligations; for other questions it means "not answered yet".
+The file is read as untrusted input: at most 256 KiB, UTF-8 TOML. An unknown question, an answer the question does not have, a repeated key, a value that is not a string or any key outside `[answers]` is an error (exit code 2); the message names the expected answers. Every question accepts `unsure`. For questions that offer the answer "Not sure yet", such as all scope and category questions, it is that answer. It keeps the rules that depend on the question applicable, so open questions do not hide obligations. For other questions it means "not answered yet".
 
 ## Score
 
 Rules are scored if they are automatic checks or questions about an obligation (questions with `met_by` in the rule schema). Scope and category questions only decide which rules apply; the report lists their answers.
 
 - **Y**, the applicable rules: scored rules that apply given your answers. Rules that do not apply are counted separately.
-- **X**, the met rules: checks that pass, and questions whose answer is one of the answers that count as met. For the built-in rules that is "Yes"; for the support period, a documented period that matches the expected time of use (at least five years, or shorter for a shorter expected use). An answer that a requirement, or a part of it, does not apply counts only if the risk assessment question is answered "Yes"; otherwise it is a gap that says so. "Partly", "No", "Planned" and unanswered questions are gaps.
+- **X**, the met rules: checks that pass, and questions whose answer is one of the answers that count as met. For the built-in rules that is "Yes"; for the support period, a documented period that matches the expected time of use (at least five years, or shorter for a shorter expected use). An answer that a requirement, or a part of it, does not apply counts only if the risk assessment question is answered "Yes"; otherwise it is a gap that says so. "Partly", "No", "Planned", "Not sure yet" and unanswered questions are gaps.
 - **May apply**: scored rules whose applicability depends on unanswered scope questions are listed separately.
 
 The report shows "X of Y applicable rules met (P%)". The percentage P is X divided by Y plus the rules that may apply, rounded down, so unanswered scope questions cannot raise it; when no scored rule applies or may apply, the report says so instead of a score, and `--fail-under` counts it as 100. `--fail-under N` compares P with N. Gaps are sorted by severity (high first), then by id.

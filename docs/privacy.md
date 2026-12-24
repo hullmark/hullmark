@@ -63,6 +63,8 @@ Hullmark reads the proxy from the first of these environment variables that is s
 - `*` matches every host.
 - Spaces are not trimmed: in `NO_PROXY="localhost, api.osv.dev"` the second entry is ` api.osv.dev` and matches nothing. Entries with a port (`api.osv.dev:443`) also match nothing.
 
+Which proxies work, and what they see:
+
 - Only HTTP and HTTPS proxies that support `CONNECT` work. With a SOCKS proxy (`socks4://`, `socks5://`, `socks5h://` and so on), every request fails with an error before any connection is made, instead of going around the proxy. The same happens if the first proxy variable that is set is not a valid proxy URL or is not valid Unicode.
 - The proxy sees the host name and port of each request and the `User-Agent` header, and resolves the host name itself. A user name and password in the proxy URL (`http://user:password@proxy:3128`) are sent to the proxy with Basic authentication; with an `http://` proxy URL they travel in plain text to the proxy, with `https://` they are encrypted.
 - The request and the response travel encrypted between hullmark and the service, so the proxy cannot read them, unless your trust store contains a certificate authority of a proxy that intercepts TLS.
