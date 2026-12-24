@@ -204,8 +204,8 @@ impl<'de> Visitor<'de> for Document<'_> {
     }
 }
 
-/// Visits `metadata` and, with `in_component`, the `component` in it, for
-/// the `components` of the latter. Wrap in [`OrNull`].
+/// Reads `metadata.component.components`. Visits `metadata`, then, with
+/// `in_component`, the `component` in it. Wrap in [`OrNull`].
 struct ProductParts<'a> {
     builder: &'a mut Builder,
     product: Option<&'a Product>,
@@ -275,7 +275,7 @@ struct ComponentList<'a> {
     /// Set for the parts of the product: parts with its package URL, apart
     /// from qualifiers and subpath, are the product itself and left out,
     /// unless they state another version. cargo-cyclonedx lists the
-    /// binaries and libraries of a crate so
+    /// binaries and libraries of a crate this way
     /// (`pkg:cargo/app@1.0.0#src/main.rs`).
     product: Option<&'a Product>,
     depth: usize,

@@ -193,15 +193,13 @@ impl Sbom {
     /// detected from the content: a top-level `bomFormat` of `CycloneDX`
     /// with a `specVersion`, or an `spdxVersion`. CycloneDX XML, SPDX
     /// tag-value, SPDX 3 and other formats are recognised but not
-    /// supported. Unknown fields
-    /// are ignored. The parts of a CycloneDX product
-    /// (`metadata.component.components`) are components too, except those
-    /// with the product's own package URL (qualifiers and subpath aside)
-    /// and no other version.
-    /// Components that cannot be used (no name, name too long)
-    /// are skipped and invalid package URLs, versions, licenses and hashes
-    /// are dropped; each such problem gives a [`Warning`]. The result is
-    /// sorted with [`Sbom::sort`].
+    /// supported. Unknown fields are ignored. The parts of a CycloneDX
+    /// product (`metadata.component.components`) are components too, except
+    /// those with the product's own package URL (qualifiers and subpath
+    /// aside), unless they state another version. Components that cannot be
+    /// used (no name, name too long) are skipped and invalid package URLs,
+    /// versions, licenses and hashes are dropped; each such problem gives a
+    /// [`Warning`]. The result is sorted with [`Sbom::sort`].
     ///
     /// Direct dependencies are those the SBOM's subject (CycloneDX
     /// `metadata.component`, the only described SPDX package) declares. If
@@ -803,7 +801,7 @@ impl Builder {
         }
         if sharing > 0 {
             self.warn(format!(
-                "{sharing} components share the bom-ref of the product and are checked"
+                "{sharing} components share the bom-ref of the product; this does not exclude them from checks"
             ));
         }
         if self.suppressed > 0 {

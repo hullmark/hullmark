@@ -520,7 +520,7 @@ fn only_the_first_component_with_the_product_id_is_skipped() {
     let (warnings, report, sent) = run_document(&json);
     assert_eq!(
         warnings,
-        ["2 components share the bom-ref of the product and are checked"]
+        ["2 components share the bom-ref of the product; this does not exclude them from checks"]
     );
     assert_eq!(report.checked, 2);
     assert!(sent.contains("pkg:npm/lodash@4.17.21") && sent.contains("pkg:npm/zod@3.0.0"));

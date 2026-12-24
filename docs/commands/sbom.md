@@ -140,11 +140,13 @@ hullmark sbom inspect FILE [--max-size MIB]
 Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 
 - the format and its version;
-- the number of components, and how many there are per ecosystem (package URL type), most common first. In CycloneDX, the parts of the product (`metadata.component.components`) count too, except those with the product's own package URL and version, as cargo-cyclonedx writes for binaries and libraries. A component listed both there and in `components` counts twice. If a package is in two lock files, Syft lists it twice and both count;
+- the number of components, and how many there are per ecosystem (package URL type), most common first (see below);
 - components without a package URL or without a version: the count and the first 10 names. `UNKNOWN`, which Syft writes when it finds no version, counts as no version;
 - the number of components without any license (often high for an SBOM from Syft, since most lock files contain no licenses);
 - the number of direct dependencies, or `unknown` if the SBOM does not say (see below);
 - warnings found while reading the SBOM.
+
+In CycloneDX, the parts of the product (`metadata.component.components`) count as components too, except those with the product's own package URL and version, as cargo-cyclonedx writes for binaries and libraries. A component listed twice counts twice: for example in both `metadata.component.components` and `components`, or, in an SBOM from Syft, a package found in two lock files.
 
 Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If there is no subject, or the subject is a directory and declares no dependencies, as in SBOMs that Syft creates for a directory, hullmark infers them from the dependency graph between the components. A directory is a CycloneDX component of type `file`, or in SPDX a described package with `primaryPackagePurpose` `FILE` or a described element that is not a package. The inference works like this:
 

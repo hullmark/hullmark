@@ -226,7 +226,7 @@ impl CliError {
                 "use --format table, json or markdown (SARIF is available for `vulns`), or set another `format` in hullmark.toml"
             }
             Self::NoCacheOffline => {
-                "remove --no-cache, or turn offline mode off: remove --offline, or `offline = true` from hullmark.toml (or pass another file with --config)"
+                "remove --no-cache, or turn off offline mode: remove --offline, or remove `offline = true` from hullmark.toml (or pass another file with --config)"
             }
             Self::NoCacheWithCacheDir => {
                 "remove one of them: with --no-cache, no cache directory is used"
@@ -285,7 +285,7 @@ impl CliError {
                 "check that the file is a complete CycloneDX or SPDX JSON document"
             }
             Self::Core(E::SbomTooLarge { what: "bytes", .. }) => {
-                "check that this is the right file; --max-size raises the size limit"
+                "check that this is the right file or directory; --max-size raises the size limit"
             }
             Self::Core(E::SbomTooLarge { .. }) => {
                 "this safety limit cannot be changed; check that the SBOM is the right one, or create a separate SBOM for each part of the product"

@@ -86,7 +86,7 @@ For OSV, the cache key of a `querybatch` request is the hash of its body, that i
 - **Problems with the cache** do not stop a command that got its data from the network: if the cache directory cannot be used (for example `HOME` is not set) or a response cannot be stored, the command continues without the cache and prints a warning. In offline mode they are errors (see [exit codes](exit-codes.md)).
 - **Checked before storing:** a damaged KEV catalog never replaces a good cached copy, and one that lacks many CVE IDs of the cached copy is not stored for at least 3 days (see [Vulnerability data](#vulnerability-data)). After CVE IDs have disappeared, the cache can hold one more file (at most 3.2 MB), a note with those IDs; it says nothing about your project.
 - **Untrusted files:** cache files are read as untrusted input. A file that is not a regular file, is larger than the response size limit, is damaged, has another format or a time in the future is ignored and fetched again. Temporary files left behind by an interrupted run are removed after an hour.
-- **Turning it off:** `--no-cache` neither reads nor writes the cache, for example in CI jobs that should always ask the services. It cannot be combined with offline mode.
+- **Turning it off:** `--no-cache` neither reads nor writes the cache, for example in CI jobs that should always ask the services. It cannot be combined with `--cache-dir` or offline mode.
 - **Clearing:** delete the cache directory, or the files in it, at any time; hullmark recreates what it needs.
 
 ## Offline mode

@@ -124,7 +124,7 @@ These options control the lookups:
 
 - **`--offline`** (or `offline = true` in `hullmark.toml`): no requests at all, only cached data of any age, with a warning that gives its age and where offline mode and the cache directory came from. If OSV data is not in the cache, the command stops with an error (exit code 3) instead of silently reporting fewer results. If only the KEV catalog is missing, `vulns` shows the results without KEV flags, with a warning; with `--fail-on kev` it then exits with 3, unless another threshold is reached. `offline = true` in the file cannot be switched off with a flag.
 - **`--cache-dir PATH`**: where cached responses are kept. Without it, the system cache directory of the user running Hullmark is used. The cache directory cannot be set in `hullmark.toml`, because that file usually comes from the repository being checked.
-- **`--no-cache`**: neither read nor write the cache, so every run asks the services. It cannot be combined with offline mode (exit code 2).
+- **`--no-cache`**: neither read nor write the cache, so every run asks the services. It cannot be combined with `--cache-dir` or offline mode (exit code 2).
 
 Cached entries are used for 24 hours, then fetched again. See [Cache](privacy.md#cache) for the details.
 
