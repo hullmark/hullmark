@@ -40,7 +40,7 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 
 - **Rows** are sorted by severity (critical first, `unknown` last), then by vulnerability ID and package URL, so the same data always gives the same output.
 - **Aliases** are other IDs of the same record, such as CVE IDs. Records that are aliases of each other (for example a GitHub and a PyPI advisory for one CVE) are not merged yet: each is its own row and is counted on its own, and the summary says "OSV records", not vulnerabilities.
-- **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name. `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
+- **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name (for NuGet without regard to case). `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
 - **Not checked** lists the components that were not looked up, with the reason:
   - the product the SBOM describes;
   - no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does a Go version without a number, such as `devel`);
@@ -62,14 +62,14 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 
 If standard error is a terminal, a line such as `looking up 5554 components in OSV...` is printed before the lookup, which can take many seconds for a large SBOM. It is left out with `--quiet` and in offline mode.
 
-`--format json` prints the same data as one JSON object with `"schema_version": 1` (the version changes when fields are removed or change meaning; new fields and new `reason` values may be added). It has `summary` (the counts), `kev` (whether the catalog was available, its version, or the error), `findings` (one entry per row, with `severity` as `level`, `score`, `cvss_version` and `vector`, `known_exploited` as `status` `listed`, `not_listed` or `unknown` with the matching CVE IDs, date added and known ransomware use, `fixed_versions`, `purl`, `components`, `withdrawn` and the `references` from OSV), `not_checked` (every component, with `message` and `reason`: `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`) and `warnings`.
+`--format json` prints the same data as one JSON object with `"schema_version": 1` (the version changes when fields are removed or change meaning; new fields and new `reason` values may be added). It has `summary` (the counts), `kev` (whether the catalog was available, its version, or the error), `findings` (one entry per row, with `severity` as `level`, `source` (`cvss_v3`, `malicious_package`, or `null` for an unknown level), `score`, `cvss_version` and `vector`, `known_exploited` as `status` `listed`, `not_listed` or `unknown` with the matching CVE IDs, date added and known ransomware use, `fixed_versions`, `purl`, `components`, `withdrawn` and the `references` from OSV), `not_checked` (every component, with `message` and `reason`: `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`) and `warnings`.
 
 `--format markdown` prints the same table, the summaries, the components not checked and the summary line as Markdown, for a pull request comment or a document, with a note that the report helps you prepare and is not legal advice or a certification. Each vulnerability ID links to its page on `osv.dev`; these are the only links. Reference URLs from OSV are not rendered (they are in the JSON output).
 
 `--format sarif` prints a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) log for GitHub code scanning and other tools that read SARIF:
 
 - `tool.driver` is `hullmark` with its version and the project page;
-- one rule per OSV ID, with the summary, a link to `osv.dev`, the aliases and the CVSS vector, and GitHub's `security-severity` property set to the CVSS v3 score when there is one;
+- one rule per OSV ID, with the summary, a link to `osv.dev`, the aliases and the CVSS vector, and GitHub's `security-severity` property set to the CVSS v3 score when there is one, and to `10.0` for a malicious package, which has no score;
 - one result per row, except withdrawn records. The level is `error` for critical, high and known exploited records, `warning` for medium and `unknown`, and `note` for low and none;
 - `invocations[0]` has `executionSuccessful` and, as `toolExecutionNotifications` of level `warning`, how many components were checked and how many were not checked for each reason (the product alone gives no warning), an unavailable KEV catalog, and, for a directory, projects whose dependencies Syft cannot see.
 - every result points to the SBOM file as you passed it, if that is a relative path without `..`; of an absolute path or a path with `..` only the file name is kept, so the log contains no paths of your machine. For a directory, the location is the directory. The line is always 1, because a finding is about the whole file;
@@ -81,7 +81,16 @@ Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted.
 
 The level comes from the CVSS v3.0 or v3.1 base score, which hullmark computes from the vector with the formulas of the [CVSS v3.1 specification](https://www.first.org/cvss/v3.1/specification-document): critical 9.0 to 10.0, high 7.0 to 8.9, medium 4.0 to 6.9, low 0.1 to 3.9, none 0.0. If a record has several v3 vectors, the highest score counts. CVSS 3.0 vectors are computed with the rounding of CVSS 3.1, which can differ by 0.1 from a CVSS 3.0 calculator in rare cases.
 
-Records with only a CVSS v2 or v4 vector, or none, have the level `unknown`; the table shows the CVSS version and JSON the vector. CVSS v4 scores are not computed yet. Other severity entries in OSV records (such as Ubuntu's) are not used.
+If a record has no such vector for the vulnerability as a whole, the one it gives for the affected package is used. Then one record can have different levels for different packages; the summary counts it once, with the highest.
+
+A record about a malicious package (its ID or an alias starts with `MAL-`) is `critical`, whatever its score: such a package is meant to do harm. The table shows `critical (malicious package)`. Remove the package and check the machines it ran on.
+
+Other records without a valid CVSS v3 vector have the level `unknown`; the table shows the CVSS version, if there is another vector, and JSON the vector. This does not mean that they are harmless. In particular:
+
+- records for the **Go standard library** (`GO-*`) have no severity in OSV;
+- records with **only a CVSS v4 vector**, as in some newer advisories: hullmark does not compute v4 scores yet.
+
+`--fail-on critical`, `high` and `medium` do not catch these records; [`--fail-on unknown`](#--fail-on-and-exit-codes) does. Other severity entries in OSV records (such as Ubuntu's) are not used.
 
 ## Known exploited (KEV)
 
@@ -102,13 +111,14 @@ Without `--fail-on`, `vulns` exits with 0 when the lookup finished, whatever it 
 | `critical` | a critical record |
 | `high` | a critical or high record |
 | `medium` | a critical, high or medium record |
+| `unknown` | a record with an unknown [severity](#severity), such as those for the Go standard library |
 | `kev` | a record in the KEV catalog |
 
-The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails. Records with the level `unknown` reach no level threshold; when there are such records, a note on standard error gives their number, so that you can review them.
+The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails. Records with the level `unknown` reach only the threshold `unknown`. If there are such records and you set `critical`, `high` or `medium` without `unknown`, a note on standard error gives their number, so that you can review them (not with `--quiet`).
 
-`--fail-on kev` needs the catalog. If it is unavailable and another threshold is reached, `vulns` exits with 1 and a warning says that KEV could not be checked. If no other threshold is reached, hullmark cannot say that no record is known to be exploited, so it prints the results and then exits with 3 (network or I/O error).
+`--fail-on kev` needs the catalog. If it is unavailable and another threshold is reached, `vulns` exits with 1 and a warning says that KEV could not be checked. If no other threshold is reached and there are records that are not withdrawn, hullmark cannot say that no record is known to be exploited, so it prints the results and then exits with 3 (network or I/O error).
 
-Other errors: an SBOM that cannot be read exits with 2; a failed OSV lookup (network error, an error status, more than 25 package URLs that OSV rejects, a response that cannot be parsed or exceeds a limit, data missing from the cache in offline mode) exits with 3, and nothing is printed on standard output. See [exit codes](../exit-codes.md).
+Other errors: an SBOM file that does not exist, is not valid or is not supported exits with 2; one that cannot be read, for example without permission, exits with 3; a failed OSV lookup (network error, an error status, more than 25 package URLs that OSV rejects, a response that cannot be parsed or exceeds a limit, data missing from the cache in offline mode) exits with 3, and nothing is printed on standard output. See [exit codes](../exit-codes.md).
 
 The report is limited to 64 MiB of data in memory. It lists every vulnerability with every component it affects, so an SBOM that repeats a vulnerable package URL thousands of times can exceed the limit. Then `vulns` exits with 3 instead of printing part of the findings. Remove the repeated components, or split the SBOM and check the parts. A report with 5,000 findings normally stays well below the limit. A table that would take more than 16 MiB with aligned columns is printed without alignment.
 

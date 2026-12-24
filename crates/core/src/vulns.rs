@@ -9,8 +9,9 @@
 //! do that for JSON and SARIF.
 //!
 //! Severity: the level comes from the CVSS v3.0 or v3.1 base score, which
-//! is computed from the vector ([`base_score_v3`]). Records with only a
-//! CVSS v2 or v4 vector, or none, have the level `unknown`.
+//! is computed from the vector ([`base_score_v3`]). A record of a malicious
+//! package (`MAL-*`) is `critical`. Other records with only a CVSS v2 or v4
+//! vector, or none, have the level `unknown`.
 
 mod cvss;
 mod sarif;
@@ -27,7 +28,9 @@ use serde::{Serialize, Serializer};
 
 use crate::error::{Error, Result};
 use crate::kev::{KevCatalog, RansomwareUse};
-use crate::osv::{self, Event, LookedUp, Reference, SkipReason, Vulnerability, cvss_version};
+use crate::osv::{
+    self, Event, LookedUp, Reference, SkipReason, Vulnerability, cvss_version, highest_cvss,
+};
 use crate::purl::Purl;
 use crate::sbom::{Ecosystem, Sbom};
 use crate::text::{is_invisible_or_control, to_json_for_terminal};
@@ -59,7 +62,7 @@ pub const MAX_REPORT_BYTES: usize = 64 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
-    /// No CVSS v3 vector.
+    /// No valid CVSS v3 vector.
     Unknown,
     /// Base score 0.0.
     None,
@@ -99,11 +102,25 @@ impl Level {
     }
 }
 
-/// The severity of one OSV record.
+/// Where a [`Level`] comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeveritySource {
+    /// The CVSS v3 base score.
+    CvssV3,
+    /// The record is about a malicious package: its ID or an alias starts
+    /// with `MAL-`. These records rarely have a score.
+    MaliciousPackage,
+}
+
+/// The severity of one OSV record, for one package.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Severity {
-    /// The level; `Unknown` without a CVSS v3 vector.
+    /// The level; `Unknown` without a valid CVSS v3 vector, unless the
+    /// record is about a malicious package.
     pub level: Level,
+    /// Where the level comes from; `None` if it is `Unknown`.
+    pub source: Option<SeveritySource>,
     /// The CVSS v3 base score in tenths, if computed; in JSON a number
     /// such as `7.2`.
     #[serde(serialize_with = "tenths")]
@@ -111,29 +128,63 @@ pub struct Severity {
     /// The CVSS version of [`Severity::vector`].
     pub cvss_version: Option<&'static str>,
     /// The CVSS vector the level comes from: the v3 vector with the highest
-    /// score, else the vector of the highest CVSS version. It contains only
-    /// ASCII letters, digits, `:`, `/` and `.` (see [`osv::cvss_version`]).
+    /// score, else the vector of the highest CVSS version; `None` for a
+    /// malicious package. It contains only ASCII letters, digits, `:`, `/`
+    /// and `.` (see [`osv::cvss_version`]).
     pub vector: Option<String>,
 }
 
 impl Severity {
-    /// The severity of `vulnerability`.
+    /// The severity of `vulnerability` as a whole.
     pub fn of(vulnerability: &Vulnerability) -> Self {
-        let v3 = (vulnerability.severity.iter())
+        let mut ids = std::iter::once(&vulnerability.id).chain(&vulnerability.aliases);
+        if ids.any(|id| id.starts_with("MAL-")) {
+            return Self {
+                level: Level::Critical,
+                source: Some(SeveritySource::MaliciousPackage),
+                score: None,
+                cvss_version: None,
+                vector: None,
+            };
+        }
+        Self::from_entries(vulnerability.severity.iter())
+    }
+
+    /// This severity of `vulnerability` as a whole or, if its level is
+    /// unknown, the one that the record gives for `package`.
+    fn for_package(&self, vulnerability: &Vulnerability, package: &LookedUp) -> Self {
+        if self.level != Level::Unknown {
+            return self.clone();
+        }
+        let entries: Vec<&osv::Severity> = affected_by(vulnerability, package)
+            .flat_map(|a| &a.severity)
+            .collect();
+        let own = Self::from_entries(entries.into_iter());
+        if own.level != Level::Unknown || self.vector.is_none() {
+            own
+        } else {
+            self.clone()
+        }
+    }
+
+    fn from_entries<'a>(entries: impl Iterator<Item = &'a osv::Severity> + Clone) -> Self {
+        let v3 = (entries.clone())
             .filter(|s| cvss_version(&s.kind, &s.score).is_some_and(|v| v.starts_with('3')))
             .filter_map(|s| Some((base_score_v3(&s.score)?, s)))
             .max_by(|(a, x), (b, y)| a.cmp(b).then_with(|| y.score.cmp(&x.score)));
         if let Some((score, s)) = v3 {
             return Self {
                 level: Level::from_tenths(score),
+                source: Some(SeveritySource::CvssV3),
                 score: Some(score),
                 cvss_version: cvss_version(&s.kind, &s.score),
                 vector: Some(s.score.clone()),
             };
         }
-        let cvss = vulnerability.cvss();
+        let cvss = highest_cvss(entries);
         Self {
             level: Level::Unknown,
+            source: None,
             score: None,
             cvss_version: cvss.map(|c| c.version),
             vector: cvss.map(|c| c.vector.to_owned()),
@@ -368,6 +419,8 @@ pub enum FailOn {
     High,
     /// A record with the level medium, high or critical.
     Medium,
+    /// A record with the level unknown.
+    Unknown,
     /// A record in the KEV catalog.
     Kev,
 }
@@ -379,8 +432,9 @@ pub enum Verdict {
     Pass,
     /// A threshold is reached.
     Fail,
-    /// No threshold is reached, but `FailOn::Kev` was asked for and the
-    /// catalog is unavailable, so its result is not known.
+    /// No threshold is reached, but `FailOn::Kev` was asked for, there are
+    /// records that are not withdrawn, and the catalog is unavailable, so
+    /// it is not known whether one of them is listed.
     KevUnavailable,
 }
 
@@ -432,12 +486,18 @@ impl VulnReport {
         let mut findings = Vec::new();
         for finding in &report.findings {
             let v = &finding.vulnerability;
-            let severity = Severity::of(v);
+            let record_severity = Severity::of(v);
             let known_exploited = kev_flag(v, kev);
-            let record_cost = record_cost(v, &severity, &known_exploited);
+            let record_cost = record_cost(v, &known_exploited);
             for package in (finding.packages.iter()).filter_map(|p| report.packages.get(*p)) {
                 let fixed = fixed_for(v, package);
-                budget.charge(record_cost + text_cost(&package.purl) + list_cost(&fixed))?;
+                let severity = record_severity.for_package(v, package);
+                budget.charge(
+                    record_cost
+                        + severity.vector.as_deref().map_or(0, text_cost)
+                        + text_cost(&package.purl)
+                        + list_cost(&fixed),
+                )?;
                 let mut components = Vec::new();
                 for c in package.components.iter().filter_map(|i| component(*i)) {
                     let version = c.known_version();
@@ -455,7 +515,7 @@ impl VulnReport {
                     id: v.id.clone(),
                     aliases: v.aliases.clone(),
                     summary: v.summary.clone(),
-                    severity: severity.clone(),
+                    severity,
                     known_exploited: known_exploited.clone(),
                     fixed_versions: fixed.into_iter().map(str::to_owned).collect(),
                     purl: package.purl.clone(),
@@ -526,23 +586,28 @@ impl VulnReport {
     }
 
     /// Whether any of `fail_on` is reached by a record that is not
-    /// withdrawn. Records with the level `unknown` reach no level
-    /// threshold. If KEV is asked for and unavailable, the result is
-    /// [`Verdict::Fail`] when another threshold is reached, otherwise
-    /// [`Verdict::KevUnavailable`].
+    /// withdrawn. Records with the level `unknown` reach only
+    /// [`FailOn::Unknown`]. If KEV is asked for and unavailable, the result
+    /// is [`Verdict::Fail`] when another threshold is reached,
+    /// [`Verdict::Pass`] when there is no record that could be listed, and
+    /// [`Verdict::KevUnavailable`] otherwise.
     pub fn verdict(&self, fail_on: &[FailOn]) -> Verdict {
         let reached = |m: &Match| {
             fail_on.iter().any(|f| match f {
                 FailOn::Critical => m.severity.level >= Level::Critical,
                 FailOn::High => m.severity.level >= Level::High,
                 FailOn::Medium => m.severity.level >= Level::Medium,
+                FailOn::Unknown => m.severity.level == Level::Unknown,
                 FailOn::Kev => m.known_exploited.status == KevState::Listed,
             })
         };
-        let fail = (self.findings.iter()).any(|m| m.withdrawn.is_none() && reached(m));
-        if fail {
+        let mut counted = (self.findings.iter())
+            .filter(|m| m.withdrawn.is_none())
+            .peekable();
+        let any = counted.peek().is_some();
+        if counted.any(reached) {
             Verdict::Fail
-        } else if fail_on.contains(&FailOn::Kev) && !self.kev.available {
+        } else if any && fail_on.contains(&FailOn::Kev) && !self.kev.available {
             Verdict::KevUnavailable
         } else {
             Verdict::Pass
@@ -643,8 +708,8 @@ fn list_cost(list: &[impl AsRef<str>]) -> usize {
 
 /// The bytes that a [`Match`] for `v` counts for, without those that
 /// depend on the package.
-fn record_cost(v: &Vulnerability, severity: &Severity, kev: &KevFlag) -> usize {
-    let optional = [&v.summary, &v.withdrawn, &severity.vector, &kev.date_added];
+fn record_cost(v: &Vulnerability, kev: &KevFlag) -> usize {
+    let optional = [&v.summary, &v.withdrawn, &kev.date_added];
     2 * size_of::<Match>()
         + text_cost(&v.id)
         + list_cost(&v.aliases)
@@ -701,7 +766,7 @@ fn unversioned(purl: &str) -> &str {
 
 /// Whether `package` from an OSV record is the package of `purl`: the
 /// same purl without version, or the same OSV ecosystem and name (PyPI
-/// names compared in normalised form).
+/// names compared in normalised form, NuGet names without regard to case).
 fn same_package(package: &osv::Package, purl: &str) -> bool {
     if package
         .purl
@@ -722,11 +787,24 @@ fn same_package(package: &osv::Package, purl: &str) -> bool {
         (Some(ns), _) => format!("{ns}/{}", parsed.name()),
         (None, _) => parsed.name().to_owned(),
     };
+    if ecosystem == Ecosystem::NuGet {
+        return name.eq_ignore_ascii_case(&package.name);
+    }
     if ecosystem == Ecosystem::PyPI {
         let norm = |s: &str| s.to_ascii_lowercase().replace(['_', '.'], "-");
         return norm(&name) == norm(&package.name);
     }
     name == package.name
+}
+
+/// The entries of `v` for `package`.
+fn affected_by<'a>(
+    v: &'a Vulnerability,
+    package: &LookedUp,
+) -> impl Iterator<Item = &'a osv::Affected> {
+    (v.affected.iter()).filter(|a| {
+        (a.package.as_ref()).is_some_and(|p| package.queries.iter().any(|q| same_package(p, q)))
+    })
 }
 
 /// The fixed versions in the `SEMVER` and `ECOSYSTEM` ranges for `package`
@@ -735,10 +813,7 @@ fn same_package(package: &osv::Package, purl: &str) -> bool {
 fn fixed_for<'a>(v: &'a Vulnerability, package: &LookedUp) -> Vec<&'a str> {
     let mut fixed = Vec::new();
     let mut seen = BTreeSet::new();
-    let ranges = (v.affected.iter())
-        .filter(|a| {
-            (a.package.as_ref()).is_some_and(|p| package.queries.iter().any(|q| same_package(p, q)))
-        })
+    let ranges = affected_by(v, package)
         .flat_map(|a| &a.ranges)
         .filter(|r| matches!(r.kind.as_str(), "SEMVER" | "ECOSYSTEM"));
     for event in ranges.flat_map(|r| &r.events) {
@@ -767,7 +842,9 @@ fn totals(
             withdrawn.insert(&m.id);
             continue;
         }
-        levels.insert(&m.id, m.severity.level);
+        // The level can differ between packages: the highest counts.
+        let level = levels.entry(&m.id).or_insert(m.severity.level);
+        *level = m.severity.level.max(*level);
         purls.insert(&m.purl);
         if m.known_exploited.status == KevState::Listed {
             listed.insert(&m.id);

@@ -12,7 +12,7 @@ use hullmark_core::net::{CACHE_PROBLEM, Client, cache_warnings};
 use hullmark_core::osv::{self, Options, SkipReason};
 use hullmark_core::sbom::Sbom;
 use hullmark_core::vulns::{
-    FailOn, Kev, KevState, Level, Match, REASONS, Verdict, VulnReport, reason_text,
+    FailOn, Kev, KevState, Level, Match, REASONS, SeveritySource, Verdict, VulnReport, reason_text,
 };
 use hullmark_core::{
     OutputFormat, escape_for_log_line, escape_for_terminal, shown_name, shown_version,
@@ -40,8 +40,9 @@ pub struct VulnsArgs {
     #[arg(value_name = "PATH")]
     target: PathBuf,
 
-    /// Exit with 1 if a vulnerability is at least this severe, or is known
-    /// to be exploited (CISA KEV); may be repeated
+    /// Exit with 1 if a vulnerability is at least this severe, has an
+    /// unknown severity (unknown), or is known to be exploited (kev); may
+    /// be repeated
     #[arg(long, value_enum, value_name = "LEVEL")]
     fail_on: Vec<FailOnArg>,
 
@@ -54,6 +55,7 @@ enum FailOnArg {
     Critical,
     High,
     Medium,
+    Unknown,
     Kev,
 }
 
@@ -63,6 +65,7 @@ impl From<FailOnArg> for FailOn {
             FailOnArg::Critical => Self::Critical,
             FailOnArg::High => Self::High,
             FailOnArg::Medium => Self::Medium,
+            FailOnArg::Unknown => Self::Unknown,
             FailOnArg::Kev => Self::Kev,
         }
     }
@@ -205,11 +208,12 @@ fn check(
             stderr.push(format!("summary: {}", result.summary_line()));
         }
         let levels = fail_on.iter().any(|f| *f != FailOn::Kev);
+        let counted = fail_on.contains(&FailOn::Unknown);
         let unknown = result.summary.unknown;
-        if levels && unknown > 0 {
+        if levels && !counted && unknown > 0 {
             let s = if unknown == 1 { "" } else { "s" };
             stderr.push(format!(
-                "note: {unknown} OSV record{s} with unknown severity (no CVSS v3 vector) not counted for --fail-on; review them"
+                "note: {unknown} OSV record{s} with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
             ));
         }
     }
@@ -317,10 +321,14 @@ pub(crate) fn names_and_versions(m: &Match) -> (Vec<&str>, Vec<&str>) {
     (names, versions)
 }
 
-/// The severity cell: `high 7.2`, `unknown (CVSS 4.0)` or `unknown`.
+/// The severity cell: `high 7.2`, `critical (malicious package)`, `unknown
+/// (CVSS 4.0)` or `unknown`.
 /// Only fixed text and checked CVSS versions.
 pub(crate) fn severity_cell(m: &Match) -> String {
     let s = &m.severity;
+    if s.source == Some(SeveritySource::MaliciousPackage) {
+        return format!("{} (malicious package)", s.level.name());
+    }
     match (s.score_text(), s.cvss_version) {
         (Some(score), _) => format!("{} {score}", s.level.name()),
         (None, Some(version)) => format!("{} (CVSS {version})", Level::Unknown.name()),

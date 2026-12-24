@@ -522,6 +522,63 @@ fn very_long_cells_do_not_break_the_table() {
     assert!(out.contains("  4.17.20  GHSA-35jh-r3h4-6jhm  "));
 }
 
+/// `vulns` with `flags` on `pkg:npm/bad@1.0.0`, for which OSV has `record`
+/// with the ID `id`.
+fn check_record(id: &str, record: &str, flags: &[&str]) -> Output {
+    let fake = Fake::new();
+    {
+        let mut replies = fake.replies.lock().unwrap();
+        let batch = format!(r#"{{"results":[{{"vulns":[{{"id":"{id}"}}]}}]}}"#);
+        replies.insert(QUERYBATCH_URL.to_owned(), (200, batch.into_bytes()));
+        let body = record.as_bytes().to_vec();
+        replies.insert(format!("{VULNS_URL}{id}"), (200, body));
+    }
+    let dir = TempDir::new();
+    let file = dir.0.join("bom.cdx.json");
+    let doc = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{}]}}"#,
+        from_purl("bad", "pkg:npm/bad@1.0.0")
+    );
+    std::fs::write(&file, doc).unwrap();
+    let argv: Vec<&str> = ["hullmark", "vulns", "x.json"]
+        .into_iter()
+        .chain(flags.iter().copied())
+        .collect();
+    check_argv(fake, &argv, &file)
+}
+
+#[test]
+fn malicious_packages_fail_and_say_why() {
+    let id = "MAL-2024-1";
+    let record = r#"{"id":"MAL-2024-1","summary":"Malicious code in bad (npm)"}"#;
+    let out = check_record(id, record, &["--fail-on", "critical"]);
+    assert_eq!(exit(&out), Exit::Findings);
+    assert!(out.stdout.contains("critical (malicious package)"));
+    assert!(out.stderr.is_empty(), "{:?}", out.stderr);
+    let md = check_record(id, record, &["--format", "markdown"]);
+    let cell = "| critical \\(malicious package\\) |";
+    assert!(md.stdout.contains(cell), "{}", md.stdout);
+}
+
+#[test]
+fn unknown_severity_is_noted_or_fails() {
+    // A v3 vector, but not a valid one.
+    let id = "X-1";
+    let record = r#"{"id":"X-1","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:Q/AC:L"}]}"#;
+    let out = check_record(id, record, &["--fail-on", "medium"]);
+    assert_eq!(exit(&out), Exit::Ok);
+    assert_eq!(
+        out.stderr,
+        [
+            "note: 1 OSV record with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
+        ]
+    );
+    let flags = ["--fail-on", "medium", "--fail-on", "unknown"];
+    let out = check_record(id, record, &flags);
+    assert_eq!(exit(&out), Exit::Findings);
+    assert!(out.stderr.is_empty(), "{:?}", out.stderr);
+}
+
 /// The most rows with small records that fit in a report: run alone, in
 /// release, to measure memory:
 /// `cargo test --release -p hullmark memory_report -- --ignored --nocapture`.
