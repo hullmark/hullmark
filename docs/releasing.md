@@ -11,7 +11,7 @@ For each target (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `aar
 
 Also included: `SHA256SUMS`, which lists every file above, and GitHub build provenance attestations for all files, `SHA256SUMS` included.
 
-The binaries are built with `cargo auditable`, so the list of crates they contain is embedded in them. Tools such as `cargo audit bin` and Syft can read it. Linux binaries are statically linked (musl). The Windows binary does not need the Visual C++ runtime. Build paths are replaced with relative ones. Before packaging, the workflow fails if a binary still contains a path of the build machine, has no `cargo auditable` data or has a known vulnerability (`cargo audit bin`). It also fails if a Linux binary is not static or a binary is built for the wrong architecture.
+The binaries are built with `cargo auditable`, so the list of crates they contain is embedded in them. Tools such as `cargo audit bin` and Syft can read it. Linux binaries are statically linked (musl). The Windows binary does not need the Visual C++ runtime. Build paths are replaced with relative ones. Before packaging, the workflow fails if a binary still contains a path of the build machine, has no `cargo auditable` data or has a known vulnerability (`cargo audit bin`). It also fails if a Linux binary is not static, or if a binary is built for the wrong architecture or does not start.
 
 ## Making a release
 
