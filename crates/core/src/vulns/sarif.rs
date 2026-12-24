@@ -1,6 +1,9 @@
 //! SARIF 2.1.0 output for GitHub code scanning and other tools:
 //! <https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html>.
 
+use std::collections::BTreeMap;
+
+use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
 use super::{KevState, Level, Match, REASONS, VulnReport, reason_text};
@@ -42,37 +45,76 @@ impl VulnReport {
         let shown: Vec<&Match> = (self.findings.iter())
             .filter(|m| m.withdrawn.is_none())
             .collect();
-        let mut ids: Vec<&str> = shown.iter().map(|m| m.id.as_str()).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        let rules: Vec<Value> = (ids.iter())
-            .filter_map(|id| shown.iter().find(|m| m.id == *id))
-            .map(|m| rule(m))
-            .collect();
-        let results: Vec<Value> = (shown.iter())
-            .map(|m| {
-                let index = ids.binary_search(&m.id.as_str()).unwrap_or_default();
-                result(m, index, artifact_uri)
-            })
-            .collect();
-        let log = json!({
-            "$schema": SARIF_SCHEMA,
-            "version": "2.1.0",
-            "runs": [{
-                "tool": {"driver": {
-                    "name": "hullmark",
-                    "version": crate::VERSION,
-                    "informationUri": INFORMATION_URI,
-                    "rules": rules,
-                }},
-                "invocations": [{
+        let mut first: BTreeMap<&str, &Match> = BTreeMap::new();
+        for m in &shown {
+            first.entry(&m.id).or_insert(m);
+        }
+        let (ids, ruled): (Vec<&str>, Vec<&Match>) = first.into_iter().unzip();
+        let result = |m: &Match| {
+            let index = ids.binary_search(&m.id.as_str()).unwrap_or_default();
+            result(m, index, artifact_uri)
+        };
+        let log = Log {
+            schema: SARIF_SCHEMA,
+            runs: [Run {
+                invocations: json!([{
                     "executionSuccessful": true,
                     "toolExecutionNotifications": notifications(self),
-                }],
-                "results": results,
+                }]),
+                results: Each(&shown, result),
+                tool: Tool {
+                    driver: Driver {
+                        information_uri: INFORMATION_URI,
+                        name: "hullmark",
+                        rules: Each(&ruled, rule),
+                        version: crate::VERSION,
+                    },
+                },
             }],
-        });
+            version: "2.1.0",
+        };
         to_json_for_terminal(&log)
+    }
+}
+
+// The outer levels of the log, with the fields in alphabetical order like
+// the objects made with `json!`.
+#[derive(Serialize)]
+struct Log<R: Serialize, D: Serialize> {
+    #[serde(rename = "$schema")]
+    schema: &'static str,
+    runs: [Run<R, D>; 1],
+    version: &'static str,
+}
+
+#[derive(Serialize)]
+struct Run<R: Serialize, D: Serialize> {
+    invocations: Value,
+    results: R,
+    tool: Tool<D>,
+}
+
+#[derive(Serialize)]
+struct Tool<D: Serialize> {
+    driver: Driver<D>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Driver<D: Serialize> {
+    information_uri: &'static str,
+    name: &'static str,
+    rules: D,
+    version: &'static str,
+}
+
+/// A list with one object per row, made while it is written: the [`Value`]
+/// of one result takes about 10 KiB of memory.
+struct Each<'a, F>(&'a [&'a Match], F);
+
+impl<F: Fn(&Match) -> Value> Serialize for Each<'_, F> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(self.0.iter().map(|m| (self.1)(m)))
     }
 }
 

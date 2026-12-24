@@ -105,6 +105,8 @@ The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails
 
 Other errors: an SBOM that cannot be read exits with 2; a failed OSV lookup (network error, an error status, a response that cannot be parsed or exceeds a limit, data missing from the cache in offline mode) exits with 3, and nothing is printed on standard output. See [exit codes](../exit-codes.md).
 
+The report is limited to 64 MiB of data in memory. It lists every vulnerability with every component it affects, so an SBOM that repeats a vulnerable package URL thousands of times can exceed the limit. Then `vulns` exits with 3 instead of printing part of the findings. Remove the repeated components, or split the SBOM and check the parts. A report with 5,000 findings normally stays well below the limit. A table that would take more than 16 MiB with aligned columns is printed without alignment.
+
 ## Warnings
 
 Warnings go to standard error, also with `--quiet`: for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file); components that were not checked (with the count per reason; the product alone gives no warning), values OSV sent that were dropped, the age of cached data in offline mode, cache problems, problems in the KEV catalog, and an unavailable catalog. Except the components that were not checked, which JSON lists in `not_checked`, they are also in the `warnings` of the JSON output. The ones about projects whose dependencies Syft cannot see are also in the Markdown and SARIF output. Problems found while reading the SBOM are printed unless `--quiet`.

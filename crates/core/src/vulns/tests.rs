@@ -121,7 +121,7 @@ fn catalog() -> KevCatalog {
 #[test]
 fn rows_are_sorted_and_flagged() {
     let catalog = catalog();
-    let r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog));
+    let r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog)).unwrap();
     let rows: Vec<(&str, Level, KevState)> = (r.findings.iter())
         .map(|m| (m.id.as_str(), m.severity.level, m.known_exploited.status))
         .collect();
@@ -154,7 +154,7 @@ fn rows_are_sorted_and_flagged() {
 #[test]
 fn totals_count_records_and_skip_withdrawn() {
     let catalog = catalog();
-    let r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog));
+    let r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog)).unwrap();
     let t = &r.summary;
     assert_eq!((t.components, t.checked, t.not_checked), (7, 4, 3));
     assert_eq!((t.records, t.withdrawn, t.affected_components), (3, 1, 4));
@@ -186,7 +186,7 @@ fn totals_count_records_and_skip_withdrawn() {
 #[test]
 fn verdicts() {
     let catalog = catalog();
-    let r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog));
+    let r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog)).unwrap();
     assert_eq!(r.verdict(&[]), Verdict::Pass);
     assert_eq!(r.verdict(&[FailOn::Critical]), Verdict::Fail);
     assert_eq!(r.verdict(&[FailOn::Kev]), Verdict::Fail);
@@ -195,21 +195,21 @@ fn verdicts() {
     // one counts for no level.
     let mut osv = report();
     osv.findings.pop();
-    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog));
+    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog)).unwrap();
     assert_eq!(r.verdict(&[FailOn::Critical]), Verdict::Pass);
     assert_eq!(r.verdict(&[FailOn::High]), Verdict::Fail);
     // PYSEC is listed through its upstream CVE.
     assert_eq!(r.verdict(&[FailOn::Kev]), Verdict::Fail);
     osv.findings
         .retain(|f| f.vulnerability.id != "PYSEC-2021-66");
-    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog));
+    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog)).unwrap();
     assert_eq!(r.verdict(&[FailOn::Kev]), Verdict::Pass);
     assert_eq!(r.verdict(&[FailOn::Medium, FailOn::Kev]), Verdict::Fail);
 }
 
 #[test]
 fn kev_unavailable_keeps_the_osv_results() {
-    let r = VulnReport::build(&sbom(), &report(), Kev::Unavailable("offline"));
+    let r = VulnReport::build(&sbom(), &report(), Kev::Unavailable("offline")).unwrap();
     assert_eq!(r.findings.len(), 4);
     assert!((r.findings.iter()).all(|m| m.known_exploited.status == KevState::Unknown));
     assert_eq!(r.summary.known_exploited, None);
@@ -233,7 +233,7 @@ fn nothing_checked_is_not_no_vulnerabilities() {
         }],
         ..osv::Report::default()
     };
-    let r = VulnReport::build(&sbom(), &osv, Kev::Unavailable("x"));
+    let r = VulnReport::build(&sbom(), &osv, Kev::Unavailable("x")).unwrap();
     assert!(
         r.summary_line().starts_with("0 of 7 components checked"),
         "{}",
@@ -246,7 +246,7 @@ fn json_has_a_schema_version_and_escapes_text() {
     let mut osv = report();
     osv.findings[0].vulnerability.summary = Some("x\u{1b}[2J ##[error]y".to_owned());
     let catalog = catalog();
-    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog));
+    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog)).unwrap();
     let json = r.to_json();
     assert!(!json.contains('\u{1b}') && !json.contains("##["), "{json}");
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -281,7 +281,7 @@ fn sarif_has_the_required_structure() {
     osv.findings[0].vulnerability.summary =
         Some("[x](1) ##[error]a \u{1b}[2J\n::error::b \\".to_owned());
     let catalog = catalog();
-    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog));
+    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog)).unwrap();
     let text = r.to_sarif("sboms/app.cdx.json");
     assert!(!text.contains('\u{1b}') && !text.contains("##["), "{text}");
     let log: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -364,7 +364,7 @@ fn sarif_has_the_required_structure() {
 fn sarif_results_have_distinct_github_fingerprints() {
     let mut osv = report();
     osv.findings[0].packages = vec![0, 1];
-    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog()));
+    let r = VulnReport::build(&sbom(), &osv, Kev::Catalog(&catalog())).unwrap();
     let log: serde_json::Value = serde_json::from_str(&r.to_sarif("a.json")).unwrap();
     let results = log["runs"][0]["results"].as_array().unwrap();
     let rules: BTreeSet<_> = results.iter().map(|r| r["ruleId"].as_str()).collect();
@@ -381,7 +381,7 @@ fn sarif_results_have_distinct_github_fingerprints() {
 
 #[test]
 fn sarif_invocation_reports_what_was_not_checked() {
-    let r = VulnReport::build(&sbom(), &report(), Kev::Unavailable("offline"));
+    let r = VulnReport::build(&sbom(), &report(), Kev::Unavailable("offline")).unwrap();
     let log: serde_json::Value = serde_json::from_str(&r.to_sarif("a.json")).unwrap();
     let invocation = &log["runs"][0]["invocations"][0];
     assert_eq!(invocation["executionSuccessful"], true);
@@ -405,7 +405,7 @@ fn sarif_invocation_reports_what_was_not_checked() {
 
 #[test]
 fn sbom_gaps_come_first_in_the_warnings_and_in_sarif() {
-    let mut r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog()));
+    let mut r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog())).unwrap();
     r.warnings = vec!["other".to_owned()];
     r.add_sbom_gaps(&["the SBOM lacks [x]".to_owned()]);
     let json: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
@@ -419,7 +419,7 @@ fn sbom_gaps_come_first_in_the_warnings_and_in_sarif() {
 
 #[test]
 fn sarif_levels_follow_severity() {
-    let r = VulnReport::build(&sbom(), &report(), Kev::Unavailable("x"));
+    let r = VulnReport::build(&sbom(), &report(), Kev::Unavailable("x")).unwrap();
     let log: serde_json::Value = serde_json::from_str(&r.to_sarif("a.json")).unwrap();
     let levels: Vec<&str> = (log["runs"][0]["results"].as_array().unwrap().iter())
         .map(|r| r["level"].as_str().unwrap())
@@ -450,10 +450,114 @@ fn findings_show_the_version_that_was_looked_up() {
     for i in [looked_up, report.skipped[0].component] {
         sbom.components[i].version = Some("UNKNOWN".to_owned());
     }
-    let r = VulnReport::build(&sbom, &report, Kev::Unavailable("x"));
+    let r = VulnReport::build(&sbom, &report, Kev::Unavailable("x")).unwrap();
     let package = &report.packages[0].purl;
     let found = r.findings.iter().find(|m| m.purl == *package).unwrap();
     assert!(purl.version().is_some());
     assert_eq!(found.components[0].version.as_deref(), purl.version());
     assert_eq!(r.not_checked[0].version.as_deref(), Some("UNKNOWN"));
+}
+
+/// `records` records that each affect all `purls` packages, and
+/// `components` components for each package.
+fn large(records: usize, purls: usize, components: usize) -> (Sbom, osv::Report) {
+    let links: Vec<String> = (0..20)
+        .map(|i| format!(r#"{{"type":"WEB","url":"https://example.com/advisories/{i:050}"}}"#))
+        .collect();
+    let findings = (0..records)
+        .map(|i| Finding {
+            vulnerability: record(&format!(
+                r#"{{"id":"TEST-{i:05}","aliases":["CVE-2024-{i:05}"],
+                "summary":"A summary of ordinary length for this vulnerability",
+                "references":[{}]}}"#,
+                links.join(",")
+            )),
+            packages: (0..purls).collect(),
+        })
+        .collect();
+    let mut sbom = Sbom::default();
+    let mut packages = Vec::new();
+    for i in 0..purls {
+        let purl = format!("pkg:npm/package-{i}@1.0.0");
+        let start = sbom.components.len();
+        (sbom.components).extend(std::iter::repeat_n(component(&purl), components));
+        packages.push(LookedUp {
+            purl,
+            components: (start..start + components).collect(),
+        });
+    }
+    let report = osv::Report {
+        packages,
+        findings,
+        checked: purls * components,
+        ..osv::Report::default()
+    };
+    (sbom, report)
+}
+
+#[test]
+fn a_report_over_the_limit_is_an_error() {
+    // Few records and one package URL that thousands of components repeat,
+    // or many package URLs with one component each.
+    for (records, purls, components) in [(200, 1, 10_000), (200, 1000, 1)] {
+        let (sbom, report) = large(records, purls, components);
+        let err = VulnReport::build(&sbom, &report, Kev::Unavailable("x")).unwrap_err();
+        assert!(matches!(err, Error::OsvLimit { .. }), "{err}");
+        assert!(err.to_string().contains("more than 64 MiB"), "{err}");
+    }
+}
+
+#[test]
+fn a_large_ordinary_report_is_within_the_limit() {
+    let (sbom, report) = large(250, 20, 2);
+    let r = VulnReport::build(&sbom, &report, Kev::Unavailable("x")).unwrap();
+    assert_eq!(
+        (r.findings.len(), r.summary.affected_components),
+        (5000, 40)
+    );
+    // At least twice as many fit.
+    let half = MAX_REPORT_BYTES / 2;
+    assert!(VulnReport::build_within(&sbom, &report, Kev::Unavailable("x"), half).is_ok());
+}
+
+#[test]
+fn findings_and_skipped_components_are_counted() {
+    let text = |len: usize| 32 + len;
+    let item = |len: usize| size_of::<String>() + text(len);
+    let sbom = Sbom {
+        components: vec![component("pkg:npm/ab@1.0.0"), Component::new("vendored")],
+        ..Sbom::default()
+    };
+    // The summary has a quote (2) and a control character (12).
+    let vulnerability = record(
+        r#"{"id":"T-1","aliases":["CVE-1"],"summary":"a\"\u0001","withdrawn":"2024",
+        "severity":[{"type":"CVSS_V2","score":"AV:N"}],
+        "references":[{"type":"WEB","url":"https://a.example"}],
+        "affected":[{"package":{"ecosystem":"npm","name":"ab"},
+          "ranges":[{"type":"SEMVER","events":[{"fixed":"1.0.1"},{"fixed":"1.0.1"}]}]}]}"#,
+    );
+    let report = osv::Report {
+        packages: vec![LookedUp {
+            purl: "pkg:npm/ab@1.0.0".to_owned(),
+            components: vec![0],
+        }],
+        findings: vec![Finding {
+            vulnerability,
+            packages: vec![0],
+        }],
+        skipped: vec![Skipped {
+            component: 1,
+            reason: SkipReason::NoPurl,
+        }],
+        checked: 1,
+        warnings: Vec::new(),
+    };
+    let row = 2 * size_of::<Match>() + text(3) + item(5) + text(1 + 2 + 12) + text(4) + text(4);
+    let link = size_of::<Reference>() + text(3) + text(17);
+    let affected = text(16) + item(5) + size_of::<ComponentRef>() + text(2) + text(5);
+    let not_checked = 2 * size_of::<NotChecked>() + text(8);
+    let size = row + link + affected + not_checked;
+    let build = |limit| VulnReport::build_within(&sbom, &report, Kev::Unavailable("x"), limit);
+    assert_eq!(build(size).unwrap().findings.len(), 1);
+    assert!(matches!(build(size - 1), Err(Error::OsvLimit { .. })));
 }

@@ -329,7 +329,7 @@ impl CliError {
                 "the catalog looks damaged or incomplete and was not cached; try again later (in offline mode, run once without --offline to download it again), and report it if it persists (https://github.com/hullmark/hullmark/issues)"
             }
             Self::Core(E::OsvLimit { .. }) => {
-                "the SBOM is too large for one lookup; split it into smaller SBOMs, or report it if it is not large (https://github.com/hullmark/hullmark/issues)"
+                "the SBOM is too large for one lookup; remove components that repeat the same package URL, split it into smaller SBOMs, or report it if it is not large (https://github.com/hullmark/hullmark/issues)"
             }
             Self::Core(E::OsvResponse { .. }) => {
                 "OSV sent data hullmark does not accept; try again later, and report it with the message above if it persists (https://github.com/hullmark/hullmark/issues)"

@@ -25,15 +25,35 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Serialize, Serializer};
 
+use crate::error::{Error, Result};
 use crate::kev::{KevCatalog, RansomwareUse};
 use crate::osv::{self, Event, Reference, SkipReason, Vulnerability, cvss_version};
 use crate::purl::Purl;
 use crate::sbom::{Ecosystem, Sbom, is_unknown_version};
-use crate::text::to_json_for_terminal;
+use crate::text::{is_invisible_or_control, to_json_for_terminal};
 
 /// Version of the JSON form of [`VulnReport`]. It changes when fields are
 /// removed or change meaning; new fields may be added without a change.
 pub const VULNS_SCHEMA_VERSION: u32 = 1;
+
+/// Largest report [`VulnReport::build`] makes, in bytes (64 MiB).
+///
+/// The report repeats an OSV record for every package URL it affects, and
+/// a component for every record that affects it, so a small SBOM can ask
+/// for a very large report. Findings and components that were not checked
+/// are counted before they are copied (warnings are not counted): each row
+/// and each component that was not checked with twice its fixed size (list
+/// growth and sorting), list entries with their size, and each string with
+/// its length and 32 bytes. Characters that become longer when they are
+/// escaped for output count more.
+///
+/// Measured (peak resident memory of `hullmark vulns` with cached
+/// responses, release build, Linux): 40 MiB for 5,000 rows of recorded Go
+/// records as JSON, and below 300 MiB in every format for reports close to
+/// this limit. It was 385 MiB with a large SBOM (140,000 components) and
+/// 5,000 records close to [`osv::MAX_RETAINED_BYTES`] as well. The test
+/// `memory_report` in the `vulns` command measures a report of 75,000 rows.
+pub const MAX_REPORT_BYTES: usize = 64 * 1024 * 1024;
 
 /// A severity level. The order is from `Unknown` to `Critical`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -126,7 +146,7 @@ impl Severity {
     }
 }
 
-fn tenths<S: Serializer>(score: &Option<u8>, s: S) -> Result<S::Ok, S::Error> {
+fn tenths<S: Serializer>(score: &Option<u8>, s: S) -> std::result::Result<S::Ok, S::Error> {
     match score {
         Some(t) => s.serialize_f64(f64::from(*t) / 10.0),
         None => s.serialize_none(),
@@ -218,7 +238,7 @@ pub struct Match {
     pub references: Vec<Reference>,
 }
 
-fn references<S: Serializer>(list: &[Reference], s: S) -> Result<S::Ok, S::Error> {
+fn references<S: Serializer>(list: &[Reference], s: S) -> std::result::Result<S::Ok, S::Error> {
     #[derive(Serialize)]
     struct R<'a> {
         #[serde(rename = "type")]
@@ -261,7 +281,7 @@ impl NotChecked {
     }
 }
 
-fn reason_key<S: Serializer>(reason: &SkipReason, s: S) -> Result<S::Ok, S::Error> {
+fn reason_key<S: Serializer>(reason: &SkipReason, s: S) -> std::result::Result<S::Ok, S::Error> {
     s.serialize_str(match reason {
         SkipReason::Product => "product",
         SkipReason::NoPurl => "no_purl",
@@ -378,29 +398,58 @@ pub struct VulnReport {
 
 impl VulnReport {
     /// Combines the OSV `report` for `sbom` with the KEV catalog.
-    pub fn build(sbom: &Sbom, report: &osv::Report, kev: Kev<'_>) -> Self {
+    ///
+    /// # Errors
+    /// [`Error::OsvLimit`] if the result would hold more than
+    /// [`MAX_REPORT_BYTES`]. It is never shortened: a report that lacks
+    /// findings would look complete.
+    pub fn build(sbom: &Sbom, report: &osv::Report, kev: Kev<'_>) -> Result<Self> {
+        Self::build_within(sbom, report, kev, MAX_REPORT_BYTES)
+    }
+
+    /// [`VulnReport::build`] with another limit than [`MAX_REPORT_BYTES`].
+    fn build_within(
+        sbom: &Sbom,
+        report: &osv::Report,
+        kev: Kev<'_>,
+        max_bytes: usize,
+    ) -> Result<Self> {
+        let mut budget = Budget {
+            limit: max_bytes,
+            left: max_bytes,
+        };
         let component = |i: usize| sbom.components.get(i);
         let mut findings = Vec::new();
         for finding in &report.findings {
             let v = &finding.vulnerability;
             let severity = Severity::of(v);
             let known_exploited = kev_flag(v, kev);
+            let record_cost = record_cost(v, &severity, &known_exploited);
             for package in (finding.packages.iter()).filter_map(|p| report.packages.get(*p)) {
+                let fixed = fixed_for(v, &package.purl);
+                budget.charge(record_cost + text_cost(&package.purl) + list_cost(&fixed))?;
+                let mut components = Vec::new();
+                for c in package.components.iter().filter_map(|i| component(*i)) {
+                    let version = c.known_version();
+                    budget.charge(
+                        size_of::<ComponentRef>()
+                            + text_cost(&c.name)
+                            + version.map_or(0, text_cost),
+                    )?;
+                    components.push(ComponentRef {
+                        name: c.name.clone(),
+                        version: version.map(str::to_owned),
+                    });
+                }
                 findings.push(Match {
                     id: v.id.clone(),
                     aliases: v.aliases.clone(),
                     summary: v.summary.clone(),
                     severity: severity.clone(),
                     known_exploited: known_exploited.clone(),
-                    fixed_versions: fixed_for(v, &package.purl),
+                    fixed_versions: fixed.into_iter().map(str::to_owned).collect(),
                     purl: package.purl.clone(),
-                    components: (package.components.iter())
-                        .filter_map(|i| component(*i))
-                        .map(|c| ComponentRef {
-                            name: c.name.clone(),
-                            version: c.known_version().map(str::to_owned),
-                        })
-                        .collect(),
+                    components,
                     withdrawn: v.withdrawn.clone(),
                     references: v.references.clone(),
                 });
@@ -413,16 +462,26 @@ impl VulnReport {
                 &b.purl,
             ))
         });
-        let not_checked: Vec<NotChecked> = (report.skipped.iter())
-            .filter_map(|s| Some((component(s.component)?, s.reason)))
-            .map(|(c, reason)| NotChecked {
+        let mut not_checked = Vec::new();
+        for skipped in &report.skipped {
+            let Some(c) = component(skipped.component) else {
+                continue;
+            };
+            let purl = c.purl.as_ref().map(ToString::to_string);
+            budget.charge(
+                2 * size_of::<NotChecked>()
+                    + text_cost(&c.name)
+                    + c.version.as_deref().map_or(0, text_cost)
+                    + purl.as_deref().map_or(0, text_cost),
+            )?;
+            not_checked.push(NotChecked {
                 name: c.name.clone(),
                 version: c.version.clone(),
-                purl: c.purl.as_ref().map(ToString::to_string),
-                reason,
-                message: reason_text(reason),
-            })
-            .collect();
+                purl,
+                reason: skipped.reason,
+                message: reason_text(skipped.reason),
+            });
+        }
         let kev = match kev {
             Kev::Catalog(catalog) => KevStatus {
                 available: true,
@@ -436,7 +495,7 @@ impl VulnReport {
             },
         };
         let summary = totals(sbom, report, &findings, &not_checked, &kev);
-        Self {
+        Ok(Self {
             schema_version: VULNS_SCHEMA_VERSION,
             summary,
             kev,
@@ -444,7 +503,7 @@ impl VulnReport {
             not_checked,
             warnings: report.warnings.clone(),
             sbom_gaps: Vec::new(),
-        }
+        })
     }
 
     /// Adds warnings about dependencies that the SBOM lacks, escaped for the
@@ -534,6 +593,60 @@ impl VulnReport {
     }
 }
 
+/// What is left of the limit on the size of a [`VulnReport`].
+struct Budget {
+    limit: usize,
+    left: usize,
+}
+
+impl Budget {
+    fn charge(&mut self, bytes: usize) -> Result<()> {
+        self.left = self.left.checked_sub(bytes).ok_or_else(|| Error::OsvLimit {
+            message: format!(
+                "the report, which lists every vulnerability with every component it affects, would hold more than {} MiB of data",
+                self.limit / (1024 * 1024)
+            ),
+        })?;
+        Ok(())
+    }
+}
+
+/// The bytes `text` counts for: the allocation, and its length, or its
+/// length when escaped in the output if that is much larger (`\u{1}` in
+/// Markdown takes 8 bytes, U+E0001 in JSON takes 12, `]` in SARIF takes 3).
+fn text_cost(text: &str) -> usize {
+    let char_cost = |c: char| match c {
+        '"' => 2,
+        '[' | ']' => 3,
+        '\\' => 4,
+        c if is_invisible_or_control(c) => 12,
+        c => c.len_utf8(),
+    };
+    32 + text.chars().map(char_cost).sum::<usize>()
+}
+
+fn list_cost(list: &[impl AsRef<str>]) -> usize {
+    (list.iter())
+        .map(|text| size_of::<String>() + text_cost(text.as_ref()))
+        .sum()
+}
+
+/// The bytes that a [`Match`] for `v` counts for, without those that
+/// depend on the package.
+fn record_cost(v: &Vulnerability, severity: &Severity, kev: &KevFlag) -> usize {
+    let optional = [&v.summary, &v.withdrawn, &severity.vector, &kev.date_added];
+    2 * size_of::<Match>()
+        + text_cost(&v.id)
+        + list_cost(&v.aliases)
+        + list_cost(&kev.cve_ids)
+        + (optional.into_iter().flatten())
+            .map(|text| text_cost(text))
+            .sum::<usize>()
+        + (v.references.iter())
+            .map(|r| size_of::<Reference>() + text_cost(&r.kind) + text_cost(&r.url))
+            .sum::<usize>()
+}
+
 fn kev_flag(v: &Vulnerability, kev: Kev<'_>) -> KevFlag {
     let catalog = match kev {
         Kev::Catalog(catalog) => catalog,
@@ -609,17 +722,18 @@ fn same_package(package: &osv::Package, purl: &str) -> bool {
 /// The fixed versions in the `SEMVER` and `ECOSYSTEM` ranges for `purl`
 /// (`GIT` ranges name commits, not versions), in the order of the record,
 /// without duplicates; empty if the record names no range for it.
-fn fixed_for(v: &Vulnerability, purl: &str) -> Vec<String> {
-    let mut fixed: Vec<String> = Vec::new();
+fn fixed_for<'a>(v: &'a Vulnerability, purl: &str) -> Vec<&'a str> {
+    let mut fixed = Vec::new();
+    let mut seen = BTreeSet::new();
     let ranges = (v.affected.iter())
         .filter(|a| a.package.as_ref().is_some_and(|p| same_package(p, purl)))
         .flat_map(|a| &a.ranges)
         .filter(|r| matches!(r.kind.as_str(), "SEMVER" | "ECOSYSTEM"));
     for event in ranges.flat_map(|r| &r.events) {
         if let Event::Fixed(version) = event
-            && !fixed.contains(version)
+            && seen.insert(version.as_str())
         {
-            fixed.push(version.clone());
+            fixed.push(version.as_str());
         }
     }
     fixed

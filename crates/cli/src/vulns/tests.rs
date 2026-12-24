@@ -435,6 +435,79 @@ fn from_purl(name: &str, purl: &str) -> String {
     format!(r#"{{"type":"library","name":"{name}","version":"{version}","purl":"{purl}"}}"#)
 }
 
+/// The table for lodash with vulnerabilities, in an SBOM with `copies`
+/// components for its package URL, each with a name of 100 characters.
+fn table_with_long_cell(copies: usize) -> String {
+    let fake = Fake::new();
+    let id = "GHSA-35jh-r3h4-6jhm";
+    let batch = format!(r#"{{"results":[{{"vulns":[{{"id":"{id}"}}]}}]}}"#);
+    (fake.replies.lock().unwrap()).insert(QUERYBATCH_URL.to_owned(), (200, batch.into_bytes()));
+    let components: Vec<String> = (0..copies)
+        .map(|i| from_purl(&format!("{i:0100}"), "pkg:npm/lodash@4.17.20"))
+        .collect();
+    let dir = TempDir::new();
+    let file = dir.0.join("bom.cdx.json");
+    let doc = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{}]}}"#,
+        components.join(",")
+    );
+    std::fs::write(&file, doc).unwrap();
+    check_argv(fake, &["hullmark", "vulns", "x.json"], &file).stdout
+}
+
+#[test]
+fn very_long_cells_do_not_break_the_table() {
+    // Wider than the 65535 characters that `{:<width$}` allows, and aligned.
+    let out = table_with_long_cell(1000);
+    let mut lines = out.lines();
+    let (header, row) = (lines.next().unwrap(), lines.next().unwrap());
+    assert_eq!(header.find("Version"), row.find("4.17.20"));
+    assert!(row.contains("GHSA-35jh-r3h4-6jhm"), "{} bytes", row.len());
+
+    // Too wide to align: the padding would be larger than the table.
+    let out = table_with_long_cell(MAX_ALIGNED / 2 / 100);
+    assert!(out.starts_with("Component  Version  Vulnerability  "));
+    assert!(out.contains("  4.17.20  GHSA-35jh-r3h4-6jhm  "));
+}
+
+/// The most rows with small records that fit in a report: run alone, in
+/// release, to measure memory:
+/// `cargo test --release -p hullmark memory_report -- --ignored --nocapture`.
+#[test]
+#[ignore = "measures memory; run alone"]
+fn memory_report() {
+    let fake = Fake::new();
+    let ids: Vec<String> = (0..5000).map(|i| format!("T-{i:05}")).collect();
+    let vulns: Vec<String> = ids.iter().map(|id| format!(r#"{{"id":"{id}"}}"#)).collect();
+    let result = format!(r#"{{"vulns":[{}]}}"#, vulns.join(","));
+    let batch = format!(r#"{{"results":[{}]}}"#, vec![result; 15].join(","));
+    {
+        let mut replies = fake.replies.lock().unwrap();
+        replies.insert(QUERYBATCH_URL.to_owned(), (200, batch.into_bytes()));
+        for id in &ids {
+            let body = format!(r#"{{"id":"{id}"}}"#).into_bytes();
+            replies.insert(format!("{VULNS_URL}{id}"), (200, body));
+        }
+    }
+    let components: Vec<String> = (0..15)
+        .map(|i| from_purl("p", &format!("pkg:npm/p@1.0.{i}")))
+        .collect();
+    let dir = TempDir::new();
+    let file = dir.0.join("bom.cdx.json");
+    let doc = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{}]}}"#,
+        components.join(",")
+    );
+    std::fs::write(&file, doc).unwrap();
+    for format in ["table", "markdown", "json", "sarif"] {
+        let argv = ["hullmark", "vulns", "x.json", "--format", format];
+        let bytes = check_argv(fake.clone(), &argv, &file).stdout.len();
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let peak = status.lines().find(|l| l.starts_with("VmHWM:"));
+        println!("{format}: {bytes} bytes, peak so far {peak:?}");
+    }
+}
+
 fn not_checked_lines(out: &Output, prefix: &str) -> Vec<String> {
     (out.stdout.lines())
         .filter(|l| l.starts_with(prefix))

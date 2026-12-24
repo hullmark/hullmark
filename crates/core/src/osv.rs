@@ -57,6 +57,8 @@ pub const MAX_VULNERABILITIES: usize = 10_000;
 /// memory of the process (`VmHWM`, release build, Linux) grew by about 20
 /// to 100 MiB during the lookup, beyond the responses themselves (test
 /// `memory_matches` in `tests/osv.rs`, which serves them from memory).
+/// This is the lookup only: the report made from it copies the record for
+/// each pair and has its own limit, [`crate::vulns::MAX_REPORT_BYTES`].
 pub const MAX_MATCHES: usize = 2_000_000;
 
 /// Most aliases or upstream IDs of a vulnerability.
@@ -93,7 +95,8 @@ pub const MAX_VECTOR_LEN: usize = 256;
 /// resident memory grew by about 130 MiB during the lookup: the kept data
 /// plus up to eight records being fetched and parsed (test
 /// `memory_large_records` in `tests/osv.rs`, same method as for
-/// [`MAX_MATCHES`]).
+/// [`MAX_MATCHES`]). The report is not included; see
+/// [`crate::vulns::MAX_REPORT_BYTES`].
 pub const MAX_RETAINED_BYTES: usize = 64 * 1024 * 1024;
 
 /// The version Yarn gives local packages in `yarn.lock`: those of a
