@@ -451,6 +451,15 @@ fn requirements_without_exact_versions_are_a_manifest() {
         "-r base.txt\n",
         "--requirement=requirements/base.txt # x\n",
         "-rbase.txt\n",
+        "b>=1,==1.5\n",
+        "c==1.0,<2\n",
+        "c == 1.0 , < 2\n",
+        "g @ https://example.org/g==1.zip\n",
+        "foo==$VER\nfoo==${VER}\n",
+        "foo==\n",
+        "foo (==1.0)\n",
+        "foo===1.*\n",
+        "foo>=1.0 --config-settings=a==1\n",
     ] {
         check("req", &[("requirements.txt", text)], &missing);
     }
@@ -458,6 +467,10 @@ fn requirements_without_exact_versions_are_a_manifest() {
         "",
         "# flask\n-r requirements-base.txt\n-c limits.txt\n--hash=sha256:a==\n",
         "flask\nsix==1.0\n",
+        "foo===1.0\n",
+        "zope.interface[a, b] == 2.0\n",
+        "foo==1.0 ; python_version >= '3.8'\n",
+        "foo==1.0 \\\n  --hash=sha256:aa \\\n  --hash=sha256:bb\n",
     ] {
         check("req", &[("requirements.txt", text)], &[]);
     }
@@ -495,6 +508,7 @@ fn python_dependencies_in_other_places_count() {
         "[project.optional-dependencies]\ngui = ['pyqt6']\n",
         "[dependency-groups]\ndev = ['pytest']\n",
         "[tool.poetry.group.dev.dependencies]\npytest = '^8'\n",
+        "[tool.poetry.dev-dependencies]\npytest = '^8'\n",
     ] {
         check("py-places", &[("pyproject.toml", text)], &missing);
     }

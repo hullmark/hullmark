@@ -139,6 +139,25 @@ fn no_cache_conflicts_with_offline_mode() {
     assert!(stderr(&output).contains("--offline"));
     let output = dir.run(&["vulns", "sbom.json", "--no-cache", "--cache-dir", "c"]);
     assert_eq!(output.status.code(), Some(2));
+    // One flag before the subcommand and one after it.
+    for (args, needle) in [
+        (
+            ["--no-cache", "vulns", "sbom.json", "--cache-dir=c"],
+            "together with --cache-dir",
+        ),
+        (
+            ["--cache-dir=c", "vulns", "sbom.json", "--no-cache"],
+            "together with --cache-dir",
+        ),
+        (
+            ["--offline", "vulns", "sbom.json", "--no-cache"],
+            "remove --offline",
+        ),
+    ] {
+        let output = dir.run(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(stderr(&output).contains(needle), "{}", stderr(&output));
+    }
     let dir = TestDir::with_config("offline = true\n");
     let output = dir.run(&["vulns", "sbom.json", "--no-cache"]);
     assert_eq!(output.status.code(), Some(2));

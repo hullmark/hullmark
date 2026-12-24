@@ -50,13 +50,10 @@ pub struct Config {
     pub offline: Option<bool>,
 }
 
-/// [`Config`] plus keys that are recognised only to explain why they are
-/// rejected.
+/// A key that [`Config`] rejects, recognised to explain why. It is read on
+/// its own, so that errors about other keys do not list it as valid.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Raw {
-    format: Option<OutputFormat>,
-    offline: Option<bool>,
+struct Unsupported {
     cache_dir: Option<serde::de::IgnoredAny>,
 }
 
@@ -73,15 +70,14 @@ impl Config {
             path: path.to_path_buf(),
             message,
         };
-        let raw: Raw = toml::from_str(text).map_err(|e| invalid(parser_message(&e, text)))?;
-        if raw.cache_dir.is_some() {
-            return Err(invalid(
-                "`cache_dir` is not supported in hullmark.toml; use --cache-dir".to_owned(),
-            ));
-        }
-        Ok(Self {
-            format: raw.format,
-            offline: raw.offline,
+        toml::from_str(text).map_err(|e| {
+            let has_cache_dir =
+                toml::from_str::<Unsupported>(text).is_ok_and(|u| u.cache_dir.is_some());
+            invalid(if has_cache_dir {
+                "`cache_dir` is not supported in hullmark.toml; use --cache-dir".to_owned()
+            } else {
+                parser_message(&e, text)
+            })
         })
     }
 
@@ -199,6 +195,8 @@ mod tests {
         let msg = message(err);
         assert!(msg.contains("colour"), "{msg}");
         assert!(msg.contains("line 2, column 1"), "{msg}");
+        assert!(msg.contains("`format` or `offline`"), "{msg}");
+        assert!(!msg.contains("cache_dir"), "{msg}");
     }
 
     #[test]

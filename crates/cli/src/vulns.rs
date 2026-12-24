@@ -102,7 +102,7 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), Cl
             limits.max_bytes,
             syft::timeout(),
         )?;
-        Sbom::from_json_bytes_with_limits(&bytes, &limits)?
+        syft::read(&bytes, &limits)?
     } else {
         Sbom::read_file(&args.target, &limits)?
     };
