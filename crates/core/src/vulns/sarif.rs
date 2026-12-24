@@ -76,12 +76,12 @@ impl VulnReport {
     }
 }
 
-/// Warnings for `invocations[0].toolExecutionNotifications`: how many
-/// components were checked, how many were not and why (in a fixed order),
-/// and an unavailable KEV catalog.
+/// Warnings for `invocations[0].toolExecutionNotifications`: dependencies
+/// that the SBOM lacks, how many components were checked, how many were not
+/// and why (in a fixed order), and an unavailable KEV catalog.
 fn notifications(report: &VulnReport) -> Vec<Value> {
     let t = &report.summary;
-    let mut texts = Vec::new();
+    let mut texts = report.sbom_gaps.clone();
     // The product itself is expected not to be checked; alone it is no
     // reason for a warning.
     let skipped = (report.not_checked.iter()).any(|n| n.reason != SkipReason::Product);

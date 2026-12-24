@@ -10,6 +10,7 @@ use hullmark_core::sbom::Sbom;
 use hullmark_core::{escape_for_terminal, escape_json_for_terminal};
 
 use crate::error::CliError;
+use crate::gaps;
 use crate::sbom::{SizeArg, emit};
 use crate::settings::{Settings, Verbosity};
 use crate::syft;
@@ -61,6 +62,7 @@ pub fn generate(args: &GenerateArgs, settings: &Settings) -> Result<(), CliError
             eprintln!("warning: {warning}");
         }
     }
+    gaps::report(&args.path, &sbom, quiet);
     let Some(output) = &args.output else {
         // The bytes parsed as JSON above. The reader checks that strings
         // are UTF-8 and everything else in JSON is ASCII, so the lossy

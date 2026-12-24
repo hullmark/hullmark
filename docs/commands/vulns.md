@@ -6,7 +6,7 @@ Check the components of an SBOM for known vulnerabilities in the [OSV](https://o
 hullmark vulns PATH [--fail-on LEVEL]... [--max-size MIB] [--format table|json|markdown|sarif]
 ```
 
-`PATH` is a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM file, or a directory. For a directory, an SBOM is generated with Syft first, exactly as [`sbom generate`](sbom.md#sbom-generate) does (Syft must be installed; it is never downloaded).
+`PATH` is a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM file, or a directory. For a directory, an SBOM is generated with Syft first, exactly as [`sbom generate`](sbom.md#sbom-generate) does (Syft must be installed; it is never downloaded). Dependencies that Syft does not find are not checked: see [What the SBOM may miss](sbom.md#what-the-sbom-may-miss).
 
 What is sent over the network, and what never is, is described in [privacy](../privacy.md): the package URLs of the components go to OSV, and the KEV catalog is downloaded as a whole. Both go through the cache, so `--offline` works with the data of an earlier run of the same SBOM.
 
@@ -66,7 +66,7 @@ If standard error is a terminal, a line such as `looking up 5554 components in O
 - `tool.driver` is `hullmark` with its version and the project page;
 - one rule per OSV ID, with the summary, a link to `osv.dev`, the aliases and the CVSS vector, and GitHub's `security-severity` property set to the CVSS v3 score when there is one;
 - one result per row, except withdrawn records. The level is `error` for critical, high and known exploited records, `warning` for medium and `unknown`, and `note` for low and none;
-- `invocations[0]` has `executionSuccessful` and, as `toolExecutionNotifications` of level `warning`, how many components were checked and how many were not checked for each reason (the product alone gives no warning), and an unavailable KEV catalog.
+- `invocations[0]` has `executionSuccessful` and, as `toolExecutionNotifications` of level `warning`, how many components were checked and how many were not checked for each reason (the product alone gives no warning), an unavailable KEV catalog, and, for a directory, projects whose dependencies Syft cannot see.
 - every result points to the SBOM file as you passed it, if that is a relative path without `..`; of an absolute path or a path with `..` only the file name is kept, so the log contains no paths of your machine. For a directory, the location is the directory. The line is always 1, because a finding is about the whole file;
 - `partialFingerprints` is derived from the ID and the package URL, so a finding keeps its identity between runs and one record that affects two packages stays two alerts;
 
@@ -107,4 +107,4 @@ Other errors: an SBOM that cannot be read exits with 2; a failed OSV lookup (net
 
 ## Warnings
 
-Warnings go to standard error, also with `--quiet`: components that were not checked (with the count per reason; the product alone gives no warning), values OSV sent that were dropped, the age of cached data in offline mode, cache problems, problems in the KEV catalog, and an unavailable catalog. Except the first, they are also in the `warnings` of the JSON output. Problems found while reading the SBOM are printed unless `--quiet`.
+Warnings go to standard error, also with `--quiet`: for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file); components that were not checked (with the count per reason; the product alone gives no warning), values OSV sent that were dropped, the age of cached data in offline mode, cache problems, problems in the KEV catalog, and an unavailable catalog. Except the components that were not checked, which JSON lists in `not_checked`, they are also in the `warnings` of the JSON output. The ones about projects whose dependencies Syft cannot see are also in the Markdown and SARIF output. Problems found while reading the SBOM are printed unless `--quiet`.

@@ -16,7 +16,8 @@ fn fixture(name: &str) -> PathBuf {
 #[allow(clippy::unwrap_used)]
 fn hullmark() -> Command {
     let mut cmd = Command::cargo_bin("hullmark").unwrap();
-    cmd.env_remove("NO_COLOR");
+    cmd.env_remove("NO_COLOR")
+        .env_remove("SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES");
     cmd
 }
 
@@ -285,19 +286,22 @@ mod fake_syft {
         }
 
         fn run_with_timeout(&self, args: &[&str], timeout_ms: u32) -> Output {
-            hullmark()
-                .current_dir(&self.dir.0)
-                // The fake syft first, then system tools for `cat` and `sleep`.
-                .env(
-                    "PATH",
-                    format!("{}:/usr/bin:/bin", self.dir.path("bin").display()),
-                )
-                .env("HULLMARK_TEST_SYFT_TIMEOUT_MS", timeout_ms.to_string())
-                .args(args)
-                .output()
-                .unwrap()
+            let mut cmd = self.command();
+            cmd.env("HULLMARK_TEST_SYFT_TIMEOUT_MS", timeout_ms.to_string());
+            cmd.args(args).output().unwrap()
+        }
+
+        fn command(&self) -> Command {
+            let mut cmd = hullmark();
+            // The fake syft first, then system tools for `cat` and `sleep`.
+            let path = format!("{}:/usr/bin:/bin", self.dir.path("bin").display());
+            cmd.current_dir(&self.dir.0).env("PATH", path);
+            cmd
         }
     }
+
+    /// Prints an SBOM with one component and no npm package.
+    const ONE_COMPONENT: &str = r#"echo '{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"library","name":"a"}]}'"#;
 
     fn cat_fixture() -> String {
         format!("cat '{}'", fixture("npm.cdx-1.6.json").display())
@@ -325,9 +329,7 @@ mod fake_syft {
     #[allow(clippy::unwrap_used)]
     fn one_component_is_counted_in_the_singular() {
         let _serial = SERIAL.lock();
-        let fake = Fake::new(
-            r#"echo '{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"library","name":"a"}]}'"#,
-        );
+        let fake = Fake::new(ONE_COMPONENT);
         let output = fake.run(&["sbom", "generate", "project", "-o", "sbom.json"]);
         assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
         assert!(text(&output.stderr).contains("wrote 1 component to sbom.json"));
@@ -559,6 +561,186 @@ mod fake_syft {
         assert_eq!(output.status.code(), Some(2));
         assert!(text(&output.stderr).contains("invalid SBOM"));
         assert!(!fake.dir.path("sbom.json").exists());
+    }
+
+    const GRADLE_WARNING: &str = "the SBOM lacks Gradle dependencies of build.gradle.kts, so `hullmark vulns` cannot check them: Syft needs a gradle.lockfile";
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn projects_without_a_lock_file_are_reported() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(ONE_COMPONENT);
+        let project = fake.dir.path("project");
+        std::fs::write(project.join("build.gradle.kts"), "").unwrap();
+        // Also with --quiet, and only on standard error.
+        for args in [
+            &["sbom", "generate", "project"][..],
+            &["sbom", "generate", "project", "-o", "s.json", "--quiet"],
+            &["vulns", "project", "--offline", "--cache-dir", "c", "-q"],
+        ] {
+            let output = fake.run(args);
+            let err = text(&output.stderr);
+            assert_eq!(output.status.code(), Some(0), "{err}");
+            let line = format!("warning: {GRADLE_WARNING}");
+            assert_eq!(err.matches(&line).count(), 1, "{err}");
+            assert!(!text(&output.stdout).contains("Gradle"));
+        }
+        // An SBOM file says nothing about the directory it lies in.
+        std::fs::copy(fake.dir.path("s.json"), project.join("s.json")).unwrap();
+        let output = fake.run(&["vulns", "project/s.json", "--offline", "--cache-dir", "c"]);
+        assert!(!text(&output.stderr).contains("Gradle"));
+        let lock = "com.example:a:1.0=releaseRuntimeClasspath\nempty=\n";
+        std::fs::write(project.join("gradle.lockfile"), lock).unwrap();
+        let output = fake.run(&["sbom", "generate", "project"]);
+        assert_eq!(text(&output.stderr), "");
+    }
+
+    /// A report of `vulns` on a directory must not look clean when the SBOM
+    /// lacks dependencies.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn vulns_reports_show_what_the_sbom_lacks() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(ONE_COMPONENT);
+        std::fs::write(fake.dir.path("project/build.gradle.kts"), "").unwrap();
+        for (format, before) in [
+            ("json", "\"warnings\": [\n    \""),
+            ("markdown", "\n> **Warning:** "),
+            ("sarif", "\"text\": \""),
+        ] {
+            let args = ["--format", format, "vulns", "project", "--offline"];
+            let output = fake.run(&[&args[..], &["--cache-dir", "c"]].concat());
+            let err = text(&output.stderr);
+            assert_eq!(output.status.code(), Some(0), "{err}");
+            assert_eq!(err.matches(GRADLE_WARNING).count(), 1, "{format}: {err}");
+            // Without the escapes of Markdown.
+            let out = text(&output.stdout).replace('\\', "");
+            let expected = format!("{before}{GRADLE_WARNING}").replace('\\', "");
+            assert_eq!(out.matches(&expected).count(), 1, "{format}: {out}");
+        }
+    }
+
+    /// Reports are published: they must not hold paths of this machine.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn vulns_reports_do_not_show_the_absolute_path() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(ONE_COMPONENT);
+        let project = fake.dir.path("project");
+        std::fs::write(project.join("Podfile"), "").unwrap();
+        // More levels than are searched; works for root too, unlike a
+        // directory without permissions.
+        std::fs::create_dir_all(project.join("d/".repeat(30))).unwrap();
+        let project = project.to_str().unwrap();
+        for format in ["json", "markdown", "sarif"] {
+            let args = ["--format", format, "vulns", project, "--offline"];
+            let output = fake.run(&[&args[..], &["--cache-dir", "c"]].concat());
+            let err = text(&output.stderr);
+            assert_eq!(output.status.code(), Some(0), "{err}");
+            let out = text(&output.stdout);
+            assert!(out.contains("searched only in part"), "{format}: {out}");
+            assert!(out.contains("CocoaPods dependencies of Podfile"), "{out}");
+            // Also not with the escapes of Markdown.
+            let dir = fake.dir.0.file_name().unwrap().to_str().unwrap();
+            for out in [&out, &out.replace('\\', "")] {
+                assert!(
+                    !out.contains(project) && !out.contains(dir),
+                    "{format}: {out}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn npm_projects_give_a_note_about_development_dependencies() {
+        let _serial = SERIAL.lock();
+        let run = |fake: &Fake, dev: &str, quiet: bool| {
+            let mut cmd = fake.command();
+            cmd.env("SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES", dev);
+            cmd.args(["sbom", "generate", "project"]);
+            if quiet {
+                cmd.arg("--quiet");
+            }
+            let output = cmd.output().unwrap();
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+            text(&output.stderr)
+        };
+        let note = "note: Syft leaves out npm development dependencies";
+        let fake = Fake::new(&cat_fixture());
+        assert!(run(&fake, "", false).starts_with(note));
+        assert_eq!(run(&fake, "true", false), "");
+        assert_eq!(run(&fake, "", true), "");
+        // With development dependencies only, Syft may list no npm package.
+        let fake = Fake::with(|dir| {
+            let file = dir.join("dev.txt");
+            let var = "$SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES";
+            format!("echo \"{var}\" > '{}'\n{ONE_COMPONENT}", file.display())
+        });
+        assert_eq!(run(&fake, "", false), "");
+        std::fs::write(fake.dir.path("project/yarn.lock"), "").unwrap();
+        assert!(run(&fake, "", false).starts_with(note));
+        // The variable reaches Syft.
+        run(&fake, "true", false);
+        let seen = std::fs::read_to_string(fake.dir.path("dev.txt")).unwrap();
+        assert_eq!(seen, "true\n");
+    }
+
+    /// The real Syft reads the lock files that the warnings rely on.
+    #[test]
+    #[ignore = "needs syft in PATH"]
+    #[allow(clippy::unwrap_used)]
+    fn real_syft_reads_lock_files_only() {
+        let nio = "https://github.com/apple/swift-nio.git";
+        let cases = [
+            (
+                "build.gradle",
+                "dependencies { implementation 'com.example:a:1.0' }".to_owned(),
+                "gradle.lockfile",
+                "com.example:a:1.0=runtimeClasspath\nempty=\n".to_owned(),
+            ),
+            (
+                "Podfile",
+                "pod 'A', '1.0'".to_owned(),
+                "Podfile.lock",
+                "PODS:\n  - A (1.0)\n\nDEPENDENCIES:\n  - A (= 1.0)\n\nSPEC CHECKSUMS:\n  A: 3ba7\n".to_owned(),
+            ),
+            (
+                "Package.swift",
+                format!(".package(url: \"{nio}\", from: \"2.0.0\")"),
+                "Package.resolved",
+                format!(
+                    r#"{{"pins":[{{"identity":"swift-nio","kind":"remoteSourceControl","location":"{nio}","state":{{"revision":"abc","version":"2.40.0"}}}}],"version":2}}"#
+                ),
+            ),
+        ];
+        for (manifest, declared, lock, locked) in cases {
+            let dir = TestDir::new();
+            let project = dir.path("project");
+            std::fs::create_dir(&project).unwrap();
+            std::fs::write(project.join(manifest), declared).unwrap();
+            let args = ["sbom", "generate", "project", "-o", "s.json", "--force"];
+            let err = text(&dir.run(&args).stderr);
+            assert!(err.contains("the SBOM lacks"), "{err}");
+            assert!(err.contains("wrote 0 components"), "{err}");
+            std::fs::write(project.join(lock), locked).unwrap();
+            let err = text(&dir.run(&args).stderr);
+            assert_eq!(err, "wrote 1 component to s.json\n");
+        }
+        // Requirements without exact versions, then an installed package.
+        let dir = TestDir::new();
+        let args = ["sbom", "generate", "project", "-o", "s.json", "--force"];
+        let site = dir.path("project/.venv/lib/python3.13/site-packages/flask-3.0.0.dist-info");
+        std::fs::create_dir(dir.path("project")).unwrap();
+        std::fs::write(dir.path("project/requirements.txt"), "flask\nsix==1.*\n").unwrap();
+        let err = text(&dir.run(&args).stderr);
+        assert!(err.contains("the SBOM lacks Python"), "{err}");
+        assert!(err.contains("wrote 0 components"), "{err}");
+        std::fs::create_dir_all(&site).unwrap();
+        let metadata = "Metadata-Version: 2.1\nName: flask\nVersion: 3.0.0\n";
+        std::fs::write(site.join("METADATA"), metadata).unwrap();
+        let err = text(&dir.run(&args).stderr);
+        assert_eq!(err, "wrote 1 component to s.json\n");
     }
 
     /// Runs the real Syft from `PATH` on a project whose `.syft.yaml` (in

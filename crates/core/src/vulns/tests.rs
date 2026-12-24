@@ -404,6 +404,20 @@ fn sarif_invocation_reports_what_was_not_checked() {
 }
 
 #[test]
+fn sbom_gaps_come_first_in_the_warnings_and_in_sarif() {
+    let mut r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog()));
+    r.warnings = vec!["other".to_owned()];
+    r.add_sbom_gaps(&["the SBOM lacks [x]".to_owned()]);
+    let json: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
+    assert_eq!(json["warnings"][0], "the SBOM lacks [x]");
+    assert_eq!(json["warnings"][1], "other");
+    assert!(json.get("sbom_gaps").is_none());
+    let log: serde_json::Value = serde_json::from_str(&r.to_sarif("a.json")).unwrap();
+    let first = &log["runs"][0]["invocations"][0]["toolExecutionNotifications"][0];
+    assert_eq!(first["message"]["text"], "the SBOM lacks \\[x\\]");
+}
+
+#[test]
 fn sarif_levels_follow_severity() {
     let r = VulnReport::build(&sbom(), &report(), Kev::Unavailable("x"));
     let log: serde_json::Value = serde_json::from_str(&r.to_sarif("a.json")).unwrap();

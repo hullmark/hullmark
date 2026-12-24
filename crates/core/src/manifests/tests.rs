@@ -1,0 +1,832 @@
+use super::*;
+
+/// A directory with the given files, removed on drop.
+struct Project(PathBuf);
+
+impl Project {
+    fn new(tag: &str, files: &[(&str, &str)]) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("hullmark-manifests-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let project = Self(dir);
+        for (path, text) in files {
+            let path = project.0.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        project
+    }
+
+    /// The manifests reported, as `(manager, example, others)`.
+    fn search(&self) -> Vec<(Manager, String, usize)> {
+        let search = find_unlocked(&self.0);
+        assert!(search.complete);
+        list(search)
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn list(search: Search) -> Vec<(Manager, String, usize)> {
+    (search.unlocked.into_iter())
+        .map(|u| {
+            let example = u.example.to_string_lossy().replace('\\', "/");
+            (u.manager, example, u.others)
+        })
+        .collect()
+}
+
+#[track_caller]
+fn check(tag: &str, files: &[(&str, &str)], expected: &[(Manager, &str, usize)]) {
+    let expected: Vec<_> = (expected.iter())
+        .map(|(m, p, n)| (*m, (*p).to_owned(), *n))
+        .collect();
+    assert_eq!(Project::new(tag, files).search(), expected, "{files:?}");
+}
+
+const NPM: &str = r#"{"dependencies": {"lodash": "4.17.20"}}"#;
+
+#[test]
+fn every_manager_needs_its_lock_file() {
+    let cases = [
+        (Manager::CocoaPods, "Podfile", "pod 'A'", "Podfile.lock"),
+        (
+            Manager::Dart,
+            "pubspec.yaml",
+            "dependencies:\n  http: ^1.0.0\n",
+            "pubspec.lock",
+        ),
+        (Manager::Npm, "package.json", NPM, "yarn.lock"),
+        (
+            Manager::Npm,
+            "package.json",
+            r#"{"devDependencies": {"a": "1"}}"#,
+            "bun.lock",
+        ),
+        (
+            Manager::NuGet,
+            "app.csproj",
+            "<PackageReference Include=\"A\" />",
+            "packages.lock.json",
+        ),
+        (
+            Manager::Python,
+            "pyproject.toml",
+            "[project]\ndependencies = ['flask']\n",
+            "uv.lock",
+        ),
+        (
+            Manager::Python,
+            "Pipfile",
+            "[packages]\nflask = '*'\n",
+            "Pipfile.lock",
+        ),
+        (
+            Manager::Composer,
+            "composer.json",
+            r#"{"require": {"a/b": "1"}}"#,
+            "composer.lock",
+        ),
+        (
+            Manager::Bundler,
+            "Gemfile",
+            "source 'x'\n  gem 'rails'\n",
+            "Gemfile.lock",
+        ),
+        (
+            Manager::Cargo,
+            "Cargo.toml",
+            "[target.'cfg(unix)'.dependencies]\na = '1'\n",
+            "Cargo.lock",
+        ),
+    ];
+    for (manager, manifest, text, lock) in cases {
+        check("each", &[(manifest, text)], &[(manager, manifest, 0)]);
+        check("each", &[(manifest, text), (lock, "")], &[]);
+        // A lock file of an unrelated project does not count.
+        let other = format!("other/{lock}");
+        if manager != Manager::NuGet {
+            check(
+                "each",
+                &[(manifest, text), (&other, "")],
+                &[(manager, manifest, 0)],
+            );
+        }
+    }
+    // Written by the npm and Bun releases that Syft does not read.
+    let files = [
+        ("package.json", NPM),
+        ("npm-shrinkwrap.json", "{}"),
+        ("bun.lockb", ""),
+    ];
+    check("each", &files, &[(Manager::Npm, "package.json", 0)]);
+    // The build output of a .NET project lists its packages.
+    let files = [
+        ("a.csproj", "<PackageReference"),
+        ("bin/Release/a.deps.json", "{}"),
+    ];
+    check("each", &files, &[]);
+}
+
+#[test]
+fn manifests_without_dependencies_are_fine() {
+    let files = [
+        ("package.json", r#"{"type": "module", "dependencies": {}}"#),
+        (
+            "composer.json",
+            r#"{"require": {"php": ">=8", "ext-json": "*"}}"#,
+        ),
+        (
+            "pyproject.toml",
+            "[project]\ndependencies = []\n[tool.black]\nline-length = 9\n",
+        ),
+        (
+            "poetry/pyproject.toml",
+            "[tool.poetry.dependencies]\npython = '^3.9'\n",
+        ),
+        (
+            "Cargo.toml",
+            "[dependencies]\nlocal = { path = '../local' }\n",
+        ),
+        ("pubspec.yaml", "name: a\n"),
+        ("app.csproj", "<Project />"),
+        ("Gemfile", "source 'https://rubygems.org'\n"),
+        ("Package.swift", ".package(path: \"../Core\")"),
+        ("App.xcodeproj/project.pbxproj", "// !$*UTF8*$!\n{}"),
+    ];
+    check("none", &files, &[]);
+    // When in doubt, say so.
+    check(
+        "none",
+        &[("package.json", "{")],
+        &[(Manager::Npm, "package.json", 0)],
+    );
+}
+
+#[test]
+fn workspace_members_share_the_lock_file_of_the_root() {
+    let member = ("packages/a/package.json", NPM);
+    let missing = [(Manager::Npm, "packages/a/package.json", 0)];
+    let root = ("package.json", r#"{"workspaces": ["packages/*"]}"#);
+    check("ws", &[root, ("yarn.lock", ""), member], &[]);
+    let pnpm = [("pnpm-workspace.yaml", ""), ("pnpm-lock.yaml", ""), member];
+    check("ws", &pnpm, &[]);
+    // The lock file of a root that is not a workspace lists only its own.
+    check(
+        "ws",
+        &[("package.json", "{}"), ("yarn.lock", ""), member],
+        &missing,
+    );
+    check("ws", &[root, member], &missing);
+    let cargo = [
+        ("Cargo.toml", "[workspace]\nmembers = ['a']\n"),
+        ("Cargo.lock", ""),
+        ("a/Cargo.toml", "[dependencies]\nb = '1'\n"),
+    ];
+    check("ws", &cargo, &[]);
+}
+
+#[test]
+fn a_gradle_build_needs_one_lock_file_with_app_dependencies() {
+    let build = [
+        ("settings.gradle.kts", ""),
+        ("app/build.gradle.kts", ""),
+        ("lib/build.gradle", ""),
+    ];
+    let with = |lock: &'static str, text: &'static str| {
+        let mut files = build.to_vec();
+        files.push((lock, text));
+        files
+    };
+    let missing = [(Manager::Gradle, "settings.gradle.kts", 0)];
+    check("gradle", &build, &missing);
+    let app = "# comment=releaseRuntimeClasspath\na:b:1=debugRuntimeClasspath,releaseRuntimeClasspath\nempty=\n";
+    check("gradle", &with("app/gradle.lockfile", app), &[]);
+    for lock in [
+        "",
+        "empty=releaseRuntimeClasspath\n",
+        "a:b:1=testRuntimeClasspath,debugUnitTestRuntimeClasspath\n",
+        "a:b:1=annotationProcessor,kotlinCompilerClasspath\nempty=runtimeClasspath\n",
+        "# a:b:1=runtimeClasspath\n",
+    ] {
+        check("gradle", &with("app/gradle.lockfile", lock), &missing);
+    }
+    // Not read by Syft, or not the app.
+    for path in ["buildscript-gradle.lockfile", "buildSrc/gradle.lockfile"] {
+        check("gradle", &with(path, app), &missing);
+    }
+    // `app-x` and `app.y` sort next to `app` but do not lie below it.
+    let siblings = [
+        ("app/build.gradle", ""),
+        ("app-x/gradle.lockfile", app),
+        ("app.y/a", ""),
+    ];
+    check(
+        "gradle",
+        &siblings,
+        &[(Manager::Gradle, "app/build.gradle", 0)],
+    );
+    let siblings = [
+        ("app/build.gradle", ""),
+        ("app-x/a", ""),
+        ("app/z/gradle.lockfile", app),
+        ("app-x/gradle.lockfile", app),
+    ];
+    check("gradle", &siblings, &[]);
+    // Separate builds are counted separately.
+    let two = [
+        ("a/build.gradle", ""),
+        ("b/build.gradle", ""),
+        ("b/x/build.gradle", ""),
+    ];
+    check("gradle", &two, &[(Manager::Gradle, "a/build.gradle", 1)]);
+    // `latest` is a product flavor, not a test.
+    assert!(locks_app_dependencies(
+        "a:b:1=latestReleaseRuntimeClasspath"
+    ));
+    assert!(locks_app_dependencies("a:b:1=iosArm64CompileKlibraries"));
+}
+
+#[test]
+fn swift_packages_may_be_pinned_in_the_xcode_project() {
+    let nio = r#"dependencies: [.package(name: "x",
+        url: "https://github.com/apple/swift-nio.git", from: "2.0.0")]
+        // .package(url: "https://example.org/old", from: "1.0.0")
+        .binaryTarget(name: "b", url: "https://example.org/b.zip")"#;
+    let xcode = r#"repositoryURL = "https://github.com/apple/Swift-NIO/";"#;
+    let resolved = "App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved";
+    let v1 = r#"{"pins": [{"repositoryURL": "https:\/\/github.com\/apple\/swift-nio.git"}]}"#;
+    let v2 = r#"{"pins": [{"identity": "swift-nio"}]}"#;
+    let project = "App/App.xcodeproj/project.pbxproj";
+    let files = [("Core/Package.swift", nio), (project, xcode)];
+    check(
+        "swift",
+        &files,
+        &[(Manager::Swift, "Core/Package.swift", 1)],
+    );
+    for pins in [v1, v2] {
+        check("swift", &[files[0], files[1], (resolved, pins)], &[]);
+    }
+    let other = r#"{"pins": [{"identity": "swift-log"}]}"#;
+    let expected = [(Manager::Swift, "Core/Package.swift", 1)];
+    check("swift", &[files[0], files[1], (resolved, other)], &expected);
+}
+
+#[test]
+fn requirements_count_only_with_exact_versions() {
+    let project = ("pyproject.toml", "[project]\ndependencies = ['flask']\n");
+    let missing = [(Manager::Python, "pyproject.toml", 0)];
+    check("py", &[project, ("requirements.txt", "flask==1.0\n")], &[]);
+    check(
+        "py",
+        &[project, ("requirements/base.txt", "flask==1.0\n")],
+        &missing,
+    );
+    check(
+        "py",
+        &[project, ("requirements/requirements.txt", "flask==1.0\n")],
+        &[],
+    );
+    check(
+        "py",
+        &[project, ("requirements.txt", "flask>=1.0\n")],
+        &missing,
+    );
+    check(
+        "py",
+        &[project, ("requirements-dev.txt", "flask==1.0\n")],
+        &missing,
+    );
+}
+
+#[test]
+fn installed_packages_and_build_output_are_skipped() {
+    for dir in [
+        "node_modules/a",
+        ".git",
+        "target",
+        "build",
+        "Pods/x",
+        "vendor/a/b",
+    ] {
+        let path = format!("{dir}/package.json");
+        check("skip", &[(&path, NPM)], &[]);
+    }
+    // The searched directory itself may have such a name.
+    let project = Project::new("skip-root", &[("build/package.json", NPM)]);
+    let search = find_unlocked(&project.0.join("build"));
+    assert_eq!(list(search), [(Manager::Npm, "package.json".to_owned(), 0)]);
+}
+
+#[test]
+fn a_search_that_hits_a_limit_is_incomplete() {
+    let project = Project::new(
+        "limits",
+        &[("a/b/package.json", NPM), ("package.json", NPM)],
+    );
+    let all = [(Manager::Npm, "package.json".to_owned(), 1)];
+    let one = [(Manager::Npm, "package.json".to_owned(), 0)];
+    // Four entries on three levels: `a`, `a/b` and the two files.
+    let limits = |depth, entries| Limits {
+        depth,
+        entries,
+        ..Limits::default()
+    };
+    let search = find_with(&project.0, &limits(2, 4));
+    assert!(search.complete);
+    assert_eq!(list(search), all);
+    for (depth, entries) in [(1, 4), (2, 3)] {
+        let search = find_with(&project.0, &limits(depth, entries));
+        assert!(!search.complete);
+        assert_eq!(list(search), one);
+    }
+    let search = find_unlocked(&project.0.join("missing"));
+    assert!(!search.complete && search.unlocked.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_not_followed_and_unreadable_directories_do_not_fail() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let project = Project::new("links", &[("real/package.json", NPM), ("no/x", "")]);
+    symlink("..", project.0.join("real/loop")).unwrap();
+    symlink("real", project.0.join("link")).unwrap();
+    symlink("/dev/zero", project.0.join("Podfile")).unwrap();
+    let expected = [(Manager::Npm, "real/package.json".to_owned(), 0)];
+    assert_eq!(project.search(), expected);
+    let no = project.0.join("no");
+    fs::set_permissions(&no, fs::Permissions::from_mode(0o000)).unwrap();
+    // Root can read it anyway.
+    let readable = fs::read_dir(&no).is_ok();
+    let search = find_unlocked(&project.0);
+    fs::set_permissions(&no, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(search.complete, readable);
+    assert_eq!(list(search), expected);
+}
+
+#[test]
+fn reading_and_paths_have_a_budget() {
+    let files = [
+        ("Cargo.toml", "[dependencies]\na = '1'\n"),
+        ("app/package.json", NPM),
+    ];
+    let project = Project::new("budget", &files);
+    let size: usize = files.iter().map(|(_, text)| text.len()).sum();
+    let paths: usize = "app".len() + files.iter().map(|(path, _)| path.len()).sum::<usize>();
+    let find = |read: usize, paths: usize| {
+        let limits = Limits {
+            read: read as u64,
+            paths,
+            ..Limits::default()
+        };
+        find_with(&project.0, &limits)
+    };
+    let cargo = (Manager::Cargo, "Cargo.toml".to_owned(), 0);
+    let npm = (Manager::Npm, "app/package.json".to_owned(), 0);
+    let search = find(size, paths);
+    assert!(search.complete);
+    assert_eq!(list(search), [npm, cargo.clone()]);
+    // Nothing is said about a manifest that was not read.
+    for (read, paths) in [(size - 1, paths), (size, paths - 1)] {
+        let search = find(read, paths);
+        assert!(!search.complete);
+        assert_eq!(list(search), std::slice::from_ref(&cargo));
+    }
+    // A lock file that was not read: it may cover the build.
+    let lock = "a:b:1=runtimeClasspath\n";
+    let project = Project::new(
+        "budget-lock",
+        &[("build.gradle", ""), ("gradle.lockfile", lock)],
+    );
+    let limits = Limits {
+        read: 5,
+        ..Limits::default()
+    };
+    let search = find_with(&project.0, &limits);
+    assert!(!search.complete && search.unlocked.is_empty());
+}
+
+#[test]
+fn too_many_swift_packages_end_the_search() {
+    let urls: String = (0..=MAX_SWIFT_NAMES)
+        .map(|i| format!("url:\"{i}\"\n"))
+        .collect();
+    let project = Project::new("swift-names", &[("App.xcodeproj/project.pbxproj", &urls)]);
+    let search = find_unlocked(&project.0);
+    assert!(!search.complete && search.unlocked.is_empty());
+}
+
+#[test]
+fn an_installed_virtual_environment_covers_python() {
+    let project = ("pyproject.toml", "[project]\ndependencies = ['flask']\n");
+    let requirements = ("requirements.txt", "flask\n");
+    for dir in [".venv", "venv"] {
+        let installed = format!("{dir}/lib/python3.13/site-packages/flask-3.0.0.dist-info/RECORD");
+        check("venv", &[project, requirements, (&installed, "")], &[]);
+        // Not searched itself.
+        let vendored = format!("{dir}/lib/package.json");
+        check("venv", &[(&vendored, NPM)], &[]);
+    }
+    let other = ("other/.venv/x", "");
+    check(
+        "venv",
+        &[project, other],
+        &[(Manager::Python, "pyproject.toml", 0)],
+    );
+}
+
+#[test]
+fn requirements_without_exact_versions_are_a_manifest() {
+    let missing = [(Manager::Python, "requirements.txt", 0)];
+    for text in [
+        "flask\nrequests>=2.0\n",
+        "flask>=1.0 ; python_version == '3.8'\n",
+        "# was flask==1.0\nflask>=1.0 # not ==1.0\n",
+        "flask==1.*\n",
+        "-r base.txt\n",
+        "--requirement=requirements/base.txt # x\n",
+        "-rbase.txt\n",
+    ] {
+        check("req", &[("requirements.txt", text)], &missing);
+    }
+    for text in [
+        "",
+        "# flask\n-r requirements-base.txt\n-c limits.txt\n--hash=sha256:a==\n",
+        "flask\nsix==1.0\n",
+    ] {
+        check("req", &[("requirements.txt", text)], &[]);
+    }
+    let project = ("pyproject.toml", "[project]\ndependencies = ['flask']\n");
+    let unpinned = ("requirements.txt", "flask\n");
+    // One warning for one project; a lock file covers both files.
+    check(
+        "req",
+        &[project, unpinned],
+        &[(Manager::Python, "pyproject.toml", 0)],
+    );
+    check("req", &[project, unpinned, ("uv.lock", "")], &[]);
+    check(
+        "req",
+        &[unpinned, ("requirements-prod.txt", "flask==1.0")],
+        &[],
+    );
+    let nested = [unpinned, ("a/pyproject.toml", project.1)];
+    check("req", &nested, &[(Manager::Python, "requirements.txt", 1)]);
+    // Whole words only.
+    for name in ["requirements-docker.txt", "device-requirements.txt"] {
+        check("req", &[project, (name, "flask==1.0\n")], &[]);
+    }
+    for name in ["requirements-docs.txt", "test_requirements.txt"] {
+        let expected = [(Manager::Python, "pyproject.toml", 0)];
+        check("req", &[project, (name, "flask==1.0\n")], &expected);
+    }
+}
+
+#[test]
+fn python_dependencies_in_other_places_count() {
+    let missing = [(Manager::Python, "pyproject.toml", 0)];
+    for text in [
+        "[project]\ndynamic = ['version', 'dependencies']\n",
+        "[project.optional-dependencies]\ngui = ['pyqt6']\n",
+        "[dependency-groups]\ndev = ['pytest']\n",
+        "[tool.poetry.group.dev.dependencies]\npytest = '^8'\n",
+    ] {
+        check("py-places", &[("pyproject.toml", text)], &missing);
+    }
+    for text in [
+        "[project]\ndynamic = ['version']\n",
+        "[project.optional-dependencies]\ngui = []\n",
+        "[dependency-groups]\ndev = []\n",
+        "[tool.poetry.group.dev]\noptional = true\n",
+    ] {
+        check("py-places", &[("pyproject.toml", text)], &[]);
+    }
+}
+
+#[test]
+fn a_gradle_settings_file_starts_a_build_of_its_own() {
+    let app = "a:b:1=releaseRuntimeClasspath\n";
+    let outer = [("settings.gradle", ""), ("gradle.lockfile", app)];
+    let inner = [
+        ("mobile/settings.gradle.kts", ""),
+        ("mobile/app/build.gradle", ""),
+    ];
+    let files = [outer[0], outer[1], inner[0], inner[1]];
+    let expected = [(Manager::Gradle, "mobile/settings.gradle.kts", 0)];
+    check("settings", &files, &expected);
+    // The lock file of the inner build does not cover the outer one.
+    let lock = ("mobile/app/gradle.lockfile", app);
+    let expected = [(Manager::Gradle, "settings.gradle", 0)];
+    check("settings", &[outer[0], inner[0], inner[1], lock], &expected);
+    check(
+        "settings",
+        &[outer[0], outer[1], inner[0], inner[1], lock],
+        &[],
+    );
+}
+
+#[test]
+fn an_npm_lock_file_is_reported() {
+    let has_lock =
+        |files: &[(&str, &str)]| find_unlocked(&Project::new("npm-lock", files).0).npm_lock;
+    assert!(has_lock(&[
+        ("web/package.json", NPM),
+        ("web/yarn.lock", "")
+    ]));
+    assert!(!has_lock(&[("web/package.json", NPM), ("Cargo.lock", "")]));
+}
+
+#[cfg(unix)]
+#[test]
+fn links_to_lock_files_count_if_they_stay_inside() {
+    use std::os::unix::fs::symlink;
+    let app = "a:b:1=runtimeClasspath\n";
+    let files = [
+        ("p/package.json", NPM),
+        ("g/build.gradle", ""),
+        ("locks/npm", ""),
+        ("locks/gradle", app),
+    ];
+    let project = Project::new("lock-links", &files);
+    let npm = project.0.join("p/package-lock.json");
+    symlink("../locks/npm", &npm).unwrap();
+    symlink(
+        "../locks/../locks/gradle",
+        project.0.join("g/gradle.lockfile"),
+    )
+    .unwrap();
+    assert_eq!(project.search(), []);
+    // Outside, absolute, missing, a directory, through another link.
+    let outside = Project::new("lock-links-outside", &[("yarn.lock", "")]);
+    symlink(&outside.0, project.0.join("away")).unwrap();
+    let name = outside.0.file_name().unwrap().to_str().unwrap();
+    let expected = [(Manager::Npm, "p/package.json".to_owned(), 0)];
+    for target in [
+        format!("../../{name}/yarn.lock"),
+        outside.0.join("yarn.lock").to_str().unwrap().to_owned(),
+        "../locks/none".to_owned(),
+        "../locks".to_owned(),
+        "../away/yarn.lock".to_owned(),
+    ] {
+        fs::remove_file(&npm).unwrap();
+        symlink(&target, &npm).unwrap();
+        assert_eq!(project.search(), expected, "{target}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_does_not_declare_a_pnpm_workspace() {
+    let files = [
+        ("pnpm-lock.yaml", ""),
+        ("a/package.json", NPM),
+        ("real.yaml", ""),
+    ];
+    let project = Project::new("pnpm-link", &files);
+    std::os::unix::fs::symlink("real.yaml", project.0.join("pnpm-workspace.yaml")).unwrap();
+    assert_eq!(
+        project.search(),
+        [(Manager::Npm, "a/package.json".to_owned(), 0)]
+    );
+}
+
+#[test]
+fn a_requirements_directory_is_a_manifest() {
+    let base = ("requirements/base.txt", "flask==1.0\n");
+    let expected = [(Manager::Python, "requirements/base.txt", 0)];
+    // Syft does not read files with these names.
+    check(
+        "req-dir",
+        &[base, ("requirements/prod.txt", "-r base.txt\n")],
+        &expected,
+    );
+    check(
+        "req-dir",
+        &[("requirements/tests.txt", "pytest==8.0\n")],
+        &[],
+    );
+    let read = ("requirements/requirements.txt", "flask==1.0\n");
+    check("req-dir", &[base, read], &[]);
+}
+
+#[test]
+fn local_projects_and_documentation_are_no_requirements() {
+    let local = ("requirements.txt", ".\n./libs/x\n../y[all]\n-e .\n");
+    check("req-local", &[local], &[]);
+    let sphinx = "sphinx\n";
+    for path in ["docs/requirements.txt", "tests/requirements/base.txt"] {
+        check("req-docs", &[(path, sphinx)], &[]);
+    }
+    // Syft reads the file, so it still covers a project next to it.
+    let project = (
+        "docs/pyproject.toml",
+        "[project]\ndependencies = ['sphinx']\n",
+    );
+    check(
+        "req-docs",
+        &[project, ("docs/requirements.txt", "sphinx==8.0\n")],
+        &[],
+    );
+    let expected = [(Manager::Python, "docs/pyproject.toml", 0)];
+    check(
+        "req-docs",
+        &[project, ("docs/requirements.txt", sphinx)],
+        &expected,
+    );
+}
+
+#[test]
+fn a_virtual_environment_without_packages_covers_nothing() {
+    let project = ("pyproject.toml", "[project]\ndependencies = ['flask']\n");
+    let missing = [(Manager::Python, "pyproject.toml", 0)];
+    let site = ".venv/lib/python3.13/site-packages";
+    let pip = format!("{site}/pip-24.0.dist-info/RECORD");
+    let module = format!("{site}/flask/app.py");
+    check("venv-empty", &[project, (".venv/pyvenv.cfg", "")], &missing);
+    check(
+        "venv-empty",
+        &[project, (&pip, ""), (&module, "")],
+        &missing,
+    );
+    let windows = ("venv/Lib/site-packages/flask-3.0.0.dist-info/RECORD", "");
+    check("venv-empty", &[project, windows], &[]);
+    for (info, expected) in [("flask-3.0.0", &[][..]), ("pip-24.0", &missing)] {
+        let info = format!("{site}/{info}.egg-info/PKG-INFO");
+        check("venv-empty", &[project, (&info, "")], expected);
+    }
+}
+
+#[test]
+fn looking_into_a_virtual_environment_counts_as_entries() {
+    // `.venv` comes before `requirements.txt` in the directory, `venv` after.
+    for venv in [".venv", "venv"] {
+        let flask = format!("{venv}/lib/python3.13/site-packages/flask-3.0.0.dist-info/RECORD");
+        let files = [("requirements.txt", "flask\n"), (flask.as_str(), "")];
+        let project = Project::new("venv-limit", &files);
+        // Two entries in the root, that of `lib` and that of `site-packages`.
+        for entries in 0..=5 {
+            let limits = Limits {
+                entries,
+                ..Limits::default()
+            };
+            let search = find_with(&project.0, &limits);
+            assert_eq!(search.complete, entries >= 4, "{venv} {entries}");
+            assert_eq!(list(search), [], "{venv} {entries}");
+        }
+    }
+}
+
+#[test]
+fn texts_about_other_requirements_are_not_packages() {
+    for (path, text) in [
+        (
+            "requirements/display.txt",
+            "Overview\n========\n\nThe device shall start within 5 seconds.\n",
+        ),
+        (
+            "system-requirements.txt",
+            "Windows 10 or later, 4 GB of memory\nmacOS\n",
+        ),
+        ("requirements/list.txt", "1. Display (main)\n- Buttons\n"),
+    ] {
+        check("prose", &[(path, text)], &[]);
+    }
+    let missing = [(Manager::Python, "requirements.txt", 0)];
+    for text in [
+        "flask\n",
+        "uvicorn[standard]\n",
+        "flask >= 1.0, < 3 ; python_version > '3.8'\n",
+        "flask (>=1.0)\n",
+        "flask ~=3.0 \\\n    --hash=sha256:a \\\n    --hash=sha256:b\n",
+        "flask --hash=sha256:a\n",
+        "flask @ https://example.org/flask.zip\n",
+        "git+https://example.org/flask.git@main#egg=flask\n",
+        "flask\ndownloads/numpy-1.9.2-cp34-none-win32.whl\n",
+        "file:libs/x\nflask\n",
+        "\u{feff}flask\n",
+        // UTF-16, read as UTF-8.
+        "f\0l\0a\0s\0k\0=\0=\x001\0.\x000\0\n\0",
+    ] {
+        check("prose", &[("requirements.txt", text)], &missing);
+    }
+    for text in [
+        "flask \\\n  ==1.0\n",
+        "flask==1.0 \\\r\n  --hash=sha256:a\r\n",
+    ] {
+        check("prose", &[("requirements.txt", text)], &[]);
+    }
+}
+
+/// With any limit, a manifest that has a lock file is never reported.
+#[test]
+fn a_search_cut_short_reports_nothing_false() {
+    let lock = "a:b:1=runtimeClasspath\n";
+    let nio = "https://example.org/nio";
+    let python = "[project]\ndependencies = ['flask']\n";
+    let project = Project::new(
+        "cut",
+        &[
+            ("g/settings.gradle", ""),
+            ("g/app/x/gradle.lockfile", lock),
+            ("n/a.csproj", "<PackageReference"),
+            ("n/bin/Release/a.deps.json", ""),
+            ("p/pyproject.toml", python),
+            ("p/requirements/requirements.txt", "flask==1.0\n"),
+            ("r/requirements.txt", "flask\n"),
+            ("r/requirements/requirements.txt", "flask==1.0\n"),
+            ("s/Package.swift", &format!(".package(url: \"{nio}\")")),
+            ("s/z/Package.resolved", &format!("\"{nio}\"")),
+            ("w/package.json", NPM),
+            ("w/yarn.lock", ""),
+        ],
+    );
+    let find = |limits: &Limits| {
+        let search = find_with(&project.0, limits);
+        assert_eq!(list(search.clone()), []);
+        search.complete
+    };
+    assert!(find(&Limits::default()));
+    let all = |max: usize, limits: fn(usize) -> Limits| {
+        assert!(!find(&limits(0)));
+        assert!(find(&limits(max)));
+        for limit in 0..max {
+            find(&limits(limit));
+        }
+    };
+    all(60, |entries| Limits {
+        entries,
+        ..Limits::default()
+    });
+    all(600, |paths| Limits {
+        paths,
+        ..Limits::default()
+    });
+    all(5, |depth| Limits {
+        depth,
+        ..Limits::default()
+    });
+    all(600, |read| Limits {
+        read: read as u64,
+        ..Limits::default()
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_directory_does_not_hide_a_gradle_build() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = Project::new("no-access", &[("build.gradle", ""), ("data/x", "")]);
+    let data = project.0.join("data");
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o000)).unwrap();
+    let search = find_unlocked(&project.0);
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        list(search),
+        [(Manager::Gradle, "build.gradle".to_owned(), 0)]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn links_in_a_virtual_environment_are_not_followed() {
+    use std::os::unix::fs::symlink;
+    let project = ("pyproject.toml", "[project]\ndependencies = ['flask']\n");
+    let outside = Project::new("venv-out", &[("site-packages/flask-3.0.0.dist-info/x", "")]);
+    let expected = [(Manager::Python, "pyproject.toml".to_owned(), 0)];
+    for link in [
+        "lib/python3.13",
+        "lib/site-packages",
+        "lib/a/site-packages",
+        "lib",
+    ] {
+        let inside = Project::new("venv-in", &[project, (".venv/pyvenv.cfg", "")]);
+        let link = inside.0.join(".venv").join(link);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let target = if link.ends_with("site-packages") {
+            outside.0.join("site-packages")
+        } else {
+            outside.0.clone()
+        };
+        symlink(target, &link).unwrap();
+        assert_eq!(inside.search(), expected, "{link:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn links_with_very_long_targets_do_not_count() {
+    let project = Project::new("long-link", &[("a/package.json", NPM), ("a/real", "")]);
+    let link = project.0.join("a/yarn.lock");
+    // `../a/` is two components.
+    for (repeat, expected) in [(31, 0), (32, 1)] {
+        let _ = fs::remove_file(&link);
+        let target = format!("{}real", "../a/".repeat(repeat));
+        std::os::unix::fs::symlink(target, &link).unwrap();
+        assert_eq!(project.search().len(), expected, "{repeat}");
+    }
+}
