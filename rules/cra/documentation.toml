@@ -143,7 +143,7 @@ notes = "Article 28(3): one declaration where several EU acts require one. Artic
 [[rule]]
 id = "docs.ce-marking"
 title = "CE marking"
-summary = "The CE marking is affixed before the product is placed on the market, after conformity is demonstrated. For software, it may be on the EU declaration of conformity or on the website accompanying the product; for hardware, visibly, legibly and indelibly on the product, or, where that is not possible or not warranted by the nature of the product, on the packaging and the declaration."
+summary = "The CE marking is affixed before the product is placed on the market, after conformity is demonstrated. For software, it is affixed either to the EU declaration of conformity or on the website accompanying the product; for hardware, visibly, legibly and indelibly on the product, or, where that is not possible or not warranted by the nature of the product, on the packaging and the declaration."
 kind = "question"
 question = "Is the CE marking affixed (for software, on the EU declaration of conformity or on the website accompanying the product), after the conformity assessment was completed and before the product is placed on the market?"
 answers = [

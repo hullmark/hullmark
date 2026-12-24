@@ -79,7 +79,7 @@ Not necessarily, but a price is not the only sign. Making available means supply
 
 The guidance treats a free and open-source app through which the publisher monetises other products or services, for example with advertisements, commissions or subscription fees, as placed on the market (example 14). Our reading of recital 15 is that the same applies to free apps that are not open source.
 
-Recital 15 adds that accepting donations without the intention of making a profit is not a commercial activity. For free and open-source software supported only by donations, the guidance explains what this means: donations above the costs do not usually make it commercial, unless they work like a price, for example where access or updates depend on donating (points 61 and 62).
+Recital 15 adds that accepting donations without the intention of making a profit is not a commercial activity. For free and open-source software supported only by donations, the guidance says that donations above the costs do not usually make it commercial, unless they work like a price, for example where access or updates depend on donating (points 61 and 62).
 
 Sources: CRA Article 3(22), recital 15; Guidance points 61 and 62, example 14.
 
@@ -89,14 +89,14 @@ Free and open-source software that its manufacturer does not monetise is not sup
 
 - **Open core:** the guidance treats a paid edition as placed on the market and a free community edition as not placed on the market (point 52). Answer the questions for the edition you assess.
 - **Paid support:** support offered as a separate, optional service next to software that anyone can download freely does not by itself make the software commercial; a paid edition, or support bundled with access at a price above cost recovery, does (Guidance points 52 and 55 to 58).
-- **Open-source software stewards:** a legal person, such as a foundation, that is not the manufacturer but systematically supports the development of free and open-source software intended for commercial activities, and ensures its viability, has a lighter set of duties (Article 3(14), Article 24) and is not subject to administrative fines (Article 64(10)(b)).
-- **Components you use:** manufacturers that integrate open-source components exercise due diligence and report vulnerabilities they find to whoever makes or maintains the component (Article 13(5) and 13(6)).
+- **Open-source software stewards:** a legal person, such as a foundation, that is not the manufacturer but systematically and sustainably supports the development of free and open-source software intended for commercial activities, and ensures its viability, has a lighter set of duties (Article 3(14), Article 24) and is not subject to administrative fines (Article 64(10)(b)).
+- **Components you use:** if you are a manufacturer and integrate open-source components, you exercise due diligence and report vulnerabilities you find to whoever makes or maintains the component (Article 13(5) and 13(6)).
 
 Sources: CRA Articles 3(14), 13(5), 13(6), 24, 64(10)(b), recitals 18 to 20; Guidance points 52 and 55 to 58.
 
 ## What about SaaS and my own backend?
 
-No article excludes SaaS by name. Under the definitions and the guidance, software that runs only remotely and is used only through a browser or remote API is not in itself a product with digital elements; a different law, Directive (EU) 2022/2555, applies to cloud services such as SaaS, for providers that are medium-sized or larger (recital 12). Browser extensions, installed apps and mobile apps do run on the user's device and are products (Guidance points 20 and 21).
+No article excludes SaaS by name. Under the definitions and the guidance, software that runs only remotely and is used only through a browser or remote API is not in itself a product with digital elements; a different law, Directive (EU) 2022/2555, applies to cloud services such as SaaS if the provider is medium-sized or larger (recital 12). Browser extensions, installed apps and mobile apps do run on the user's device and are products (Guidance points 20 and 21).
 
 If you also supply a product, a backend that you design and develop, or have developed under your responsibility, is part of that product when the product could not perform one of its functions without it. This is "remote data processing" (Article 3(2)). Recital 11 gives a mobile app that reaches the manufacturer's API or database as an example. The requirements, the SBOM and vulnerability handling then cover that backend too.
 
@@ -127,7 +127,7 @@ The 24 and 72 hours are outer limits: the early warning and the notification are
 
 "Actively exploited" means there is reliable evidence that a malicious actor has exploited the vulnerability in a system without the owner's permission (Article 3(42)).
 
-A **severe incident** having an impact on the security of your product has a similar sequence, with the same two conditions: an early warning within 24 hours, an incident notification within 72 hours and a final report within one month after the notification is submitted (Article 14(3) to 14(5)).
+A **severe incident** having an impact on the security of your product has a similar sequence, also without undue delay and with the same exception for information already provided: an early warning within 24 hours, an incident notification within 72 hours and a final report within one month after the notification is submitted (Article 14(3) to 14(5)).
 
 Also:
 
@@ -150,7 +150,7 @@ Sources: CRA Articles 14(1), 14(3), 14(7), 16; ENISA announcement and FAQ 9 and 
 
 Yes, if the CRA applies to your product, from 11 December 2027 (Article 71(2)). Manufacturers identify and document the vulnerabilities and components of the product, including by drawing up a software bill of materials (SBOM) in a commonly used, machine-readable format that covers at least the top-level dependencies (Annex I Part II, point 1).
 
-- The SBOM is part of the technical documentation and is given to a market surveillance authority on reasoned request, where the authority needs it to check compliance (Annex VII, point 8).
+- The SBOM is part of the technical documentation and is given to a market surveillance authority on reasoned request, where the authority needs it to check the requirements of Annex I (Annex VII, point 8).
 - You do not have to publish it (Annex II, point 9; recital 77).
 - If your product relies on your own backend (remote data processing), the SBOM should cover it too.
 - Hullmark reads CycloneDX and SPDX JSON SBOMs and generates CycloneDX with Syft.
