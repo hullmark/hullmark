@@ -72,7 +72,7 @@ Unknown keys are errors, at every level.
 | `summary` | yes | What the rule is about, at most 4000 characters. |
 | `kind` | yes | `"question"` (the user answers) or `"check"` (the repository is checked). |
 | `question` | questions only | The question text, at most 4000 characters. |
-| `answers` | questions only | 2 to 16 answers, each `{ id = "...", label = "..." }`. The answer `id` follows the rules for rule ids and is unique within the question; the `label` is one line of at most 200 characters. |
+| `answers` | questions only | 2 to 16 answers, each `{ id = "...", label = "..." }`, optionally with a `note`; see below. The answer `id` follows the rules for rule ids and is unique within the question; the `label` is one line of at most 200 characters. |
 | `met_by` | no, questions only | 1 to 16 answer ids of the question that count as met in the readiness score; see below. |
 | `met_by_requires` | no, questions only | Answers from `met_by` that count as met only if a condition on another question holds; see below. |
 | `applies_if` | no | When the rule applies; see below. Without it the rule always applies. |
@@ -86,6 +86,19 @@ Unknown keys are errors, at every level.
 A question must not have `check`, and a check must not have `question`,
 `answers`, `met_by` or `met_by_requires`.
 
+### `note` of an answer
+
+What the user should know after giving this answer, at most 4000 characters:
+for example, that the user's role has duties the checklist does not cover.
+
+```toml
+{ id = "importer", label = "Importer", note = "Importers have duties of their own under Article 19, which are not checked here." }
+```
+
+`hullmark check` prints the notes of the given answers right after the score,
+for questions that apply or may apply. A note does not change the score or
+which rules apply.
+
 ### `met_by`
 
 Questions come in two kinds. A question about an obligation ("Is there a
@@ -94,8 +107,8 @@ for example `met_by = ["yes"]` or `met_by = ["yes", "not-applicable"]`.
 `hullmark check` scores such questions like checks: an applicable question
 is met if its answer is in `met_by`, and a gap otherwise, including when it
 is not answered. Questions without `met_by`, such as the scope and category
-questions, only decide which rules apply; they are listed with their
-answers but not scored.
+questions, are listed with their answers but not scored. Other rules can
+refer to their answers in `applies_if`.
 
 `met_by_requires` maps an answer from `met_by` to one condition in the form
 of `applies_if` (`{ question = "Q", in = ["A", ...] }`, up to 16 entries).
@@ -173,15 +186,22 @@ A declarative description of an automatic check of the repository, run by
 matches ASCII letters in any case (`text = "Contact:"` then also finds the
 equally valid `contact:` in `security.txt`). With `heading = true` the text
 counts only at the start of a Markdown heading: a line that starts with `#`
-after leading spaces, whose text after the `#` marks, spaces and an optional
+after at most three spaces, whose text after the `#` marks, spaces and an optional
 number such as `2.` begins with `text` (`## Support period` and
-`### 2. Support period` count, `## No support period yet` does not). Lines
-inside fenced code blocks (```` ``` ```` or `~~~`) are not headings. The
-check only finds the heading; it does not check what the section says, for
+`### 2. Support period` count, `## No support period yet` does not). These
+lines are not headings:
+
+- lines inside fenced code blocks (```` ``` ```` or `~~~`);
+- lines indented by four or more spaces or a tab, which Markdown shows as
+  code (this also skips headings indented that far inside a list);
+- lines inside an HTML comment that starts at the beginning of a line
+  (`<!--`), up to the line with `-->`.
+
+The check only finds the heading; it does not check what the section says, for
 example whether it gives a month and year.
 
 For `file_exists` and `file_contains`, a file only counts if it has at most
-1 MiB and does not contain the placeholder `[REPLACE:` left by
+1 MiB, is not empty or only whitespace, and does not contain the placeholder `[REPLACE:` left by
 `hullmark init` (a draft that is not filled in yet). A file named
 `security.txt` must also pass the format checks of RFC 9116 (an `Expires`
 more than a year ahead and a signed file only give warnings).

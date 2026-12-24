@@ -97,7 +97,7 @@ fn writes_both_files_and_prints_the_readme_section() {
         [".well-known", ".well-known/security.txt", "SECURITY.md"]
     );
     let stdout = text(&output.stdout);
-    assert!(stdout.starts_with("## Support period\n"), "{stdout}");
+    assert!(stdout.starts_with("\n## Support period\n"), "{stdout}");
     assert!(stdout.contains("the end of December 2031"), "{stdout}");
     let stderr = text(&output.stderr);
     assert!(
@@ -114,6 +114,18 @@ fn writes_both_files_and_prints_the_readme_section() {
         "{txt}"
     );
     assert!(txt.contains("Preferred-Languages: en, de\n"), "{txt}");
+}
+
+/// `hullmark init -q >> README.md`, also if the README does not end with a
+/// line break.
+#[test]
+fn the_readme_section_can_be_appended() {
+    let dir = TestDir::new();
+    let section = text(&dir.run(&["-q"]).stdout);
+    for readme in ["Text without newline", "Text\n", ""] {
+        let readme = format!("{readme}{section}");
+        assert!(readme.lines().any(|l| l == "## Support period"), "{readme}");
+    }
 }
 
 #[test]
@@ -397,9 +409,45 @@ fn a_policy_in_another_directory_gives_a_warning() {
 }
 
 #[test]
-fn a_directory_named_security_md_is_not_a_policy() {
+fn another_security_txt_gives_a_warning() {
+    let dir = TestDir::new();
+    let names = [
+        "security.txt",
+        "public/.well-known/security.txt",
+        "static/.well-known/security.txt",
+    ];
+    for name in names {
+        let path = dir.path(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "private text\n").unwrap();
+    }
+    let warnings: String = names
+        .iter()
+        .map(|name| {
+            format!("warning: there is already another security.txt: {name}; keep only one\n")
+        })
+        .collect();
+    let output = dir.run(&["--dry-run"]);
+    assert_eq!(output.status.code(), Some(0));
+    let stderr = text(&output.stderr);
+    assert!(stderr.starts_with(&warnings), "{stderr}");
+    assert!(!text(&output.stdout).contains("private text"));
+
+    let output = dir.run(&["--quiet"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stderr), "");
+    // The file that `init` writes itself is not another one.
+    std::fs::remove_file(dir.path("security.txt")).unwrap();
+    std::fs::remove_dir_all(dir.path("public")).unwrap();
+    std::fs::remove_dir_all(dir.path("static")).unwrap();
+    assert!(!text(&dir.run(&["--dry-run"]).stderr).contains("warning"));
+}
+
+#[test]
+fn directories_with_the_names_of_the_files_do_not_count() {
     let dir = TestDir::new();
     std::fs::create_dir_all(dir.path("docs/SECURITY.md")).unwrap();
+    std::fs::create_dir_all(dir.path("security.txt")).unwrap();
     assert!(!text(&dir.run(&["--dry-run"]).stderr).contains("warning"));
 }
 
@@ -414,6 +462,9 @@ fn links_to_a_policy_are_not_followed() {
     // A linked directory is not searched.
     add_policy(&dir, "elsewhere");
     symlink("elsewhere", dir.path(".github")).unwrap();
+    std::fs::create_dir(dir.path("public")).unwrap();
+    std::fs::write(dir.path("elsewhere/security.txt"), "private text\n").unwrap();
+    symlink("../elsewhere", dir.path("public/.well-known")).unwrap();
     let stderr = text(&dir.run(&["--dry-run"]).stderr);
     assert_eq!(stderr.matches("warning: ").count(), 1, "{stderr}");
     assert!(

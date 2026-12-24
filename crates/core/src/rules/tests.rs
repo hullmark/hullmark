@@ -225,6 +225,28 @@ fn checks_kind_specific_fields() {
 }
 
 #[test]
+fn checks_answer_notes() {
+    let with = |note: &str| {
+        question("q", "").replace(
+            "label = \"Yes\"",
+            &format!("label = \"Yes\", note = \"{note}\""),
+        )
+    };
+    let set = load(&[&with(&"n".repeat(4000))]).unwrap();
+    let answers = &set.get("q").unwrap().answers;
+    assert_eq!(answers[0].note.as_deref().map(str::len), Some(4000));
+    assert_eq!(answers[1].note, None);
+    let msg = error(&[&with(&"n".repeat(4001))]);
+    assert!(
+        msg.contains("`answers.note` is longer than 4000 characters"),
+        "{msg}"
+    );
+    assert!(error(&[&with(" ")]).contains("`answers.note` is empty"));
+    let typo = question("q", "").replace("label = \"Yes\"", "label = \"Yes\", notes = \"n\"");
+    assert!(error(&[&typo]).contains("unknown field `notes`"));
+}
+
+#[test]
 fn checks_met_by() {
     let set = load(&[&question("q", "met_by = [\"yes\"]")]).unwrap();
     assert_eq!(set.get("q").unwrap().met_by, ["yes"]);
@@ -346,8 +368,11 @@ fn rejects_control_and_invisible_characters() {
             "summary = \"S",
             "question = \"Q?",
             "label = \"Yes",
+            "note = \"N",
         ] {
-            let text = question("q", "").replace(field, &format!("{field}{bad}"));
+            let text = question("q", "")
+                .replace("label = \"Yes\"", "label = \"Yes\", note = \"N\"")
+                .replace(field, &format!("{field}{bad}"));
             let msg = error(&[&text]);
             assert!(msg.contains("control or invisible"), "{field} {bad}: {msg}");
         }

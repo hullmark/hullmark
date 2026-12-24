@@ -46,7 +46,7 @@ Gaps (27), high severity first:
       Not answered. Question: Does the support period reflect the time the product is expected to be in use, and is it at least five years unless that time is shorter; and is it documented how the period was determined (user expectations, nature and intended purpose of the product, relevant EU law on product lifetime and, optionally, comparable products and support periods of key components)?
       See Regulation (EU) 2024/2847: Article 13(8), Annex VII(4).
   [high] vuln.free-updates: Security updates free of charge, with advisory messages
-      Not answered. Question: Are security updates provided to all users without delay and free of charge (unless agreed otherwise with a business user for a tailor-made product), with a message that explains the issue and what users should do?
+      Not answered. Question: Are security updates provided to all users without delay, with a message that explains the issue and what users should do, and free of charge (unless a price is agreed with a business user for a tailor-made product)?
       See Regulation (EU) 2024/2847: Article 13(10), Annex I, Part II(8).
   [high] vuln.remediation: Vulnerabilities fixed without delay
       Not answered. Question: Is there a process to fix vulnerabilities without delay, and are security fixes shipped separately from feature updates where technically feasible?
@@ -86,7 +86,7 @@ Gaps (27), high severity first:
       Not answered. Question: Is the product's security tested and reviewed regularly, for example through dependency scanning in CI, code review or penetration tests, and are the tests updated when new threats or vulnerabilities become known?
       See Regulation (EU) 2024/2847: Annex I, Part II(3), Annex VII(6).
   [medium] vuln.third-party-components: Due diligence on components and reports upstream
-      Not answered. Question: Are third-party and open-source components assessed before they are integrated, and are vulnerabilities found in them reported, together with any fixes developed, to their manufacturers or maintainers?
+      Not answered. Question: Are third-party and open-source components assessed before they are integrated, and are vulnerabilities found in them remediated in the product and reported, together with any fixes developed, to their manufacturers or maintainers?
       See Regulation (EU) 2024/2847: Article 13(5), Article 13(6), Article 13(7).
   [low] docs.retention: Documentation kept for 10 years
       Not answered. Question: Is there a plan to keep the technical documentation and the EU declaration of conformity of each version for at least 10 years after placing on the market, or until the end of the support period if that is later?
@@ -97,7 +97,7 @@ Met (3):
   vuln.contact: Vulnerability contact and single point of contact (found .well-known/security.txt)
   vuln.cvd-policy: Coordinated vulnerability disclosure policy (found SECURITY.md)
 
-Answers that decide which rules apply:
+Answers about your product (not scored):
   scope.digital-element: Not sure yet
   scope.commercial-activity: Not sure yet
   scope.data-connection: Not sure yet

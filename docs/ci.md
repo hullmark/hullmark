@@ -79,6 +79,7 @@ jobs:
 
 ```console
 $ hullmark -q init --dry-run --contact mailto:security@example.com --support-until 2031-12
+
 ## Support period
 
 We provide security updates for this product until at least

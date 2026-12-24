@@ -5,8 +5,8 @@
 //! `rules/schema.md`). For each scored rule that applies, the result is
 //! "met" or a gap. Rules whose applicability is unknown are listed apart
 //! and count as not met in [`Report::percent`], so that unanswered scope
-//! questions cannot raise the score. Questions without `met_by` decide
-//! which rules apply and are listed with their answers.
+//! questions cannot raise the score. Questions without `met_by`, about
+//! scope and category, are listed with their answers.
 
 mod answers;
 mod repo;
@@ -69,6 +69,15 @@ pub struct ContextAnswer<'a> {
     pub answer: Option<&'a str>,
 }
 
+/// The note of an answer that was given.
+#[derive(Debug, Clone)]
+pub struct AnswerNote<'a> {
+    /// The question.
+    pub rule: &'a Rule,
+    /// The note of the answer.
+    pub note: &'a str,
+}
+
 /// The result of the readiness checklist.
 #[derive(Debug, Clone)]
 pub struct Report<'a> {
@@ -84,6 +93,9 @@ pub struct Report<'a> {
     /// Questions without `met_by` that apply or may apply, in dependency
     /// order.
     pub context: Vec<ContextAnswer<'a>>,
+    /// Notes of the answers given to questions that apply or may apply, in
+    /// dependency order.
+    pub notes: Vec<AnswerNote<'a>>,
 }
 
 impl Report<'_> {
@@ -132,10 +144,7 @@ pub fn evaluate<'a>(
     };
     let answer_of = |rule: &'a Rule| {
         let given = answers.get(&rule.id)?;
-        rule.answers
-            .iter()
-            .find(|a| &a.id == given)
-            .map(|a| a.id.as_str())
+        rule.answers.iter().find(|a| &a.id == given)
     };
     let mut report = Report {
         gaps: Vec::new(),
@@ -143,13 +152,21 @@ pub fn evaluate<'a>(
         unknown: Vec::new(),
         not_applicable: 0,
         context: Vec::new(),
+        notes: Vec::new(),
     };
     for rule in rules.questions_in_order() {
-        if !is_scored(rule) && applies(rule) != Applicability::NotApplicable {
+        if applies(rule) == Applicability::NotApplicable {
+            continue;
+        }
+        let answer = answer_of(rule);
+        if !is_scored(rule) {
             report.context.push(ContextAnswer {
                 rule,
-                answer: answer_of(rule),
+                answer: answer.map(|a| a.id.as_str()),
             });
+        }
+        if let Some(note) = answer.and_then(|a| a.note.as_deref()) {
+            report.notes.push(AnswerNote { rule, note });
         }
     }
     for rule in rules.rules().iter().filter(|r| is_scored(r)) {
@@ -157,7 +174,7 @@ pub fn evaluate<'a>(
             Applicability::NotApplicable => report.not_applicable += 1,
             Applicability::Unknown => report.unknown.push(rule),
             Applicability::Applies => {
-                let status = match (&rule.check, answer_of(rule)) {
+                let status = match (&rule.check, answer_of(rule).map(|a| a.id.as_str())) {
                     (Some(check), _) => {
                         let result = repo.run(check, now);
                         if result.passed.is_some() {

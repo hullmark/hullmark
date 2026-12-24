@@ -72,7 +72,7 @@ pub enum ProblemKind {
     /// Larger than the limit, given in bytes: [`MAX_CHECKED_FILE_SIZE`], or
     /// [`MAX_CHECKED_SBOM_SIZE`] for an `sbom` check.
     TooLarge(u64),
-    /// An SBOM file with no content.
+    /// A file with no content, or only whitespace.
     Empty,
     /// An SBOM that cannot be read; the reader's message, already escaped
     /// and shortened.
@@ -124,13 +124,14 @@ impl Repo {
     ///
     /// A file counts only if it is a regular file of at most
     /// [`MAX_CHECKED_FILE_SIZE`] inside the repository (symbolic links are
-    /// followed only while they stay inside), does not contain the
-    /// placeholder `[REPLACE:`, contains the text of a `file_contains`
-    /// check (with its `ignore_case` option; with `heading`, at the start of
-    /// a Markdown heading outside fenced code blocks), and, if it is named
-    /// `security.txt`, passes [`security_txt::validate`]; `Expires` more
-    /// than a year ahead and a signed file are only warnings. Problems are
-    /// returned in the result, not as errors.
+    /// followed only while they stay inside), is not empty or blank, does
+    /// not contain the placeholder `[REPLACE:`, contains the text of a
+    /// `file_contains` check (with its `ignore_case` option; with `heading`,
+    /// at the start of a Markdown heading outside code blocks and HTML
+    /// comments), and, if it is named `security.txt`, passes
+    /// [`security_txt::validate`]; `Expires` more than a year ahead and a
+    /// signed file are only warnings. Problems are returned in the result,
+    /// not as errors.
     ///
     /// For an `sbom` check, the file may have up to [`MAX_CHECKED_SBOM_SIZE`]
     /// bytes and only has to be an SBOM that
@@ -328,28 +329,43 @@ impl Needle<'_> {
         if !self.heading {
             return contains(bytes, self.text, self.ignore_case);
         }
-        // The character and length of the code fence we are in.
-        let mut fence: Option<(u8, usize)> = None;
+        // The character, length and indentation of the code fence we are in.
+        let mut fence: Option<(u8, usize, usize)> = None;
+        let mut comment = false;
         for line in bytes.split(|&b| b == b'\n') {
+            if comment {
+                comment = !contains(line, b"-->", false);
+                continue;
+            }
+            let indent = indentation(line);
             let line = line.trim_ascii_start();
             let mark = line.first().copied().unwrap_or_default();
             let run = line.iter().take_while(|&&b| b == mark).count();
-            if matches!(mark, b'`' | b'~') && run >= 3 {
-                let rest = &line[run..];
-                match fence {
-                    Some((m, n)) if m == mark && run >= n && rest.trim_ascii().is_empty() => {
-                        fence = None;
-                        continue;
-                    }
-                    // Backquotes later in the line: inline code, not a fence.
-                    None if mark == b'~' || !rest.contains(&b'`') => {
-                        fence = Some((mark, run));
-                        continue;
-                    }
-                    _ => {}
+            let rest = &line[run..];
+            if let Some((m, n, at)) = fence {
+                // In a list item, both fences can be indented.
+                let closes = m == mark && run >= n && indent < at + 4;
+                if closes && rest.trim_ascii().is_empty() {
+                    fence = None;
                 }
+                continue;
             }
-            if fence.is_some() || !line.starts_with(b"#") {
+            // An indented code block.
+            if indent >= 4 {
+                continue;
+            }
+            // As in CommonMark, a comment hides the lines after it only if
+            // it starts its line.
+            if line.starts_with(b"<!--") {
+                comment = !contains(line, b"-->", false);
+                continue;
+            }
+            // Backquotes later in the line: inline code, not a fence.
+            if run >= 3 && (mark == b'~' || mark == b'`' && !rest.contains(&b'`')) {
+                fence = Some((mark, run, indent));
+                continue;
+            }
+            if mark != b'#' {
                 continue;
             }
             let title = heading_title(line);
@@ -366,6 +382,24 @@ impl Needle<'_> {
         }
         false
     }
+}
+
+/// The width of the spaces and tabs at the start of a line, with tab stops
+/// every four columns.
+fn indentation(line: &[u8]) -> usize {
+    line.iter()
+        .take_while(|b| matches!(b, b' ' | b'\t'))
+        .fold(0, |width, &b| match b {
+            b'\t' => (width / 4 + 1) * 4,
+            _ => width + 1,
+        })
+}
+
+/// Whether a file has no content besides whitespace and byte order marks.
+fn is_blank(bytes: &[u8]) -> bool {
+    String::from_utf8_lossy(bytes)
+        .chars()
+        .all(|c| c.is_whitespace() || c == '\u{feff}')
 }
 
 /// The text of a heading line without the `#` marks, spaces and a leading
@@ -391,6 +425,9 @@ fn examine(
     needle: Option<&Needle>,
     now: SystemTime,
 ) -> (Vec<ProblemKind>, Vec<ProblemKind>) {
+    if is_blank(bytes) {
+        return (vec![ProblemKind::Empty], Vec::new());
+    }
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
     if contains(bytes, PLACEHOLDER.as_bytes(), false) {
         errors.push(ProblemKind::Placeholder);

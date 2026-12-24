@@ -1,0 +1,42 @@
+---
+source: crates/cli/tests/check.rs
+expression: "project.read(\"CRA-READINESS.md\")"
+---
+# CRA readiness report
+
+> hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.
+
+## Summary
+
+Score: none of the 30 scored rules apply, based on your answers.
+
+Notes on your answers:
+- Your role for this product: This checklist covers only the duties of manufacturers. Importers have duties of their own under Article 19, which are not checked here, for example to ensure before placing the product on the market that the manufacturer has carried out the conformity assessment and drawn up the technical documentation (Article 19(2)), and to inform the manufacturer of vulnerabilities they become aware of (Article 19(5)).
+
+## Gaps
+
+No gaps among the rules that apply.
+
+## Met
+
+None yet.
+
+## Answers about your product (not scored)
+
+- Product with digital elements: Yes
+- Supplied in the course of a commercial activity: For a price: sold, licensed for a fee, or a paid edition
+- Data connection to a device or network: Yes
+- Made available on the EU market: Yes
+- National security, defence or identical spare part: Neither
+- Sector law excluded from the CRA: None of these
+- Only a remotely accessed service: No, software or a device runs on the user's side
+- Microenterprise or small enterprise: Microenterprise
+- Your role for this product: Importer, not under our own name or trademark and without substantial modification
+- Only units or versions already placed on the market before 11 December 2027: No, we will place new units, new versions or substantially modified versions from 11 December 2027 on
+- Remote data processing (own backend): Yes
+
+## Sources
+
+- <https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng> (retrieved 2026-12-07)
+
+> hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.

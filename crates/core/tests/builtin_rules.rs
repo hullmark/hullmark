@@ -41,6 +41,7 @@ fn texts(rule: &Rule) -> Vec<&str> {
     let mut texts = vec![rule.title.as_str(), rule.summary.as_str()];
     texts.extend(rule.question.as_deref());
     texts.extend(rule.answers.iter().map(|a| a.label.as_str()));
+    texts.extend(rule.answers.iter().filter_map(|a| a.note.as_deref()));
     texts.extend(rule.evidence.iter().map(String::as_str));
     texts.extend(rule.notes.as_deref());
     if let Some(Check::FileContains { text, .. }) = &rule.check {
@@ -112,7 +113,7 @@ fn builtin_rules_do_not_promise_compliance() {
 }
 
 /// Every obligation question is scored (`met_by`); scope and category
-/// questions only decide which rules apply and are not.
+/// questions are not.
 #[test]
 fn obligation_questions_say_which_answers_are_met() {
     for rule in builtin().rules() {
@@ -445,6 +446,34 @@ fn unsure_commercial_activity_asks_about_stewards() {
     let set = builtin();
     assert_all(&answers, &obligations(&set), Applicability::Applies);
     assert_all(&answers, &["scope.oss-steward"], Applicability::Applies);
+}
+
+/// The steward question is asked only for a product the CRA can cover, and
+/// its "yes" says that stewards have duties of their own.
+#[test]
+fn stewards_are_asked_only_in_scope() {
+    let foss = ("scope.commercial-activity", "foss-not-monetised");
+    let steward = ["scope.oss-steward"];
+    let mut given = paid_eu_product_with(foss.0, foss.1);
+    assert_all(&given, &steward, Applicability::Applies);
+    for question in [
+        "scope.digital-element",
+        "scope.data-connection",
+        "scope.eu-market",
+    ] {
+        given = paid_eu_product_with(foss.0, foss.1);
+        given.insert(question.to_owned(), "no".to_owned());
+        assert_all(&given, &steward, Applicability::NotApplicable);
+    }
+    let set = builtin();
+    let note = set
+        .get("scope.oss-steward")
+        .and_then(|r| r.answers.iter().find(|a| a.id == "yes"))
+        .and_then(|a| a.note.as_deref())
+        .unwrap_or_default();
+    for reference in ["Article 24(1)", "Article 24(3)", "14(1), 14(3) and 14(8)"] {
+        assert!(note.contains(reference), "{reference}: {note}");
+    }
 }
 
 #[test]

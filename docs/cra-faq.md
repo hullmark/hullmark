@@ -90,7 +90,7 @@ Free and open-source software that its manufacturer does not monetise is not sup
 - **Open core:** the guidance treats a paid edition as placed on the market and a free community edition as not placed on the market (point 52). Answer the questions for the edition you assess.
 - **Paid support:** support offered as a separate, optional service next to software that anyone can download freely does not by itself make the software commercial; a paid edition, or support bundled with access at a price above cost recovery, does (Guidance points 52 and 55 to 58).
 - **Open-source software stewards:** a legal person, such as a foundation, that is not the manufacturer but systematically supports, on a sustained basis, the development of free and open-source software intended for commercial activities, and ensures its viability, has a lighter set of duties (Article 3(14), Article 24) and is not subject to administrative fines (Article 64(10)(b)).
-- **Components you use:** if you are a manufacturer and integrate open-source components, you exercise due diligence and report vulnerabilities you find to whoever makes or maintains the component (Article 13(5) and 13(6)).
+- **Components you use:** if you are a manufacturer and integrate open-source components, you exercise due diligence (Article 13(5)). If you find a vulnerability in a component, you report it to whoever makes or maintains the component, address and remediate it, and share the fix if you developed one (Article 13(6)).
 
 Sources: CRA Articles 3(14), 13(5), 13(6), 24, 64(10)(b), recitals 18 to 20; Guidance points 52 and 55 to 58.
 
@@ -164,7 +164,7 @@ For the support period you set. It reflects how long the product is expected to 
 
 - **Tell buyers:** the end date, at least month and year, is stated clearly at the time of purchase, and, where applicable, on the product, its packaging or by digital means. Where technically feasible, users are told when support ends (Article 13(19)).
 - **Document the reasoning:** the information used to determine the support period goes into the technical documentation (Article 13(8), Annex VII point 4).
-- **Free of charge:** security updates are disseminated without delay and free of charge, with advisory messages, unless otherwise agreed with a business user for a tailor-made product (Annex I Part II, point 8).
+- **Free of charge:** security updates are disseminated without delay, with advisory messages, and free of charge. Only the price can be agreed otherwise, with a business user for a tailor-made product (Annex I Part II, point 8).
 - **Keep them available:** each security update stays available for at least 10 years after it is issued, or for the rest of the support period if that is longer (Article 13(9)).
 - **Only the latest version:** for software with later substantially modified versions, fixes may be provided in the latest version only, if users of earlier versions can move to it free of charge and without additional costs (Article 13(10)).
 
@@ -192,9 +192,10 @@ Beyond reporting, the SBOM and the support period, from 11 December 2027 (Articl
 - **Security requirements:** for example, no known exploitable vulnerabilities when the product is made available, a secure by default configuration, security updates, protection of data and access, and a limited attack surface (Annex I Part I, point 2).
 - **Vulnerability handling:** fix vulnerabilities without delay, test regularly, publish information about fixed vulnerabilities, have a coordinated vulnerability disclosure policy, give a contact address for reporting vulnerabilities, and distribute updates securely (Annex I Part II).
 - **User information:** the information and instructions of Annex II, including where to report vulnerabilities (point 2) and the end of the support period (point 7), kept available for at least 10 years or for the support period if that is longer (Article 13(18)).
+- **Conformity assessment:** before you place the product on the market, carry out a conformity assessment procedure of Article 32, or have it carried out (Article 13(12)). Which procedures you can use depends on whether the product is [important or critical](#what-are-important-and-critical-products); for other products, internal control (module A) is one of them (Article 32(1)).
 - **Technical documentation, declaration and CE marking:** technical documentation with the content of Annex VII, an EU declaration of conformity (Article 28, Annex V) and the CE marking (Article 30). Keep the documentation and the declaration for at least 10 years after placing on the market, or for the support period if that is longer (Article 13(13)).
 
-Sources: CRA Articles 13(2) to 13(4), 13(12), 13(13), 13(18), 28, 30, 31, 71(2), Annexes I, II, V and VII.
+Sources: CRA Articles 13(2) to 13(4), 13(12), 13(13), 13(18), 28, 30, 31, 32, 71(2), Annexes I, II, V and VII.
 
 ## What should I do now?
 

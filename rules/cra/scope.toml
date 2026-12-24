@@ -89,11 +89,16 @@ summary = "A legal person that is not the manufacturer but systematically and su
 kind = "question"
 question = "Are you a legal person, such as a foundation or company, that is not the manufacturer of the software but systematically supports its development and ensures its viability, where the software is free and open-source and intended for commercial activities?"
 answers = [
-    { id = "yes", label = "Yes" },
+    { id = "yes", label = "Yes", note = "This checklist covers only the duties of manufacturers. Open-source software stewards have duties of their own under Article 24, which are not checked here: a documented cybersecurity policy (Article 24(1)), cooperation with market surveillance authorities (Article 24(2)) and, to the extent set by Article 24(3), reporting and informing users under Article 14(1), 14(3) and 14(8)." },
     { id = "no", label = "No" },
     { id = "unsure", label = "Not sure yet" },
 ]
-applies_if = { all = [{ question = "scope.commercial-activity", in = ["foss-not-monetised", "unsure"] }] }
+applies_if = { all = [
+    { question = "scope.digital-element", in = ["yes", "unsure"] },
+    { question = "scope.data-connection", in = ["yes", "unsure"] },
+    { question = "scope.eu-market", in = ["yes", "unsure"] },
+    { question = "scope.commercial-activity", in = ["foss-not-monetised", "unsure"] },
+] }
 evidence = ["Type of organisation and its role in the project (hosting, governance, steering development)."]
 severity = "medium"
 cra_ref = [
@@ -204,8 +209,8 @@ question = "What is your role for this product?"
 answers = [
     { id = "manufacturer", label = "We develop it or have it developed and market it under our name or trademark (also as an importer or distributor that sells it under our own name or trademark)" },
     { id = "substantial-modifier", label = "We substantially modify someone else's product and make it available (also as an importer or distributor)" },
-    { id = "importer", label = "Importer, not under our own name or trademark and without substantial modification" },
-    { id = "distributor", label = "Distributor, not under our own name or trademark and without substantial modification" },
+    { id = "importer", label = "Importer, not under our own name or trademark and without substantial modification", note = "This checklist covers only the duties of manufacturers. Importers have duties of their own under Article 19, which are not checked here, for example to ensure before placing the product on the market that the manufacturer has carried out the conformity assessment and drawn up the technical documentation (Article 19(2)), and to inform the manufacturer of vulnerabilities they become aware of (Article 19(5))." },
+    { id = "distributor", label = "Distributor, not under our own name or trademark and without substantial modification", note = "This checklist covers only the duties of manufacturers. Distributors have duties of their own under Article 20, which are not checked here, for example to verify before making the product available that it bears the CE marking (Article 20(2)), and to inform the manufacturer of vulnerabilities they become aware of (Article 20(4))." },
     { id = "unsure", label = "Not sure yet" },
 ]
 applies_if = { all = [
