@@ -706,6 +706,11 @@ fn texts_about_other_requirements_are_not_packages() {
         "flask --hash=sha256:a\n",
         "flask @ https://example.org/flask.zip\n",
         "git+https://example.org/flask.git@main#egg=flask\n",
+        "flask\ndownloads/numpy-1.9.2-cp34-none-win32.whl\n",
+        "file:libs/x\nflask\n",
+        "\u{feff}flask\n",
+        // UTF-16, read as UTF-8.
+        "f\0l\0a\0s\0k\0=\0=\x001\0.\x000\0\n\0",
     ] {
         check("prose", &[("requirements.txt", text)], &missing);
     }

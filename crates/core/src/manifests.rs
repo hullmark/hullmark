@@ -467,6 +467,11 @@ enum Requirements {
 }
 
 fn requirements(text: &str) -> Requirements {
+    // UTF-16, as Windows PowerShell 5.1 writes with `>`. Syft cannot read it.
+    if text.contains('\0') {
+        return Requirements::Unpinned;
+    }
+    let text = text.trim_start_matches('\u{feff}');
     let mut found = Requirements::Empty;
     let mut is_prose = false;
     // Syft joins lines that end in a backslash.
@@ -491,7 +496,8 @@ fn requirements(text: &str) -> Requirements {
             continue;
         }
         if !is_requirement(requirement) {
-            is_prose = true;
+            // One word is no sentence; it can be the path of a package.
+            is_prose |= requirement.contains(char::is_whitespace);
             continue;
         }
         // Syft skips `==1.*`.
