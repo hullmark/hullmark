@@ -1,6 +1,6 @@
 ---
 source: crates/cli/src/vulns/tests.rs
-expression: out.stdout
+expression: sarif
 ---
 {
   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
@@ -273,7 +273,7 @@ expression: out.stdout
               }
             }
           ],
-          "version": "0.0.0"
+          "version": "[VERSION]"
         }
       }
     }
