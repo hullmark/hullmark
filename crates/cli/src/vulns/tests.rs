@@ -388,6 +388,17 @@ fn offline_uses_the_cache_of_an_earlier_run() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn an_unusable_cache_is_one_warning_for_both_services() {
+    let dir = TempDir::new();
+    let link = dir.0.join("link");
+    std::os::unix::fs::symlink(&dir.0, &link).unwrap();
+    let out = run_with(&Fake::new(), &[], Some(&link));
+    let lines = (out.stderr.iter()).filter(|l| l.contains(CACHE_PROBLEM));
+    assert_eq!(lines.count(), 1, "{:?}", out.stderr);
+}
+
 #[test]
 fn the_product_alone_is_no_warning() {
     let dir = TempDir::new();

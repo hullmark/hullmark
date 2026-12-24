@@ -22,7 +22,7 @@ Redirects are never followed: a redirect response is reported as an error, so a 
 
 The vulnerability lookup in the core library (`hullmark_core::osv`), which `hullmark vulns` uses, makes two kinds of requests:
 
-1. `POST https://api.osv.dev/v1/querybatch` with a JSON body that holds only package URLs, for example `{"queries":[{"package":{"purl":"pkg:npm/lodash@4.17.20"}}]}`: one per different package version, sorted, at most 1000 per request. Each purl is the canonical form of the one in your SBOM, with type, namespace, name and version only; qualifiers (such as `repository_url` or `distro`) and the subpath are not sent. When OSV has more results for a package, the same query is sent again with the `page_token` that OSV returned.
+1. `POST https://api.osv.dev/v1/querybatch` with a JSON body that holds only package URLs, for example `{"queries":[{"package":{"purl":"pkg:npm/lodash@4.17.20"}}]}`: one per different package version, sorted, at most 1000 per request. Each purl is the canonical form of the one in your SBOM, with type, namespace, name and version only; qualifiers (such as `repository_url` or `distro`) and the subpath are not sent. Some names are sent the way OSV has them: `pkg:golang/std` as `pkg:golang/stdlib`, Go versions such as `go1.22.5` as `1.22.5`, and Swift names without `.git` at the end. A Swift package on `github.com` whose name has capitals is asked for twice, as it is and in lowercase. When OSV has more results for a package, the same query is sent again with the `page_token` that OSV returned. When OSV rejects a package URL, the request is repeated without it, up to 25 times.
 2. `GET https://api.osv.dev/v1/vulns/<id>` for each vulnerability ID that OSV returned, with up to 8 requests at a time. These requests contain nothing from your SBOM except what the IDs themselves reveal.
 
 This means OSV learns the name and version of every package in your SBOM that has a usable package URL, including the parts of the product in CycloneDX `metadata.component.components`, internal or private packages (for example a company library published to a private registry, whose name may reveal a project or a customer) and the product itself if the SBOM lists it as a component without identifying it exactly (see below). If package names are confidential, remove those components from the SBOM before the lookup.
@@ -31,13 +31,22 @@ The product the SBOM describes is not sent when the SBOM identifies it exactly: 
 
 Also not sent: components without a package URL or without a version in it (the placeholder `UNKNOWN` counts as no version), npm packages with the version `0.0.0-use.local` (local Yarn packages, from a workspace or a `link:`), package types that hullmark does not check yet (such as GitHub Actions) or OSV does not cover, and Linux distribution packages (`deb`, `rpm`, `apk`), because hullmark does not derive the distribution release yet. The report gives the reason for each.
 
+SBOM tools write local paths and repository addresses into package URLs. Syft does so for a Swift package in a local directory (`pkg:swift/Users/name/lib@1.0.0`) and for npm packages installed from a path or a URL, which can contain a password. Hullmark does not send a package URL if:
+
+- the name or the version contains `:` or `\`, or the version contains `/`;
+- it is a Swift or Go package and its name does not start with a host name such as `github.com` (the Go standard library and toolchain are sent);
+- it is an npm package with a namespace that is not a scope (`@name`), such as the directory of a workspace package (`packages/ui`);
+- its namespace has more parts than its type has: none for Cargo, NuGet, PyPI, Pub and RubyGems, one for Composer, Hex and Maven.
+
+These rules cannot recognise every private name. An SBOM tool can take a package name from a file or directory: Syft names a JAR file without metadata after the file, so `customer-plan-1.0.jar` is sent as `pkg:maven/customer-plan/customer-plan@1.0`.
+
 A lookup starts no new request after 15 minutes; a request that is running may take up to 3 more minutes (see [Connections](#connections)).
 
 ## What is never sent
 
 - The SBOM file itself or any other file, and anything from them except the package identifiers listed above (no licenses, hashes, file names or descriptions). Package identifiers include the names of internal packages and of the product, as explained above.
-- File system paths, the names of files or directories, or the content of `hullmark.toml`.
-- Your user name, host name or environment variables.
+- File system paths, or the content of `hullmark.toml`. Names of files or directories are sent only if the SBOM uses them as package names (see above).
+- Your user name, host name or environment variables, unless one is part of a package name in the SBOM.
 - Cookies or credentials: hullmark sends no `Authorization` or `Cookie` header.
 - Usage statistics of any kind.
 
@@ -50,7 +59,7 @@ The services see what every HTTPS client reveals: your IP address, the time of t
 - On HTTP 429 (too many requests) and 5xx server errors a request is retried, up to 4 attempts in total, waiting 1, 2 and 4 seconds plus a random delay of up to half as long, or as long as the server's `Retry-After` asks if that is at most 60 seconds. If the server asks for a longer wait, hullmark stops and reports it.
 - If the host name cannot be resolved, or the connection is refused or unreachable, the request is tried once more after about a second, in addition to the 4 attempts above. Timeouts, other statuses and errors while reading the response are not retried.
 - One request, with all its attempts and waits, takes at most 3 minutes.
-- Responses are treated as untrusted input: bodies are limited in size (32 MiB by default), only a few headers are kept (`Content-Type`, `ETag`, `Last-Modified`, `Retry-After`), and text from a server is escaped before it is printed.
+- Responses are treated as untrusted input: bodies are limited in size (16 MiB for a `querybatch` answer and for the KEV catalog, 4 MiB for one vulnerability record), only a few headers are kept (`Content-Type`, `ETag`, `Last-Modified`, `Retry-After`), and text from a server is escaped before it is printed.
 
 ## Proxies
 
@@ -77,14 +86,14 @@ For OSV, the cache key of a `querybatch` request is the hash of its body, that i
 
 - **Where:** the directory passed with `--cache-dir`, otherwise the system cache directory: `$XDG_CACHE_HOME/hullmark` or `~/.cache/hullmark` on Linux and other Unix systems, `~/Library/Caches/hullmark` on macOS, `%LOCALAPPDATA%\hullmark\cache` on Windows. The cache directory cannot be set in `hullmark.toml`: that file usually comes from the repository being checked, which could otherwise ship cached data that replaces the answers of the services. Hullmark writes nowhere else for the cache.
 - **Trust:** the cache is trusted at the level of your user account, like your other files: anyone who can write to it can change what hullmark reports. On Unix the cache directory must belong to the user running hullmark and must not be writable by group or others, otherwise it is refused; cache files owned by another user or writable by group or others are ignored. Only the cache directory itself is checked: with `--cache-dir`, the directories above it must belong to you (or to the system) too, otherwise someone else could replace the whole directory. To find its own user ID, hullmark briefly creates an empty file in the cache directory or, if that fails, in the temporary directory. A read-only cache directory of yours can still be read. A cache directory that is a symbolic link or not a directory is refused. In containers or with `sudo`, the system cache directory may belong to another user and is then refused; pass `--cache-dir` with a directory of the user that runs hullmark.
-- **What:** one file per request with the response body, its status, the `Content-Type`, `ETag` and `Last-Modified` headers (no other headers) and the time it was fetched. Only successful (2xx) responses are stored. The request itself, which for OSV holds package identifiers from your SBOM, is not stored, but the cached data still says something about your project:
+- **What:** one file per request with the response body, its status, the `Content-Type`, `ETag` and `Last-Modified` headers (no other headers) and the time it was fetched. Only successful (2xx) responses are stored, and for a request that OSV rejected, the position of the package URL it named, so that offline mode can leave it out too. The request itself, which for OSV holds package identifiers from your SBOM, is not stored, but the cached data still says something about your project:
   - The file name is a SHA-256 hash of the request (method, URL, headers and body). It contains no package name, but it is deterministic: someone who can list the directory can check a guess about which packages and versions you looked up by hashing the same request.
   - The body of an OSV response lists the known vulnerabilities that affect your components, and so tells a reader of the cache which ones concern your project.
   - The KEV catalog is the same public file for everyone; its cache file shows only that hullmark downloaded it and when.
 - **Permissions:** on Unix, directories hullmark creates for the cache get mode 0700 and cache files mode 0600, so other users cannot read them. An existing directory keeps its permissions (but must pass the checks above).
 - **Lifetime:** an entry is used without asking the service again for 24 hours. After that the request is sent again and a successful response replaces the entry. If that request fails, older data is not used unless you ask for it with `--offline`.
 - **Problems with the cache** do not stop a command that got its data from the network: if the cache directory cannot be used (for example `HOME` is not set) or a response cannot be stored, the command continues without the cache and prints a warning. In offline mode they are errors (see [exit codes](exit-codes.md)).
-- **Checked before storing:** a damaged KEV catalog never replaces a good cached copy, and one that lacks many CVE IDs of the cached copy is not stored for at least 3 days (see [Vulnerability data](#vulnerability-data)). After CVE IDs have disappeared, the cache can hold one more file (at most 3.2 MB), a note with those IDs; it says nothing about your project.
+- **Checked before storing:** an answer that hullmark cannot read, such as the sign-in page of a network, is an error. It is not stored and never replaces a good cached copy; if one is in the cache already, the service is asked again. The same goes for the KEV catalog: a damaged KEV catalog never replaces a good cached copy, and one that lacks many CVE IDs of the cached copy is not stored for at least 3 days (see [Vulnerability data](#vulnerability-data)). After CVE IDs have disappeared, the cache can hold one more file (at most 3.2 MB), a note with those IDs; it says nothing about your project.
 - **Untrusted files:** cache files are read as untrusted input. A file that is not a regular file, is larger than the response size limit, is damaged, has another format or a time in the future is ignored and fetched again. Temporary files left behind by an interrupted run are removed after an hour.
 - **Turning it off:** `--no-cache` neither reads nor writes the cache, for example in CI jobs that should always ask the services. It cannot be combined with `--cache-dir` or offline mode.
 - **Clearing:** delete the cache directory, or the files in it, at any time; hullmark recreates what it needs.

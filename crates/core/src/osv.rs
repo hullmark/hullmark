@@ -22,13 +22,15 @@
 
 #[cfg(feature = "net")]
 mod client;
+#[cfg(feature = "net")]
+mod names;
 #[cfg(test)]
 mod tests;
 
 #[cfg(feature = "net")]
 pub use client::{
-    DEFAULT_DEADLINE, MAX_PAGES, MAX_PARALLEL, Options, QUERYBATCH_URL, VULNS_URL, count_lookups,
-    query,
+    DEFAULT_DEADLINE, MAX_PAGES, MAX_PARALLEL, MAX_REJECTED, Options, QUERYBATCH_URL, VULNS_URL,
+    count_lookups, query,
 };
 
 use std::fmt;
@@ -114,7 +116,8 @@ const QUOTED_CHARS: usize = 120;
 /// [`Vulnerability::withdrawn`]); callers mark or drop them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
-    /// The package URLs sent to OSV, sorted, each with its components.
+    /// The package URLs that were looked up, sorted, each with its components,
+    /// including those that OSV rejected ([`SkipReason::Rejected`]).
     pub packages: Vec<LookedUp>,
     /// Vulnerabilities, sorted by ID.
     pub findings: Vec<Finding>,
@@ -131,8 +134,11 @@ pub struct Report {
 /// A package URL that was looked up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LookedUp {
-    /// The purl sent to OSV: canonical, without qualifiers and subpath.
+    /// The purl from the SBOM: canonical, without qualifiers and subpath.
     pub purl: String,
+    /// What OSV was asked about: usually only [`LookedUp::purl`], but OSV
+    /// names the Go standard library and some Swift packages differently.
+    pub queries: Vec<String>,
     /// Indices of the components with this purl, sorted.
     pub components: Vec<usize>,
 }
@@ -172,6 +178,15 @@ pub enum SkipReason {
     /// package (workspace or link) whose real version is not known. OSV
     /// would treat it as a very old published version.
     LocalPackage,
+    /// Its name or version is not one of a published package but, for
+    /// example, a local path or a URL. It is not sent, so that OSV does not
+    /// learn paths, user names or passwords.
+    NotPublished,
+    /// A Swift package URL without a namespace, as Syft writes it for
+    /// packages from a registry. OSV identifies Swift packages by repository.
+    NoNamespace,
+    /// OSV rejected the package URL.
+    Rejected,
     /// A Linux distribution package (`deb`, `rpm`, `apk`): OSV needs the
     /// distribution release, which hullmark does not derive yet.
     DistroNotSupportedYet,

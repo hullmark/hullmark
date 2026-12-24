@@ -1,18 +1,21 @@
 //! Lookups with the OSV API, through [`Client`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use super::{
-    Finding, LookedUp, MAX_BATCH_QUERIES, MAX_MATCHES, MAX_RETAINED_BYTES, MAX_VULNERABILITIES,
-    Report, SkipReason, Skipped, Vulnerability, YARN_LOCAL_VERSION, parse_batch,
-    parse_vulnerability, quote,
+    BatchResult, Finding, LookedUp, MAX_BATCH_QUERIES, MAX_MATCHES, MAX_RETAINED_BYTES,
+    MAX_VULNERABILITIES, Report, SkipReason, Skipped, Vulnerability, YARN_LOCAL_VERSION, names,
+    parse_batch, parse_vulnerability, quote,
 };
 use crate::error::{Error, Result};
-use crate::net::{Client, Fetched, OfflineSource, Origin, Request, Response, cache_warnings};
+use crate::net::cache::sha256_hex;
+use crate::net::{
+    Checked, Client, Fetched, OfflineSource, Origin, Request, Response, cache_warnings,
+};
 use crate::sbom::{Component, Ecosystem, Sbom, is_unknown_version};
 
 /// The batch query endpoint of the OSV API.
@@ -24,6 +27,10 @@ pub const VULNS_URL: &str = "https://api.osv.dev/v1/vulns/";
 /// Most rounds of `querybatch` requests: the first page and the pages
 /// asked for with `page_token`. More pages are an error, not a silent cut.
 pub const MAX_PAGES: usize = 10;
+
+/// Most package URLs of one lookup that OSV may reject. It names one per
+/// response, so each costs a request.
+pub const MAX_REJECTED: usize = 25;
 
 /// Most `GET /v1/vulns/{id}` requests in flight at once.
 pub const MAX_PARALLEL: usize = 8;
@@ -69,7 +76,9 @@ impl Default for Options {
 /// Only package URLs are sent: each component with a package URL that has
 /// a version and a supported ecosystem is looked up by that purl,
 /// without qualifiers and subpath (canonical form, so npm and Go names
-/// keep their case). The product the SBOM describes (see
+/// keep their case), or by another name OSV has for it (see
+/// [`LookedUp::queries`]). Names and versions that look like a local path or
+/// a URL are not sent ([`SkipReason::NotPublished`]). The product the SBOM describes (see
 /// [`crate::sbom::Product::matches`]) and components that are not looked
 /// up (see [`SkipReason`]) are listed in [`Report::skipped`]; if
 /// more than one component matches the product, a warning says so, and so
@@ -82,21 +91,27 @@ impl Default for Options {
 /// 1. `POST` [`QUERYBATCH_URL`] with at most [`super::MAX_BATCH_QUERIES`]
 ///    purls per request, in sorted order. A query whose result has a
 ///    `next_page_token` is sent again with that `page_token`, for up to
-///    [`MAX_PAGES`] rounds.
+///    [`MAX_PAGES`] rounds. If OSV rejects a purl and names it, the request
+///    is repeated without it ([`SkipReason::Rejected`]), for up to
+///    [`MAX_REJECTED`] purls.
 /// 2. `GET` [`VULNS_URL`]`{id}` for every different ID, with up to
 ///    [`MAX_PARALLEL`] requests at once. After the first error no new
 ///    request starts.
 ///
-/// All requests go through [`Client::get`], so both are cached. Batch
+/// All requests go through [`Client::get_checked`], so both are cached, but
+/// only if they can be parsed. Batch
 /// responses are cached by the hash of the request body (the sorted purls
 /// and page tokens): repeating a check of the same SBOM, also offline,
 /// needs no request, while any change to the set of purls asks OSV again.
+/// Which purl OSV rejected is kept for offline mode.
 /// No new request starts after `options.deadline`; one that is running
 /// may take up to [`crate::net::DEADLINE`] more.
 ///
 /// # Errors
 /// - The errors of [`Client::get`], such as [`Error::OfflineCacheMiss`]
 ///   when an offline run finds a request that is not cached.
+/// - [`Error::HttpStatus`] with status 400 if OSV rejects a request and does
+///   not name the purl, or rejects more than [`MAX_REJECTED`].
 /// - [`Error::OsvResponse`] if a response cannot be parsed (see
 ///   [`super::parse_batch`] and [`super::parse_vulnerability`]).
 /// - [`Error::OsvLimit`] if the deadline passes, for more than
@@ -108,13 +123,15 @@ pub fn query(client: &Client, sbom: &Sbom, options: &Options) -> Result<Report> 
     let deadline = Deadline(Instant::now(), options.deadline);
     let mut report = Report::default();
     let mut notes = Notes::new(options.offline);
-    let mut purls: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut packages: BTreeMap<String, LookedUp> = BTreeMap::new();
     for (index, component) in sbom.components.iter().enumerate() {
         if let Some(warning) = product_ref_warning(sbom, component) {
             notes.warn(warning);
         }
         match lookup_purl(sbom, component) {
-            Ok(purl) => purls.entry(purl).or_default().push(index),
+            Ok(found) => (packages.entry(found.purl.clone()).or_insert(found))
+                .components
+                .push(index),
             Err(reason) => report.skipped.push(Skipped {
                 component: index,
                 reason,
@@ -129,11 +146,19 @@ pub fn query(client: &Client, sbom: &Sbom, options: &Options) -> Result<Report> 
             "{products} components match the product the SBOM describes and were not checked"
         ));
     }
-    report.checked = purls.values().map(Vec::len).sum();
-    report.packages = (purls.into_iter())
-        .map(|(purl, components)| LookedUp { purl, components })
-        .collect();
-    let found = find_ids(client, &report.packages, &deadline, &mut notes)?;
+    report.packages = packages.into_values().collect();
+    let (found, rejected) = find_ids(client, &report.packages, &deadline, &mut notes)?;
+    for (index, package) in report.packages.iter().enumerate() {
+        if rejected.contains(&index) {
+            (report.skipped).extend(package.components.iter().map(|c| Skipped {
+                component: *c,
+                reason: SkipReason::Rejected,
+            }));
+        } else {
+            report.checked += package.components.len();
+        }
+    }
+    report.skipped.sort_by_key(|s| s.component);
     let ids: Vec<&str> = found.keys().map(String::as_str).collect();
     let vulns = fetch_all(client, &ids, &deadline, &mut notes)?;
     report.findings = (vulns.into_iter().zip(found.into_values()))
@@ -147,16 +172,16 @@ pub fn query(client: &Client, sbom: &Sbom, options: &Options) -> Result<Report> 
 }
 
 /// How many components of `sbom` [`query`] looks up: the
-/// [`Report::checked`] of its result.
+/// [`Report::checked`] of its result, unless OSV rejects some.
 pub fn count_lookups(sbom: &Sbom) -> usize {
     (sbom.components.iter())
         .filter(|c| lookup_purl(sbom, c).is_ok())
         .count()
 }
 
-/// The purl to send to OSV for `component` of `sbom`, or why it is
-/// skipped.
-fn lookup_purl(sbom: &Sbom, component: &Component) -> std::result::Result<String, SkipReason> {
+/// What to ask OSV about `component` of `sbom` (without the index of the
+/// component), or why it is skipped.
+fn lookup_purl(sbom: &Sbom, component: &Component) -> std::result::Result<LookedUp, SkipReason> {
     let product = component.is_product
         || (sbom.product.as_ref()).is_some_and(|product| product.matches(component));
     if product {
@@ -165,9 +190,8 @@ fn lookup_purl(sbom: &Sbom, component: &Component) -> std::result::Result<String
     osv_purl(component)
 }
 
-/// The purl to send to OSV for a component that is not the product, or
-/// why it is skipped.
-fn osv_purl(component: &Component) -> std::result::Result<String, SkipReason> {
+/// [`lookup_purl`] for a component that is not the product.
+fn osv_purl(component: &Component) -> std::result::Result<LookedUp, SkipReason> {
     let purl = component.purl.as_ref().ok_or(SkipReason::NoPurl)?;
     let version = (purl.version())
         .filter(|v| !is_unknown_version(v))
@@ -183,11 +207,16 @@ fn osv_purl(component: &Component) -> std::result::Result<String, SkipReason> {
             _ => SkipReason::TypeNotSupportedYet,
         });
     }
+    let queries = names::queries(purl, version, &ecosystem)?;
     // The canonical form encodes `?` and `#` inside components, so the
     // first of them starts the qualifiers or the subpath.
     let canonical = purl.to_string();
     let end = canonical.find(['?', '#']).unwrap_or(canonical.len());
-    Ok(canonical[..end].to_owned())
+    Ok(LookedUp {
+        purl: canonical[..end].to_owned(),
+        queries,
+        components: Vec::new(),
+    })
 }
 
 /// The start and length of the time a lookup may take.
@@ -206,30 +235,57 @@ impl Deadline {
     }
 }
 
+/// The indices of packages.
+type Indices = BTreeSet<usize>;
+
+/// A package URL to ask OSV about and the packages it stands for.
+type Query<'a> = (&'a str, Vec<usize>);
+
 /// The vulnerability IDs for `packages`, each with the indices of the
-/// packages it affects, sorted.
+/// packages it affects, sorted; and the packages that OSV rejected.
 fn find_ids(
     client: &Client,
     packages: &[LookedUp],
     deadline: &Deadline,
     notes: &mut Notes,
-) -> Result<BTreeMap<String, Vec<usize>>> {
+) -> Result<(BTreeMap<String, Vec<usize>>, Indices)> {
+    let mut queries: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (index, package) in packages.iter().enumerate() {
+        for query in &package.queries {
+            queries.entry(query).or_default().push(index);
+        }
+    }
+    let queries: Vec<Query> = queries.into_iter().collect();
     let mut found: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut rejected = Indices::new();
+    let mut rejections = 0usize;
     let mut matches = 0usize;
-    // Index into `packages` and the page token, if this is a later page.
-    let mut pending: Vec<(usize, Option<String>)> =
-        (0..packages.len()).map(|i| (i, None)).collect();
+    // Each query with the page token, if this is a later page.
+    let mut pending: Vec<(&Query, Option<String>)> = queries.iter().map(|q| (q, None)).collect();
     for _ in 0..MAX_PAGES {
         let mut next = Vec::new();
         for chunk in pending.chunks(MAX_BATCH_QUERIES) {
-            deadline.check()?;
-            let request = Request::post_json(QUERYBATCH_URL, batch_body(packages, chunk))
-                .with_max_response_size(BATCH_RESPONSE_LIMIT);
-            let fetched = client.get(&request)?;
-            let results = parse_batch(&fetched.response.body, chunk.len())?;
-            notes.cache(fetched.origin, fetched.cache_error);
-            for ((package, _), result) in chunk.iter().zip(results) {
-                matches += result.ids.len();
+            let mut chunk = chunk.to_vec();
+            let results = loop {
+                if chunk.is_empty() {
+                    break Vec::new();
+                }
+                deadline.check()?;
+                match send_batch(client, &chunk, notes)? {
+                    Batch::Results(results) => break results,
+                    Batch::Rejected(index) => {
+                        let ((_, packages), token) = chunk.remove(index);
+                        rejections += 1;
+                        // It accepted the first page of the same query.
+                        if token.is_some() || rejections > MAX_REJECTED {
+                            return Err(bad_request());
+                        }
+                        rejected.extend(packages);
+                    }
+                }
+            };
+            for ((query, _), result) in chunk.into_iter().zip(results) {
+                matches += result.ids.len() * query.1.len();
                 if matches > MAX_MATCHES {
                     return Err(limit(format!(
                         "more than {MAX_MATCHES} matches of a vulnerability and a package"
@@ -241,10 +297,10 @@ fn find_ids(
                             "more than {MAX_VULNERABILITIES} different vulnerabilities"
                         )));
                     }
-                    found.entry(id).or_default().push(*package);
+                    found.entry(id).or_default().extend(&query.1);
                 }
                 if let Some(token) = result.next_page_token {
-                    next.push((*package, Some(token)));
+                    next.push((query, Some(token)));
                 }
             }
         }
@@ -254,7 +310,7 @@ fn find_ids(
                 packages.sort_unstable();
                 packages.dedup();
             }
-            return Ok(found);
+            return Ok((found, rejected));
         }
     }
     Err(limit(format!(
@@ -266,16 +322,102 @@ fn limit(message: String) -> Error {
     Error::OsvLimit { message }
 }
 
+/// OSV rejected a request and we cannot tell which package URL to leave out.
+fn bad_request() -> Error {
+    Error::HttpStatus {
+        host: HOST,
+        status: 400,
+        retry_after: None,
+    }
+}
+
+/// The answer to one `querybatch` request.
+enum Batch {
+    /// One result per query.
+    Results(Vec<BatchResult>),
+    /// OSV rejected the request because of the query with this index.
+    Rejected(usize),
+}
+
+/// Sends one `querybatch` request, or takes the answer from the cache.
+///
+/// The cache holds only usable answers. A rejection is kept as a note, for
+/// offline mode only: without it, the shorter request that follows could
+/// not be found there.
+fn send_batch(
+    client: &Client,
+    queries: &[(&Query, Option<String>)],
+    notes: &mut Notes,
+) -> Result<Batch> {
+    let body = batch_body(queries);
+    let note = format!("osv-rejected-{}", sha256_hex(&body));
+    let request = Request::post_json(QUERYBATCH_URL, body)
+        .with_max_response_size(BATCH_RESPONSE_LIMIT)
+        .with_bad_request_accepted();
+    let answer = client.get_checked(&request, |response, _| {
+        if response.status == 400 {
+            let index = rejected_index(&response.body, queries.len()).ok_or_else(bad_request)?;
+            return Ok(Checked::KeepCached(Batch::Rejected(index)));
+        }
+        let results = parse_batch(&response.body, queries.len())?;
+        Ok(Checked::Store(Batch::Results(results)))
+    });
+    let cache = client.cache();
+    match answer {
+        Ok((batch, fetched)) => {
+            notes.cache(fetched.origin, fetched.cache_error);
+            if let (Batch::Rejected(index), Some(cache)) = (&batch, cache) {
+                let stored = cache.store_note(&note, rejection(*index).as_bytes());
+                notes.cache(Origin::Network, stored.err());
+            }
+            Ok(batch)
+        }
+        Err(Error::OfflineCacheMiss { host }) => {
+            let kept = cache.and_then(|c| Some((c, c.load_note(&note, 64).ok()??)));
+            let Some((cache, (body, age))) = kept else {
+                return Err(Error::OfflineCacheMiss { host });
+            };
+            let index = rejected_index(&body, queries.len()).ok_or_else(bad_request)?;
+            let origin = Origin::Cache {
+                age,
+                expired: age >= cache.ttl(),
+                source: cache.location().source(),
+            };
+            notes.cache(origin, None);
+            Ok(Batch::Rejected(index))
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// The part of OSV's error message that names a query.
+const REJECTED: &str = "query at index ";
+
+/// The text of a note about a rejection, read by [`rejected_index`].
+fn rejection(index: usize) -> String {
+    format!("{REJECTED}{index}:")
+}
+
+/// The index of the query that OSV rejected, from the untrusted `body` of
+/// its answer, such as `{"code":3,"message":"error in query at index 1: rpc
+/// error: ..."}`; `None` if there is none or it is not below `queries`.
+fn rejected_index(body: &[u8], queries: usize) -> Option<usize> {
+    let text = String::from_utf8_lossy(body.get(..1024).unwrap_or(body));
+    let (_, rest) = text.split_once(REJECTED)?;
+    let (index, _) = rest.split_once(':')?;
+    let digits = index.bytes().all(|b| b.is_ascii_digit());
+    (index.parse().ok()).filter(|i| digits && *i < queries)
+}
+
 /// `{"queries":[{"package":{"purl":"..."},"page_token":"..."},...]}`.
-fn batch_body(packages: &[LookedUp], queries: &[(usize, Option<String>)]) -> Vec<u8> {
+fn batch_body(queries: &[(&Query, Option<String>)]) -> Vec<u8> {
     let mut body = String::from(r#"{"queries":["#);
-    for (i, (package, token)) in queries.iter().enumerate() {
+    for (i, ((purl, _), token)) in queries.iter().enumerate() {
         if i > 0 {
             body.push(',');
         }
-        let purl = packages.get(*package).map_or("", |p| p.purl.as_str());
         // `Value`'s `Display` writes a JSON string with escapes.
-        body.push_str(&format!(r#"{{"package":{{"purl":{}}}"#, Value::from(purl)));
+        body.push_str(&format!(r#"{{"package":{{"purl":{}}}"#, Value::from(*purl)));
         if let Some(token) = token {
             body.push_str(&format!(r#","page_token":{}"#, Value::from(token.as_str())));
         }
@@ -358,8 +500,9 @@ fn fetch_one(client: &Client, id: &str, retained: &AtomicUsize) -> Result<Fetch>
     // `id` passed `is_valid_id`: letters, digits and `-._:` only.
     let request =
         Request::get(format!("{VULNS_URL}{id}")).with_max_response_size(VULN_RESPONSE_LIMIT);
-    let fetched = client.get(&request)?;
-    let parsed = parse_vulnerability(&fetched.response.body, id)?;
+    let (parsed, fetched) = client.get_checked(&request, |response, _| {
+        parse_vulnerability(&response.body, id).map(Checked::Store)
+    })?;
     let size = parsed.vulnerability.retained_bytes();
     if retained
         .fetch_add(size, Ordering::SeqCst)
@@ -410,6 +553,10 @@ struct Notes {
     oldest: Option<Origin>,
     warnings: Vec<String>,
     more: usize,
+    /// Whether a cache problem was reported. Another one has the same cause
+    /// (one that affects every request, or a directory that is not
+    /// writable) and would only name another file.
+    cache_problem: bool,
 }
 
 impl Notes {
@@ -419,6 +566,7 @@ impl Notes {
             oldest: None,
             warnings: Vec::new(),
             more: 0,
+            cache_problem: false,
         }
     }
 
@@ -443,7 +591,8 @@ impl Notes {
                 self.oldest = Some(origin);
             }
         }
-        if cache_error.is_some() {
+        if cache_error.is_some() && !self.cache_problem {
+            self.cache_problem = true;
             for warning in self.warnings_for(Origin::Network, cache_error) {
                 self.warn(warning);
             }

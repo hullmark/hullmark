@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use hullmark_core::kev;
-use hullmark_core::net::{Client, cache_warnings};
+use hullmark_core::net::{CACHE_PROBLEM, Client, cache_warnings};
 use hullmark_core::osv::{self, Options, SkipReason};
 use hullmark_core::sbom::Sbom;
 use hullmark_core::vulns::{
@@ -152,11 +152,12 @@ fn check(
     let error;
     let kev = match &fetched {
         Ok((catalog, fetched)) => {
-            warnings.extend(cache_warnings(
-                "www.cisa.gov",
-                fetched,
-                settings.offline_source,
-            ));
+            // The same cache has the same problem for both services.
+            let known = (report.warnings.iter()).any(|w| w.starts_with(CACHE_PROBLEM));
+            warnings.extend(
+                (cache_warnings("www.cisa.gov", fetched, settings.offline_source).into_iter())
+                    .filter(|w| !(known && w.starts_with(CACHE_PROBLEM))),
+            );
             warnings.extend(catalog.warnings.iter().cloned());
             Kev::Catalog(catalog)
         }

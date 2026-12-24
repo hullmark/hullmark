@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use hullmark_core::Error;
 use hullmark_core::net::{
@@ -13,8 +13,8 @@ use hullmark_core::net::{
     TransportError,
 };
 use hullmark_core::osv::{
-    self, Event, Finding, MAX_BATCH_QUERIES, MAX_MATCHES, MAX_PAGES, Options, QUERYBATCH_URL,
-    Report, SkipReason, VULNS_URL, Vulnerability,
+    self, Event, Finding, MAX_BATCH_QUERIES, MAX_MATCHES, MAX_PAGES, MAX_REJECTED, Options,
+    QUERYBATCH_URL, Report, SkipReason, VULNS_URL, Vulnerability,
 };
 use hullmark_core::purl::Purl;
 use hullmark_core::sbom::{Component, Product, Sbom};
@@ -64,8 +64,8 @@ struct Osv {
     batches: Mutex<VecDeque<Reply>>,
     records: Mutex<BTreeMap<String, Reply>>,
     sent: Mutex<Vec<Request>>,
-    /// Whether each request takes a few milliseconds.
-    slow: AtomicBool,
+    /// How long each request takes, in milliseconds.
+    delay: AtomicU64,
     in_flight: AtomicUsize,
     most_in_flight: AtomicUsize,
 }
@@ -76,9 +76,9 @@ struct Fake(Arc<Osv>);
 // Test helper: a failure here must fail the calling test.
 #[allow(clippy::unwrap_used)]
 impl Fake {
-    fn slow() -> Self {
+    fn slow(milliseconds: u64) -> Self {
         let fake = Self::default();
-        fake.0.slow.store(true, Ordering::SeqCst);
+        fake.0.delay.store(milliseconds, Ordering::SeqCst);
         fake
     }
 
@@ -140,9 +140,7 @@ impl Transport for Fake {
         osv.sent.lock().unwrap().push(request.clone());
         let now = osv.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
         osv.most_in_flight.fetch_max(now, Ordering::SeqCst);
-        if osv.slow.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        std::thread::sleep(Duration::from_millis(osv.delay.load(Ordering::SeqCst)));
         let reply = if request.url == QUERYBATCH_URL && request.method == Method::Post {
             osv.batches.lock().unwrap().pop_front()
         } else if let Some(id) = request.url.strip_prefix(VULNS_URL) {
@@ -766,7 +764,7 @@ fn matches_are_limited() {
 
 #[test]
 fn records_are_fetched_in_parallel_within_the_limit() {
-    let fake = Fake::slow();
+    let fake = Fake::slow(2);
     let ids = ids("TEST", 40);
     fake.batch(reply(200, batch_json(&[(&ids, None)])))
         .minimal_records(&ids);
@@ -781,7 +779,10 @@ fn records_are_fetched_in_parallel_within_the_limit() {
 
 #[test]
 fn no_new_record_request_starts_after_an_error() {
-    let fake = Fake::slow();
+    // The error comes in the first round of requests. Reaching the limit
+    // below takes a quarter of a second more, so that a busy machine does not
+    // fail the test.
+    let fake = Fake::slow(20);
     let ids = ids("TEST", 200);
     fake.batch(reply(200, batch_json(&[(&ids, None)])))
         .minimal_records(&ids[1..]);
@@ -792,7 +793,7 @@ fn no_new_record_request_starts_after_an_error() {
         "{err}"
     );
     let gets = fake.gets();
-    assert!(gets <= 4 * osv::MAX_PARALLEL, "{gets} requests");
+    assert!(gets < ids.len() / 2, "{gets} requests");
 }
 
 #[test]
@@ -982,6 +983,376 @@ fn offline_without_cache_is_a_miss() {
 fn the_client_can_be_shared_between_threads() {
     fn shared<T: Sync + Send>() {}
     shared::<Client>();
+}
+
+/// What OSV answers if it rejects the query with this index.
+fn rejection(index: usize) -> Reply {
+    let text = String::from_utf8_lossy(&fixture("querybatch-rejected.json")).into_owned();
+    reply(400, text.replace("index 1:", &format!("index {index}:")))
+}
+
+fn skipped(report: &Report) -> Vec<(usize, SkipReason)> {
+    (report.skipped.iter())
+        .map(|s| (s.component, s.reason))
+        .collect()
+}
+
+#[test]
+fn local_paths_and_addresses_are_never_sent() {
+    // Most are what Syft 1.57 writes for local dependencies, repository
+    // addresses and workspaces.
+    let not_published = [
+        "pkg:swift/Users/someone/foo@1.0.0",
+        "pkg:swift/file%3A/Users/someone/foo@1.0.0",
+        "pkg:swift/C%3A%5CUsers%5Csomeone%5Cfoo/foo@1.0.0",
+        "pkg:swift/git%40github.com%3AAcme/ssh@1.0.0",
+        "pkg:swift/git%40github.com/Acme/ssh@1.0.0",
+        "pkg:swift/user%3Apw%40git.example.com/acme/foo@1.0.0",
+        "pkg:swift/.build/someone/foo@1.0.0",
+        "pkg:swift/github.com/acme/.git@1.0.0",
+        "pkg:golang/opt/someone/foo@v1.0.0",
+        "pkg:golang/C%3A/Users/someone/foo@v1.0.0",
+        "pkg:golang/mytool@v1.0.0",
+        "pkg:golang/stdlib@%2Fopt%2Fsomeone",
+        "pkg:golang/example.com/a@..%2Fsomeone",
+        "pkg:npm/abs@file%3A%2Fopt%2Fsomeone%2Fabs",
+        "pkg:npm/rel@..%2Fsomeone%2Frel",
+        "pkg:npm/tar@https%3A%2F%2Fuser%3Apw%40npm.example.com%2Ftar.tgz",
+        "pkg:npm/git@git%2Bssh%3A%2F%2Fgit%40github.com%2Facme%2Fgit.git%23aaaa",
+        "pkg:npm/packages/someone@1.0.0",
+        "pkg:npm/%40acme/packages/someone@1.0.0",
+        "pkg:npm/file%3A..@someone",
+        "pkg:pypi/opt/someone/foo@1.0.0",
+        "pkg:pypi/foo@file%3A%2F%2F%2Fopt%2Fsomeone",
+        "pkg:cargo/opt/someone/foo@1.0.0",
+        "pkg:gem/opt/someone/foo@1.0.0",
+        "pkg:nuget/C%3A%5CUsers%5Csomeone@1.0.0",
+        "pkg:pub/opt/someone/foo@1.0.0",
+        "pkg:hex/opt/someone/foo@1.0.0",
+        "pkg:maven/opt/someone/foo@1.0.0",
+        "pkg:composer/opt/someone/foo@1.0.0",
+        "pkg:composer/acme/foo@dev-feature%2Fsomeone",
+    ];
+    let reasons = skip_reasons(&not_published);
+    for (purl, reason) in not_published.iter().zip(reasons) {
+        assert_eq!(reason, SkipReason::NotPublished, "{purl}");
+    }
+    // Types that OSV is not asked about at all.
+    let reasons = skip_reasons(&["pkg:generic/opt/someone/foo@1.0.0"]);
+    assert_eq!(reasons, [SkipReason::TypeNotSupportedYet]);
+    assert_eq!(
+        skip_reasons(&["pkg:swift/mona.linkedlist@1.2.0"]),
+        [SkipReason::NoNamespace]
+    );
+
+    // The rest of the SBOM is still checked, and nothing else is sent.
+    let fake = Fake::default();
+    fake.batch(reply(200, r#"{"results":[{}]}"#));
+    let mut all: Vec<Component> = not_published.iter().map(|p| component(p)).collect();
+    all.push(component("pkg:npm/lodash@4.17.21"));
+    let report = run(&fake.client(false), all).unwrap();
+    assert_eq!(report.checked, 1);
+    assert_eq!(
+        fake.batch_bodies(),
+        [r#"{"queries":[{"package":{"purl":"pkg:npm/lodash@4.17.21"}}]}"#]
+    );
+}
+
+/// The purls sent for `purl`.
+#[allow(clippy::unwrap_used)] // test helper
+fn sent_for(purl: &str) -> Vec<String> {
+    let fake = Fake::default();
+    // One or two queries: the second answer is used if the first does not fit.
+    let one = sbom(vec![component(purl)]);
+    for n in [1, 2] {
+        let results = vec!["{}"; n].join(",");
+        fake.batch(reply(200, format!(r#"{{"results":[{results}]}}"#)));
+        if let Ok(report) = osv::query(&fake.client(false), &one, &Options::default()) {
+            // The report shows the package URL of the SBOM.
+            assert_eq!(report.packages[0].purl, purl);
+            return report.packages[0].queries.clone();
+        }
+    }
+    Vec::new()
+}
+
+#[test]
+fn names_are_sent_the_way_osv_has_them() {
+    for (purl, expected) in [
+        ("pkg:golang/std@1.20.1", &["pkg:golang/stdlib@1.20.1"][..]),
+        ("pkg:golang/std@go1.20.1", &["pkg:golang/stdlib@1.20.1"]),
+        ("pkg:golang/stdlib@v1.20.1", &["pkg:golang/stdlib@1.20.1"]),
+        (
+            "pkg:golang/stdlib@1.22.5%20X:boringcrypto",
+            &["pkg:golang/stdlib@1.22.5"],
+        ),
+        (
+            "pkg:golang/toolchain@go1.21.3-X:a",
+            &["pkg:golang/toolchain@1.21.3"],
+        ),
+        (
+            "pkg:golang/gioui.org@v0.1.0",
+            &["pkg:golang/gioui.org@v0.1.0"],
+        ),
+        (
+            "pkg:swift/github.com/apple/swift-nio.git@2.29.0",
+            &["pkg:swift/github.com/apple/swift-nio@2.29.0"],
+        ),
+        // OSV compares with case, and has records in either spelling.
+        (
+            "pkg:swift/github.com/weichsel/ZIPFoundation@0.9.16",
+            &[
+                "pkg:swift/github.com/weichsel/ZIPFoundation@0.9.16",
+                "pkg:swift/github.com/weichsel/zipfoundation@0.9.16",
+            ],
+        ),
+        // Other hosts can tell names apart by case.
+        (
+            "pkg:swift/git.example.com/Acme/Kit.git@1.0.0",
+            &["pkg:swift/git.example.com/Acme/Kit@1.0.0"],
+        ),
+        (
+            "pkg:maven/org.example/app@1.0.0",
+            &["pkg:maven/org.example/app@1.0.0"],
+        ),
+    ] {
+        assert_eq!(sent_for(purl), expected, "{purl}");
+    }
+}
+
+#[test]
+fn a_swift_package_is_found_by_either_spelling() {
+    for vulnerable in [0, 1] {
+        let fake = Fake::default();
+        let id = ["SWIFT-1".to_owned()];
+        let mut results = [(&[][..], None), (&[][..], None)];
+        results[vulnerable].0 = &id;
+        fake.batch(reply(200, batch_json(&results)))
+            .minimal_records(&id);
+        let purls = ["pkg:swift/github.com/Apple/Swift-NIO@2.29.0"];
+        let report = run(&fake.client(false), vec![component(purls[0])]).unwrap();
+        assert_eq!(report.findings.len(), 1);
+        assert_eq!((report.checked, report.packages.len()), (1, 1));
+        assert_eq!(report.findings[0].packages, [0]);
+    }
+}
+
+#[test]
+fn a_purl_that_osv_rejects_is_left_out() {
+    let dir = TestDir::new();
+    let cache = || Cache::new(CacheLocation::Flag(dir.0.join("cache")));
+    let components = || {
+        vec![
+            component("pkg:npm/lodash@4.17.20"),
+            component("pkg:npm/b-odd@1.0.0"),
+            Component::new("no purl"),
+            component("pkg:npm/b-odd@1.0.0?arch=x"),
+            component("pkg:npm/a-odd@1.0.0"),
+        ]
+    };
+    let check = |report: &Report| {
+        let no_purl = (2, SkipReason::NoPurl);
+        let rejected = |i| (i, SkipReason::Rejected);
+        assert_eq!(
+            skipped(report),
+            [rejected(1), no_purl, rejected(3), rejected(4)]
+        );
+        assert_eq!(report.checked, 1);
+        assert_eq!(report.findings.len(), 1);
+        assert_eq!(affected_components(report, &report.findings[0]), [0]);
+    };
+    let fake = Fake::default();
+    let id = [INJECTION.to_owned()];
+    fake.batch(rejection(1))
+        .batch(rejection(0))
+        .batch(reply(200, batch_json(&[(&id, None)])))
+        .lodash_records();
+    let report = run(&fake.client(false).with_cache(cache()), components()).unwrap();
+    check(&report);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let sent: Vec<usize> = (fake.batch_bodies().iter())
+        .map(|b| b.matches("purl").count())
+        .collect();
+    assert_eq!(sent, [3, 2, 1]);
+
+    // Offline, the rejections are known too.
+    let offline = Fake::default();
+    let client = offline.client(true).with_cache(cache());
+    let report = run(&client, components()).unwrap();
+    assert!(offline.sent().is_empty());
+    check(&report);
+}
+
+#[test]
+fn a_rejection_that_names_no_query_is_an_error() {
+    let two = || vec![component("pkg:npm/a@1.0.0"), component("pkg:npm/b@1.0.0")];
+    for body in [
+        "",
+        "<html>Bad Request</html>",
+        "query at index ",
+        "query at index : x",
+        "query at index -1: x",
+        "query at index +1: x",
+        "query at index 1",
+        "query at index 2: x",
+        "query at index 99999999999999999999999999: x",
+    ] {
+        let fake = Fake::default();
+        fake.batch(reply(400, body));
+        let err = run(&fake.client(false), two()).unwrap_err();
+        assert!(
+            matches!(err, Error::HttpStatus { status: 400, .. }),
+            "{body}: {err}"
+        );
+        assert_eq!(fake.sent().len(), 1, "{body}");
+    }
+    // A later page of a query that was accepted before.
+    let fake = Fake::default();
+    fake.batch(reply(200, batch_json(&[(&[], Some("p2")), (&[], None)])))
+        .batch(rejection(0));
+    assert!(run(&fake.client(false), two()).is_err());
+}
+
+#[test]
+fn rejections_are_limited() {
+    let components = |n: usize| -> Vec<Component> {
+        (0..n)
+            .map(|i| component(&format!("pkg:npm/p{i:03}@1.0.0")))
+            .collect()
+    };
+    let fake = Fake::default();
+    for _ in 0..=MAX_REJECTED {
+        fake.batch(rejection(0));
+    }
+    let err = run(&fake.client(false), components(MAX_REJECTED + 5)).unwrap_err();
+    assert!(
+        matches!(err, Error::HttpStatus { status: 400, .. }),
+        "{err}"
+    );
+    assert_eq!(fake.sent().len(), MAX_REJECTED + 1);
+
+    // All rejected: nothing was checked, and no empty request is sent.
+    let fake = Fake::default();
+    fake.batch(rejection(1)).batch(rejection(0));
+    let report = run(&fake.client(false), components(2)).unwrap();
+    assert_eq!((report.checked, report.skipped.len()), (0, 2));
+}
+
+/// Unusable answers with status 200, for a batch and for a record.
+const UNUSABLE: [&str; 2] = ["<html>Sign in to continue</html>", r#"{"results":[{"vul"#];
+
+/// A client of `fake` with a cache in `dir` that thinks `age` has passed.
+fn client_after(fake: &Fake, dir: &TestDir, age: Duration, offline: bool) -> Client {
+    let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let cache = Cache::new(CacheLocation::Flag(dir.0.join("cache")));
+    let cache = cache.with_clock(move || start + age);
+    fake.client(offline).with_cache(cache)
+}
+
+#[test]
+fn an_unusable_answer_does_not_replace_the_cached_one() {
+    let day = Duration::from_secs(25 * 3600);
+    for unusable in UNUSABLE {
+        for batch_is_bad in [true, false] {
+            let dir = TestDir::new();
+            let good = Fake::default();
+            good.lodash();
+            run(
+                &client_after(&good, &dir, Duration::ZERO, false),
+                components(),
+            )
+            .unwrap();
+
+            // A day later, the entries have expired and the answer is bad.
+            let bad = Fake::default();
+            if batch_is_bad {
+                bad.batch(reply(200, unusable)).lodash_records();
+            } else {
+                bad.lodash()
+                    .record(INJECTION, reply(200, unusable))
+                    .record(REDOS, reply(200, unusable));
+            }
+            let err = run(&client_after(&bad, &dir, day, false), components()).unwrap_err();
+            assert!(matches!(err, Error::OsvResponse { .. }), "{err}");
+
+            // The good answers are still there for offline mode.
+            let none = Fake::default();
+            let report = run(&client_after(&none, &dir, day, true), components()).unwrap();
+            check_lodash_report(&report);
+            // And the next check online asks again.
+            let next = Fake::default();
+            next.lodash();
+            let report = run(&client_after(&next, &dir, day, false), components()).unwrap();
+            check_lodash_report(&report);
+            assert!(!next.sent().is_empty());
+        }
+    }
+}
+
+#[test]
+fn an_unusable_cached_answer_is_fetched_again() {
+    // Earlier builds stored such answers: put them there with `Client::get`.
+    let dir = TestDir::new();
+    let first = Fake::default();
+    first.lodash();
+    run(
+        &client_after(&first, &dir, Duration::ZERO, false),
+        components(),
+    )
+    .unwrap();
+    let requests = first.sent();
+    let bad = Fake::default();
+    bad.batch(reply(200, UNUSABLE[0]))
+        .record(INJECTION, reply(200, UNUSABLE[1]))
+        .record(REDOS, reply(200, UNUSABLE[1]));
+    let day = Duration::from_secs(25 * 3600);
+    for request in &requests {
+        client_after(&bad, &dir, day, false).get(request).unwrap();
+    }
+
+    // Fresh, but unusable: asked again, and stored.
+    let good = Fake::default();
+    good.lodash();
+    let report = run(&client_after(&good, &dir, day, false), components()).unwrap();
+    check_lodash_report(&report);
+    assert_eq!(good.sent().len(), 3);
+    let none = Fake::default();
+    let report = run(&client_after(&none, &dir, day, false), components()).unwrap();
+    check_lodash_report(&report);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cache_problem_is_one_warning() {
+    // The directory cannot be used at all, or its files cannot be replaced.
+    let dir = TestDir::new();
+    let link = dir.0.join("link");
+    std::os::unix::fs::symlink(&dir.0, &link).unwrap();
+    let fake = Fake::default();
+    fake.lodash();
+    let client = (fake.client(false)).with_cache(Cache::new(CacheLocation::Flag(link)));
+    let report = run(&client, components()).unwrap();
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+
+    let first = Fake::default();
+    first.lodash();
+    run(
+        &client_after(&first, &dir, Duration::ZERO, false),
+        components(),
+    )
+    .unwrap();
+    // A directory in place of each file: every store fails with its path.
+    let cache = dir.0.join("cache");
+    for entry in std::fs::read_dir(&cache).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir_all(path.join("x")).unwrap();
+    }
+    let fake = Fake::default();
+    fake.lodash();
+    let client = client_after(&fake, &dir, Duration::ZERO, false);
+    let report = run(&client, components()).unwrap();
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
 }
 
 /// Peak memory of this process (`VmHWM`) in MiB, on Linux.

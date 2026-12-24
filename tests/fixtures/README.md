@@ -91,6 +91,7 @@ and some details are approximate.
 
 | File | Response to |
 |---|---|
+| `querybatch-rejected.json` | the body of a 400 answer to `POST /v1/querybatch`, recorded from the live service, for `pkg:npm/lodash@4.17.20` and `pkg:swift/mona.linkedlist@1.2.0` |
 | `querybatch.json` | `POST /v1/querybatch` for `pkg:cargo/serde@1.0.0`, `pkg:npm/lodash@4.17.19` and `pkg:npm/lodash@4.17.20`, in that order |
 | `GHSA-35jh-r3h4-6jhm.json` | `GET /v1/vulns/GHSA-35jh-r3h4-6jhm` |
 | `GHSA-29mw-wpgm-hmr9.json` | `GET /v1/vulns/GHSA-29mw-wpgm-hmr9` |

@@ -94,6 +94,9 @@ pub struct Request {
     pub body: Vec<u8>,
     /// Largest accepted response body, in bytes.
     pub max_response_size: u64,
+    /// Whether a response with status 400 is returned instead of being an
+    /// error, so that the caller can read why. It is never cached.
+    pub accept_bad_request: bool,
 }
 
 impl Request {
@@ -105,6 +108,7 @@ impl Request {
             headers: vec![("accept", "application/json".to_owned())],
             body: Vec::new(),
             max_response_size: DEFAULT_MAX_RESPONSE_SIZE,
+            accept_bad_request: false,
         }
     }
 
@@ -123,6 +127,13 @@ impl Request {
     #[must_use]
     pub fn with_max_response_size(mut self, max: u64) -> Self {
         self.max_response_size = max;
+        self
+    }
+
+    /// Sets [`Request::accept_bad_request`].
+    #[must_use]
+    pub fn with_bad_request_accepted(mut self) -> Self {
+        self.accept_bad_request = true;
         self
     }
 }
@@ -244,6 +255,9 @@ pub enum OfflineSource {
     ConfigFile,
 }
 
+/// How a warning about [`Fetched::cache_error`] starts.
+pub const CACHE_PROBLEM: &str = "could not use or update the cache: ";
+
 /// Warnings to show for a response from [`Client::get`], escaped for the
 /// terminal and without a `warning:` prefix:
 /// - in offline mode (`offline` is where it was turned on) with cached
@@ -277,7 +291,7 @@ pub fn cache_warnings(
         ));
     }
     if let Some(err) = &fetched.cache_error {
-        let text = format!("could not use or update the cache: {err}");
+        let text = format!("{CACHE_PROBLEM}{err}");
         warnings.push(escape_for_terminal(&text));
     }
     warnings
@@ -509,7 +523,8 @@ impl Client {
         Ok((value, fetched))
     }
 
-    /// Sends `request` and returns a response with a 2xx status.
+    /// Sends `request` and returns a response with a 2xx status, or 400 with
+    /// [`Request::accept_bad_request`].
     ///
     /// HTTP 429 and 5xx are retried up to [`MAX_ATTEMPTS`] times in total,
     /// waiting 1, 2, 4 ... seconds plus up to 50 % random jitter, or as long
@@ -579,7 +594,7 @@ impl Client {
                 return Err(Error::ResponseTooLarge { host, limit });
             }
             let status = response.status;
-            if (200..=299).contains(&status) {
+            if (200..=299).contains(&status) || (status == 400 && request.accept_bad_request) {
                 return Ok(response);
             }
             let retry_after = parse_retry_after(response.header("retry-after"));
