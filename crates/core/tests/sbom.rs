@@ -130,7 +130,7 @@ fn warnings_hold_no_address_or_path() {
             "component `a`: invalid package URL: it must start with `pkg:`",
             "component `a`: using its first valid package URL; ignored 1 other package URL(s)",
             "component `a`: the version differs from the package URL version",
-            "skipped a component without a name",
+            "a component without a name is listed as `a`, the name in its package URL",
         ]
     );
 }
@@ -1554,7 +1554,7 @@ fn spdx_only_the_first_package_with_the_product_id_is_left_out() {
         messages,
         [
             "the described package `p0` is treated as the product and not checked",
-            "149 packages share the SPDXID of the product and are checked"
+            "149 packages share the SPDXID of the product; this does not exclude them from checks"
         ]
     );
 }
@@ -1575,17 +1575,74 @@ fn spdx_purl_references_beyond_the_limit_give_a_warning() {
 
 #[test]
 fn spdx_package_without_a_name_gives_one_warning() {
-    let packages = r#"[{"name": "", "externalRefs": [
-        {"referenceType": "purl", "referenceLocator": "broken"},
-        {"referenceType": "purl", "referenceLocator": "pkg:npm/b@1"}]}]"#;
-    let (_, warnings) = parse(spdx(packages, "[]").as_bytes()).unwrap();
-    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
+    let packages = |refs: &str| format!(r#"[{{"name": "", "externalRefs": [{refs}]}}]"#);
+    let broken = r#"{"referenceType": "purl", "referenceLocator": "broken"}"#;
+    let (_, warnings) = parse(spdx(&packages(broken), "[]").as_bytes()).unwrap();
     assert_eq!(
-        messages,
+        messages(&warnings),
         [
-            "skipped a component without a name",
+            "skipped a component without a name and without a valid package URL",
             "the SBOM lists no components"
         ]
+    );
+    let refs =
+        format!(r#"{broken}, {{"referenceType": "purl", "referenceLocator": "pkg:npm/b@1"}}"#);
+    let (sbom, warnings) = parse(spdx(&packages(&refs), "[]").as_bytes()).unwrap();
+    assert_eq!(sbom.components[0].name, "b");
+    assert_eq!(
+        messages(&warnings),
+        ["a component without a name is listed as `b`, the name in its package URL"]
+    );
+}
+
+fn messages(warnings: &[Warning]) -> Vec<&str> {
+    warnings.iter().map(Warning::message).collect()
+}
+
+#[test]
+fn components_without_a_usable_name_are_named_after_their_package_url() {
+    let long = "n".repeat(MAX_FIELD_LEN + 1);
+    let long_named = format!(r#"{{"name": "{long}", "purl": "pkg:cargo/c@1.0.0"}}"#);
+    let doc = cdx(&[
+        r#"{"purl": "pkg:npm/%40scope/a@1.0.0"}"#,
+        r#"{"name": " ", "purl": "pkg:swift/Users/someone/b@2.0.0"}"#,
+        &long_named,
+    ]);
+    let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+    let names: Vec<_> = (sbom.components.iter())
+        .map(|c| (c.name.as_str(), c.version.as_deref(), c.purl.is_some()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("a", Some("1.0.0"), true),
+            ("b", Some("2.0.0"), true),
+            ("c", Some("1.0.0"), true),
+        ]
+    );
+    assert_eq!(
+        messages(&warnings),
+        [
+            "a component without a name is listed as `a`, the name in its package URL",
+            "a component without a name is listed as `b`, the name in its package URL",
+            "a component with a name longer than 4096 bytes is listed as `c`, the name in its package URL",
+        ]
+    );
+}
+
+/// Skipped components are not hidden by a flood of other warnings.
+#[test]
+fn skipped_components_are_counted_beyond_the_warning_limit() {
+    let long = format!(r#"{{"name": "{}"}}"#, "n".repeat(MAX_FIELD_LEN + 1));
+    let bad = r#"{"name": "a", "purl": "bad"}"#;
+    let mut components = vec![bad; MAX_WARNINGS];
+    components.extend([r#"{"version": "1"}"#, &long, bad]);
+    let (sbom, warnings) = parse(cdx(&components).as_bytes()).unwrap();
+    assert_eq!(sbom.components.len(), MAX_WARNINGS + 1);
+    assert_eq!(warnings.len(), MAX_WARNINGS + 1);
+    assert_eq!(
+        warnings[MAX_WARNINGS].message(),
+        "3 more warnings not shown; components skipped in total (no usable name or package URL): 2"
     );
 }
 

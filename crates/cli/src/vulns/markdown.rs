@@ -16,16 +16,21 @@ use super::{
 /// `https://osv.dev/vulnerability/<ID>`; IDs are checked by the OSV parser
 /// to hold only letters, digits and `-._:`. Reference URLs from OSV are
 /// not rendered (they are in the JSON output). The warnings about the SBOM
-/// hold a URL and a path from the project; [`escape_for_markdown_prose`]
-/// puts what GitHub would link or notify in code spans.
+/// can hold URLs, and names and paths from the project;
+/// [`escape_for_markdown_prose`] puts what GitHub would link or notify in
+/// code spans.
 pub(super) fn markdown(report: &VulnReport) -> String {
     let md = escape_for_markdown;
     let mut out = String::from("## Known vulnerabilities\n\n");
     if let Some(error) = &report.kev.error {
         let _ = writeln!(out, "> **CISA KEV flags unavailable:** {}\n", md(error));
     }
-    for gap in &report.sbom_gaps {
-        let _ = writeln!(out, "> **Warning:** {}\n", escape_for_markdown_prose(gap));
+    for warning in &report.sbom_warnings {
+        let _ = writeln!(
+            out,
+            "> **Warning:** {}\n",
+            escape_for_markdown_prose(warning)
+        );
     }
     if report.findings.is_empty() {
         if report.summary.checked > 0 {

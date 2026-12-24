@@ -82,11 +82,11 @@ struct Output {
 
 /// Runs `hullmark vulns`.
 pub fn run(args: &VulnsArgs, settings: &Settings) -> Result<Exit, CliError> {
-    let (sbom, gaps) = load(args, settings)?;
+    let (sbom, warnings) = load(args, settings)?;
     if let Some(line) = progress(&sbom, settings, std::io::stderr().is_terminal()) {
         eprintln!("{line}");
     }
-    let output = check(&net::client(settings), &sbom, &gaps, args, settings)?;
+    let output = check(&net::client(settings), &sbom, &warnings, args, settings)?;
     for line in &output.stderr {
         eprintln!("{line}");
     }
@@ -95,8 +95,9 @@ pub fn run(args: &VulnsArgs, settings: &Settings) -> Result<Exit, CliError> {
 }
 
 /// Reads the SBOM file, or generates an SBOM for a directory with Syft.
-/// Also returns the warnings about dependencies that the SBOM of the
-/// directory lacks; they are printed here, before the lookup can fail.
+/// Also returns the warnings from reading it and about dependencies that the
+/// SBOM of the directory lacks; they are printed here, also with `--quiet`,
+/// before the lookup can fail.
 fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), CliError> {
     let limits = args.size.limits();
     let (sbom, warnings) = if args.target.is_dir() {
@@ -112,18 +113,16 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), Cl
     } else {
         Sbom::read_file(&args.target, &limits)?
     };
-    if settings.verbosity != Verbosity::Quiet {
-        // Escaped by the reader; they start with fixed text.
-        for warning in &warnings {
-            eprintln!("warning: {warning}");
-        }
+    // Escaped by the reader; they start with fixed text.
+    let mut warnings: Vec<String> = warnings.iter().map(ToString::to_string).collect();
+    for warning in &warnings {
+        eprintln!("warning: {warning}");
     }
-    let gaps = if args.target.is_dir() {
-        gaps::report(&args.target, &sbom, settings.verbosity == Verbosity::Quiet)
-    } else {
-        Vec::new()
-    };
-    Ok((sbom, gaps))
+    if args.target.is_dir() {
+        let quiet = settings.verbosity == Verbosity::Quiet;
+        warnings.extend(gaps::report(&args.target, &sbom, quiet));
+    }
+    Ok((sbom, warnings))
 }
 
 /// A line to print before the lookup, which can take many seconds: only
@@ -139,12 +138,12 @@ fn progress(sbom: &Sbom, settings: &Settings, terminal: bool) -> Option<String> 
 
 /// Looks up `sbom` in OSV and KEV through `client` and renders the result.
 /// A KEV catalog that cannot be fetched or read only turns the KEV flags
-/// off, with a warning. `gaps` are already printed and only go into the
-/// report.
+/// off, with a warning. `sbom_warnings` are already printed and only go
+/// into the report.
 fn check(
     client: &Client,
     sbom: &Sbom,
-    gaps: &[String],
+    sbom_warnings: &[String],
     args: &VulnsArgs,
     settings: &Settings,
 ) -> Result<Output, CliError> {
@@ -184,7 +183,7 @@ fn check(
     let mut stderr: Vec<String> = (result.warnings.iter())
         .map(|w| format!("warning: {}", escape_for_log_line(w)))
         .collect();
-    result.add_sbom_gaps(gaps);
+    result.add_sbom_warnings(sbom_warnings);
     let t = &result.summary;
     // The product itself is expected not to be checked: it is listed in
     // the output, but alone it is no reason for a warning.

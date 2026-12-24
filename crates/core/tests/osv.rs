@@ -543,7 +543,7 @@ fn only_the_first_component_with_the_product_id_is_skipped() {
         warnings,
         [
             "the described package `my-app` is treated as the product and not checked",
-            "2 packages share the SPDXID of the product and are checked"
+            "2 packages share the SPDXID of the product; this does not exclude them from checks"
         ]
     );
     assert_eq!(report.checked, 2);

@@ -64,12 +64,12 @@ pub const MAX_LIST_ITEMS: usize = 64;
 pub const REFERENCES_PER_COMPONENT: usize = 10;
 
 /// Maximum length in bytes of a name, version, license or hash value.
-/// Longer values are dropped with a warning; a component whose name is
-/// longer is skipped.
+/// Longer values are dropped with a warning; a longer name is treated like a
+/// missing one.
 pub const MAX_FIELD_LEN: usize = 4096;
 
 /// Maximum number of warnings returned; further ones are counted in a
-/// final warning.
+/// final warning, which also gives the number of skipped components.
 pub const MAX_WARNINGS: usize = 100;
 
 /// Characters of untrusted text quoted in warnings and errors.
@@ -198,9 +198,10 @@ impl Sbom {
     /// supported. Unknown fields are ignored. The parts of a CycloneDX
     /// product (`metadata.component.components`) are components too, except
     /// those with the product's own package URL (qualifiers and subpath
-    /// aside), unless they state another version. Components that cannot be
-    /// used (no name, name too long) are skipped and invalid package URLs,
-    /// versions, licenses and hashes are dropped; each such problem gives a
+    /// aside), unless they state another version. A component whose name
+    /// is missing or too long is named after its package URL; if that is
+    /// missing or invalid too, it is skipped. Invalid package URLs,
+    /// versions, licenses and hashes are dropped. Each such problem gives a
     /// [`Warning`]. The result is sorted with [`Sbom::sort`].
     ///
     /// Direct dependencies are those the SBOM's subject (CycloneDX
@@ -485,6 +486,8 @@ pub(super) struct Builder {
     retained: usize,
     warnings: Vec<Warning>,
     suppressed: usize,
+    /// Components left out because nothing identifies them.
+    skipped: usize,
     elements: usize,
     references: usize,
     /// Bytes charged for the graph, returned if it is dropped.
@@ -507,6 +510,7 @@ impl Builder {
             retained: 0,
             warnings: Vec::new(),
             suppressed: 0,
+            skipped: 0,
             elements: 0,
             references: 0,
             graph_charged: 0,
@@ -692,19 +696,32 @@ impl Builder {
     /// Fails with [`Error::SbomTooLarge`] (through [`Builder::fail`]) if the
     /// component does not fit in the memory budget.
     pub fn add<E: de::Error>(&mut self, raw: RawComponent) -> Result<(), E> {
-        let Some(name) = raw.name.filter(|n| !n.trim().is_empty()) else {
-            self.warn("skipped a component without a name".to_owned());
-            return Ok(());
-        };
         let purl = (raw.purl.filter(|p| !p.is_empty())).map(|p| Purl::parse(&p));
+        let name = raw.name.filter(|n| !n.trim().is_empty());
+        let name = match name {
+            Some(name) if name.len() <= MAX_FIELD_LEN => name,
+            unusable => {
+                let problem = match unusable {
+                    Some(_) => format!("with a name longer than {MAX_FIELD_LEN} bytes"),
+                    None => "without a name".to_owned(),
+                };
+                let Some(Ok(purl)) = &purl else {
+                    self.skipped += 1;
+                    self.warn(format!(
+                        "skipped a component {problem} and without a valid package URL"
+                    ));
+                    return Ok(());
+                };
+                // Without the namespace, which can be a local path.
+                self.warn(format!(
+                    "a component {problem} is listed as `{}`, the name in its package URL",
+                    quoted_name(purl.name(), Some(purl), SNIPPET_CHARS)
+                ));
+                purl.name().to_owned()
+            }
+        };
         let valid = purl.as_ref().and_then(|p| p.as_ref().ok());
         let label = quoted_name(&name, valid, SNIPPET_CHARS);
-        if name.len() > MAX_FIELD_LEN {
-            self.warn(format!(
-                "skipped component `{label}`: name longer than {MAX_FIELD_LEN} bytes"
-            ));
-            return Ok(());
-        }
         let mut component = Component::new(name);
         match purl {
             Some(Ok(purl)) => {
@@ -810,9 +827,14 @@ impl Builder {
             ));
         }
         if self.suppressed > 0 {
-            self.warnings.push(Warning {
-                message: format!("{} more warnings not shown", self.suppressed),
-            });
+            let mut message = format!("{} more warnings not shown", self.suppressed);
+            if self.skipped > 0 {
+                message.push_str(&format!(
+                    "; components skipped in total (no usable name or package URL): {}",
+                    self.skipped
+                ));
+            }
+            self.warnings.push(Warning { message });
         }
         if !self.direct_keys.is_empty() {
             for (component, key) in self.components.iter_mut().zip(&self.keys) {

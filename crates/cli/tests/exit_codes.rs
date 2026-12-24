@@ -403,6 +403,27 @@ fn vulns_with_nothing_to_check_says_so() {
     assert!(stderr(&output).contains("warning: 0 of 1 components checked"));
 }
 
+/// Skipped components are not in the counts, so the warning is printed even
+/// with `--quiet`; the exit code stays the same.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn vulns_reports_skipped_components_with_quiet() {
+    let dir = TestDir::new();
+    let sbom = r#"{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [
+        {"type": "library", "version": "1.0"},
+        {"type": "library", "name": "vendored", "version": "1.0"}]}"#;
+    std::fs::write(dir.0.join("sbom.json"), sbom).unwrap();
+    let args = ["vulns", "sbom.json", "--offline", "--cache-dir", "c", "-q"];
+    let output = dir.run(&[&args[..], &["--format", "json"]].concat());
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let warning = "skipped a component without a name and without a valid package URL";
+    let line = format!("warning: {warning}\n");
+    assert_eq!(stderr(&output).matches(&line).count(), 1);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let json = format!("\"warnings\": [\n    \"{warning}\"");
+    assert!(stdout.contains(&json), "{stdout}");
+}
+
 #[test]
 fn sarif_is_only_for_vulns() {
     let dir = TestDir::new();

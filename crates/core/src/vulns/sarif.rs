@@ -29,9 +29,9 @@ impl VulnReport {
     /// [`crate::escape_json_for_terminal`]).
     ///
     /// One rule per OSV ID and one result per row; withdrawn records are
-    /// left out. `invocations[0].toolExecutionNotifications` warns about
-    /// components that were not checked (other than the product the SBOM
-    /// describes) and an unavailable KEV catalog. Every result points to
+    /// left out. `invocations[0].toolExecutionNotifications` holds the
+    /// warnings about the SBOM and warns about components that were not
+    /// checked (other than the product the SBOM describes) and an unavailable KEV catalog. Every result points to
     /// `artifact_uri`, the SBOM file (a relative URI reference, see section
     /// 3.4.3 of the specification).
     /// The level is `error` for critical, high and known exploited
@@ -120,12 +120,12 @@ impl<F: Fn(&Match) -> Value> Serialize for Each<'_, F> {
     }
 }
 
-/// Warnings for `invocations[0].toolExecutionNotifications`: dependencies
-/// that the SBOM lacks, how many components were checked, how many were not
-/// and why (in a fixed order), and an unavailable KEV catalog.
+/// Warnings for `invocations[0].toolExecutionNotifications`: those about the
+/// SBOM, how many components were checked, how many were not and why (in a
+/// fixed order), and an unavailable KEV catalog.
 fn notifications(report: &VulnReport) -> Vec<Value> {
     let t = &report.summary;
-    let mut texts = report.sbom_gaps.clone();
+    let mut texts = report.sbom_warnings.clone();
     // The product itself is expected not to be checked; alone it is no
     // reason for a warning.
     let skipped = (report.not_checked.iter()).any(|n| n.reason != SkipReason::Product);

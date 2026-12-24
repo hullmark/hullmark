@@ -204,7 +204,7 @@ impl MapElement for Document<'_> {
                     let sharing = packages.sharing_product_id;
                     if sharing > 0 {
                         self.builder.warn(format!(
-                            "{sharing} packages share the SPDXID of the product and are checked"
+                            "{sharing} packages share the SPDXID of the product; this does not exclude them from checks"
                         ));
                     }
                 }
@@ -437,8 +437,8 @@ impl MapElement for Packages<'_> {
         raw.purl = if raw.name.as_deref().is_some_and(|n| !n.trim().is_empty()) {
             self.choose_purl(&label, purls)
         } else {
-            // Skipped with a warning of its own; no warnings about purls.
-            purls.into_iter().next()
+            // The warning about the missing name is enough.
+            purls.into_iter().find(|p| Purl::parse(p).is_ok())
         };
         self.builder.add(raw)
     }
