@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::{Ecosystem, Sbom, Warning};
+use crate::shown::shown_name;
 use crate::text::to_json_for_terminal;
 
 /// Version of the JSON form of [`Summary`]. It changes when fields are
@@ -57,7 +58,7 @@ pub struct Examples {
     /// Number of components.
     pub count: usize,
     /// Names of the first [`SUMMARY_EXAMPLES`] components, in the
-    /// SBOM's sorted order.
+    /// SBOM's sorted order, without local paths and addresses.
     pub names: Vec<String>,
 }
 
@@ -65,7 +66,7 @@ impl Examples {
     fn add(&mut self, name: &str) {
         self.count += 1;
         if self.names.len() < SUMMARY_EXAMPLES {
-            self.names.push(name.to_owned());
+            self.names.push(shown_name(name).to_owned());
         }
     }
 }

@@ -343,7 +343,7 @@ impl CliError {
                 status: 400,
                 ..
             }) => {
-                "OSV does not accept a package URL in the SBOM, and hullmark could not tell which one, or there are too many; check them with `hullmark sbom inspect`, and please report it with the message above (https://github.com/hullmark/hullmark/issues)"
+                "OSV rejected a request, probably because of a package URL in the SBOM. hullmark leaves out up to 25 of these, but only if OSV says which ones; look for unusual package URLs in the SBOM, and please report it with the message above (https://github.com/hullmark/hullmark/issues)"
             }
             Self::Core(E::HttpStatus { .. }) => {
                 "unexpected response from the service; please report it with the message above (https://github.com/hullmark/hullmark/issues)"
@@ -573,7 +573,7 @@ mod tests {
         for status in [301, 400, 404] {
             assert!(hint(status, None).contains("please report it"), "{status}");
         }
-        assert!(hint(400, None).contains("OSV does not accept a package URL"));
+        assert!(hint(400, None).contains("hullmark leaves out up to 25 of these"));
         assert!(hint(429, Some(3600)).contains("try again after that time"));
         let network = CliError::from(E::Network {
             host: "api.osv.dev",

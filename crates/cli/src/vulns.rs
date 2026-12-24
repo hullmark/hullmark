@@ -14,7 +14,9 @@ use hullmark_core::sbom::Sbom;
 use hullmark_core::vulns::{
     FailOn, Kev, KevState, Level, Match, REASONS, Verdict, VulnReport, reason_text,
 };
-use hullmark_core::{OutputFormat, escape_for_log_line, escape_for_terminal};
+use hullmark_core::{
+    OutputFormat, escape_for_log_line, escape_for_terminal, shown_name, shown_version,
+};
 
 use crate::error::{CliError, Exit};
 use crate::gaps;
@@ -301,11 +303,12 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>, escape: fn(&str) -> String
     }
 }
 
-/// The distinct names and versions of the components of `m`.
+/// The distinct names and versions of the components of `m`, without local
+/// paths and addresses.
 pub(crate) fn names_and_versions(m: &Match) -> (Vec<&str>, Vec<&str>) {
-    let mut names: Vec<&str> = m.components.iter().map(|c| c.name.as_str()).collect();
+    let mut names: Vec<&str> = m.components.iter().map(|c| shown_name(&c.name)).collect();
     let mut versions: Vec<&str> = (m.components.iter())
-        .filter_map(|c| c.version.as_deref())
+        .filter_map(|c| c.version.as_deref().and_then(shown_version))
         .collect();
     for list in [&mut names, &mut versions] {
         list.sort_unstable();

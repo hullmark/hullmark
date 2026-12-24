@@ -1032,6 +1032,25 @@ fn local_paths_and_addresses_are_never_sent() {
         "pkg:maven/opt/someone/foo@1.0.0",
         "pkg:composer/opt/someone/foo@1.0.0",
         "pkg:composer/acme/foo@dev-feature%2Fsomeone",
+        // Characters that no published package has, also encoded twice or
+        // as look-alikes.
+        "pkg:npm/lib@git%252Bssh%253A%252F%252Fsomeone%253Apw%2540h.example",
+        "pkg:npm/%252Fhome%252Fsomeone%252Flib@1.0.0",
+        "pkg:npm/lib@someone%40h.example",
+        "pkg:npm/lib%40someone@1.0.0",
+        "pkg:npm/lib@https%EF%BC%9A%E2%88%95%E2%88%95someone",
+        "pkg:npm/%40home%20someone/lib@1.0.0",
+        "pkg:npm/%40/lib@1.0.0",
+        "pkg:maven/someone/lib@%24%7Buser.home%7D",
+        "pkg:maven/someone/lib@~someone",
+        "pkg:cargo/lib@0.1.0%20(path%2Bfile%3A%2F%2F%2Fhome%2Fsomeone)",
+        "pkg:golang/std@1.22%20%2Fhome%2Fsomeone",
+        "pkg:golang/git.example.com/someone%40b/c@v1.0.0",
+        "pkg:gem/lib@..",
+        // Hosts without a domain.
+        "pkg:swift/192.168.1.5/someone/lib@1.0.0",
+        "pkg:golang/10.0.0.5/someone/lib@v1.0.0",
+        "pkg:swift/localhost/someone/lib@1.0.0",
     ];
     let reasons = skip_reasons(&not_published);
     for (purl, reason) in not_published.iter().zip(reasons) {
@@ -1043,6 +1062,12 @@ fn local_paths_and_addresses_are_never_sent() {
     assert_eq!(
         skip_reasons(&["pkg:swift/mona.linkedlist@1.2.0"]),
         [SkipReason::NoNamespace]
+    );
+
+    // Built from a working copy: no version, as for the package itself.
+    assert_eq!(
+        skip_reasons(&["pkg:golang/example.com/a@devel", "pkg:golang/std@(devel)"]),
+        [SkipReason::NoVersion; 2]
     );
 
     // The rest of the SBOM is still checked, and nothing else is sent.
@@ -1058,19 +1083,21 @@ fn local_paths_and_addresses_are_never_sent() {
     );
 }
 
-/// The purls sent for `purl`.
+/// The purls in the request for `purl`, which the report shows as it is.
 #[allow(clippy::unwrap_used)] // test helper
 fn sent_for(purl: &str) -> Vec<String> {
-    let fake = Fake::default();
-    // One or two queries: the second answer is used if the first does not fit.
     let one = sbom(vec![component(purl)]);
     for n in [1, 2] {
+        // The answer must have one result per query: one or two.
+        let fake = Fake::default();
         let results = vec!["{}"; n].join(",");
         fake.batch(reply(200, format!(r#"{{"results":[{results}]}}"#)));
         if let Ok(report) = osv::query(&fake.client(false), &one, &Options::default()) {
-            // The report shows the package URL of the SBOM.
             assert_eq!(report.packages[0].purl, purl);
-            return report.packages[0].queries.clone();
+            let body = fake.batch_bodies().concat();
+            return (body.split(r#"{"purl":""#).skip(1))
+                .map(|rest| rest.split('"').next().unwrap().to_owned())
+                .collect();
         }
     }
     Vec::new()
@@ -1089,6 +1116,14 @@ fn names_are_sent_the_way_osv_has_them() {
         (
             "pkg:golang/toolchain@go1.21.3-X:a",
             &["pkg:golang/toolchain@1.21.3"],
+        ),
+        (
+            "pkg:golang/toolchain@v0.0.1-go1.21.0.linux-amd64",
+            &["pkg:golang/toolchain@1.21.0"],
+        ),
+        (
+            "pkg:golang/toolchain@v0.0.1-go1.21rc2.linux-amd64",
+            &["pkg:golang/toolchain@1.21rc2"],
         ),
         (
             "pkg:golang/gioui.org@v0.1.0",
@@ -1118,6 +1153,99 @@ fn names_are_sent_the_way_osv_has_them() {
     ] {
         assert_eq!(sent_for(purl), expected, "{purl}");
     }
+}
+
+#[test]
+fn published_names_are_sent_as_they_are() {
+    for purl in [
+        "pkg:golang/k8s.io/api@v0.29.0",
+        "pkg:golang/gopkg.in/yaml.v3@v3.0.1",
+        "pkg:golang/git.sr.ht/~sircmpwn/getopt@v1.0.0",
+        "pkg:golang/github.com/docker/docker@v24.0.7%2Bincompatible",
+        "pkg:golang/golang.org/x/net@v0.0.0-20210226172049-e18ecbb05110",
+        "pkg:golang/github.com/Azure/go-autorest/autorest/adal@v0.9.5",
+        "pkg:npm/%40babel/core@7.0.0-beta.1%2Bbuild.5",
+        "pkg:npm/lodash.merge@4.6.2",
+        "pkg:npm/_@1.0.0",
+        "pkg:composer/symfony/http-kernel@dev-main",
+        "pkg:composer/symfony/http-kernel@4.4.x-dev",
+        "pkg:pypi/pytz@2004b",
+        "pkg:pypi/epoch@1%212.0%2Blocal.1",
+        "pkg:maven/org.apache.spark/spark-core_2.12@3.5.0",
+        "pkg:maven/com.example/app@1.0-SNAPSHOT",
+        "pkg:gem/nokogiri@1.16.0-x86_64-linux",
+        "pkg:hex/plug@1.0.0",
+        "pkg:hex/acme/plug@1.0.0-rc.1",
+        "pkg:pub/flutter_lints@3.0.1",
+        "pkg:nuget/System.Text.Json@8.0.0",
+        "pkg:cargo/time@0.1.43%2Bzstd.1.5.5",
+        "pkg:swift/gitlab.com/group/sub-group/lib@1.0.0",
+        "pkg:swift/git.corp.example/team/lib@1.0.0",
+    ] {
+        assert_eq!(sent_for(purl), [purl]);
+    }
+}
+
+/// Every package URL of the SBOM fixtures made by Syft that was sent before
+/// names were checked is still sent.
+#[test]
+fn names_in_real_sboms_are_accepted() {
+    let dir = Path::new(FIXTURES).join("../../sbom");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let (sbom, _) = Sbom::from_json_bytes(&std::fs::read(&path).unwrap()).unwrap();
+        for component in &sbom.components {
+            let Some(purl) = &component.purl else {
+                continue;
+            };
+            let one = Sbom {
+                components: vec![Component::from_purl(purl.clone())],
+                ..Sbom::default()
+            };
+            let looked_up = purl.version().is_some() && component.ecosystem.osv_name().is_some();
+            let expected = usize::from(looked_up && purl.version() != Some("UNKNOWN"));
+            assert_eq!(osv::count_lookups(&one), expected, "{purl}");
+            checked += expected;
+        }
+    }
+    assert!(checked > 50, "{checked}");
+}
+
+#[test]
+fn names_longer_than_any_registry_allows_are_not_sent() {
+    let long = "a".repeat(1001);
+    for purl in [
+        format!("pkg:npm/{long}@1.0.0"),
+        format!("pkg:npm/%40{long}/a@1.0.0"),
+        format!("pkg:npm/a@{long}"),
+    ] {
+        assert_eq!(skip_reasons(&[&purl]), [SkipReason::NotPublished]);
+    }
+    let longest = format!("pkg:npm/{}@1.0.0", &long[1..]);
+    assert_eq!(sent_for(&longest), [longest]);
+}
+
+#[test]
+fn a_package_with_one_accepted_spelling_was_checked() {
+    let components = || vec![component("pkg:swift/github.com/Apple/Swift-NIO@2.29.0")];
+    let fake = Fake::default();
+    let id = ["SWIFT-1".to_owned()];
+    fake.batch(rejection(0))
+        .batch(reply(200, batch_json(&[(&id, None)])))
+        .minimal_records(&id);
+    let report = run(&fake.client(false), components()).unwrap();
+    assert_eq!((report.checked, report.skipped.len()), (1, 0));
+    assert_eq!(report.findings.len(), 1);
+
+    let fake = Fake::default();
+    fake.batch(rejection(1)).batch(rejection(0));
+    let report = run(&fake.client(false), components()).unwrap();
+    assert_eq!(report.checked, 0);
+    assert_eq!(skipped(&report), [(0, SkipReason::Rejected)]);
 }
 
 #[test]
@@ -1291,7 +1419,7 @@ fn an_unusable_answer_does_not_replace_the_cached_one() {
 
 #[test]
 fn an_unusable_cached_answer_is_fetched_again() {
-    // Earlier builds stored such answers: put them there with `Client::get`.
+    // `Client::get` stores answers without checking them.
     let dir = TestDir::new();
     let first = Fake::default();
     first.lodash();
@@ -1353,6 +1481,25 @@ fn a_cache_problem_is_one_warning() {
     let client = client_after(&fake, &dir, Duration::ZERO, false);
     let report = run(&client, components()).unwrap();
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+}
+
+#[test]
+fn a_product_warning_holds_no_path_or_password() {
+    for purl in [
+        "pkg:swift/Users/someone/lib@1.0.0",
+        "pkg:npm/lib@https:%2F%2Fsomeone:s3cretpw%40h.example",
+    ] {
+        let mut lib = component(purl);
+        lib.name = "lib@https://someone:s3cretpw".to_owned();
+        lib.is_product = true;
+        let report = run(&Fake::default().client(false), vec![lib]).unwrap();
+        assert_eq!(
+            report.warnings,
+            [
+                "component `lib` has the product's bom-ref; the product has no package URL; not checked"
+            ]
+        );
+    }
 }
 
 /// Peak memory of this process (`VmHWM`) in MiB, on Linux.

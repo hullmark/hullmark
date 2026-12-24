@@ -24,7 +24,7 @@
 //! | `vscode-extension` | lowercase | lowercase | lowercase |
 //! | `bitnami`, `chrome-extension`, `oci`, `otp` | as is | lowercase | as is |
 //! | `pypi` | as is | lowercase, runs of `-_.` -> `-` | lowercase |
-//! | `pub` | as is | lowercase, other than `[a-z0-9_]` -> `_` | as is |
+//! | `pub` | as is | lowercase, other than `[a-z0-9_]` -> `_`; `:`, `\`, `@`, `%` and non-ASCII are errors | as is |
 //! | `qpkg`, `rpm`, `yocto` | lowercase | as is | as is |
 //! | `huggingface` | as is | as is | lowercase |
 //! | others (`npm`, `golang`, `maven`, `cargo`, `nuget`, `gem`, `swift`, ...) | as is | as is | as is |
@@ -127,7 +127,8 @@ pub enum PurlErrorKind {
     #[error("invalid percent-encoding")]
     InvalidEncoding,
     /// A namespace segment, the name or a subpath segment contains `/`
-    /// after decoding, or the name or a namespace segment is `.` or `..`.
+    /// after decoding, the name or a namespace segment is `.` or `..`, or a
+    /// `pub` name contains `:`, `\`, `@`, `%` or a non-ASCII character.
     #[error("invalid path segment")]
     InvalidSegment,
     /// A qualifier has no `=` or its key is not made of ASCII letters,
@@ -393,6 +394,11 @@ impl Purl {
         if ty == "pypi" {
             name = pypi_name(&name);
         } else if ty == "pub" {
+            // A local path or an address: as `c__users_name`, it could no
+            // longer be told from a package name.
+            if !name.is_ascii() || name.contains([':', '\\', '@', '%']) {
+                return Err(PurlErrorKind::InvalidSegment);
+            }
             name = name
                 .chars()
                 .map(|c| match c {
@@ -821,6 +827,11 @@ mod tests {
                 PurlErrorKind::MissingName,
             ),
             ("pkg:generic/a/..", PurlErrorKind::InvalidSegment),
+            (
+                "pkg:pub/C%3A%5CUsers%5Csomeone@1",
+                PurlErrorKind::InvalidSegment,
+            ),
+            ("pkg:pub/a%40b@1", PurlErrorKind::InvalidSegment),
             ("pkg:generic/%2E@1", PurlErrorKind::InvalidSegment),
             ("pkg:1npm/foo", PurlErrorKind::InvalidType),
             ("pkg:c++/foo", PurlErrorKind::InvalidType),

@@ -22,8 +22,7 @@
 
 #[cfg(feature = "net")]
 mod client;
-#[cfg(feature = "net")]
-mod names;
+pub(crate) mod names;
 #[cfg(test)]
 mod tests;
 
@@ -77,6 +76,9 @@ pub const MAX_RANGES: usize = 64;
 
 /// Most events of a range.
 pub const MAX_EVENTS: usize = 1024;
+
+/// Most warnings about dropped values of one record; more are counted.
+pub const MAX_RECORD_WARNINGS: usize = 20;
 
 /// Most references of a vulnerability.
 pub const MAX_REFERENCES: usize = 1024;
@@ -318,7 +320,8 @@ pub struct Reference {
 pub struct Parsed {
     /// The record.
     pub vulnerability: Vulnerability,
-    /// What was dropped, escaped for the terminal.
+    /// What was dropped, escaped for the terminal: up to
+    /// [`MAX_RECORD_WARNINGS`] and the number of the others.
     pub warnings: Vec<String>,
 }
 
@@ -504,6 +507,15 @@ pub fn parse_vulnerability(body: &[u8], id: &str) -> Result<Parsed> {
         )));
     }
     let mut warnings = Vec::new();
+    let mut more = 0usize;
+    // The text is made only if it is kept.
+    let mut dropped = |text: &dyn Fn() -> String| {
+        if warnings.len() < MAX_RECORD_WARNINGS {
+            warnings.push(format!("{id}: dropped invalid {}", text()));
+        } else {
+            more += 1;
+        }
+    };
     for (what, list) in [
         ("alias", &mut vuln.aliases),
         ("upstream ID", &mut vuln.upstream),
@@ -511,7 +523,7 @@ pub fn parse_vulnerability(body: &[u8], id: &str) -> Result<Parsed> {
         list.retain(|alias| {
             let valid = is_valid_id(alias);
             if !valid {
-                warnings.push(format!("{id}: dropped invalid {what} {}", quote(alias)));
+                dropped(&|| format!("{what} {}", quote(alias)));
             }
             valid
         });
@@ -521,11 +533,7 @@ pub fn parse_vulnerability(body: &[u8], id: &str) -> Result<Parsed> {
     vuln.severity.retain(|s| {
         let valid = !s.kind.starts_with("CVSS_") || cvss_version(&s.kind, &s.score).is_some();
         if !valid {
-            warnings.push(format!(
-                "{id}: dropped invalid {} vector {}",
-                quote(&s.kind),
-                quote(&s.score)
-            ));
+            dropped(&|| format!("{} vector {}", quote(&s.kind), quote(&s.score)));
         }
         valid
     });
@@ -536,6 +544,9 @@ pub fn parse_vulnerability(body: &[u8], id: &str) -> Result<Parsed> {
                 c.is_whitespace() || is_invisible_or_control(c) || matches!(c, '<' | '>' | '"')
             })
     });
+    if more > 0 {
+        warnings.push(format!("{id}: dropped {more} more invalid values"));
+    }
     Ok(Parsed {
         vulnerability: vuln,
         warnings,

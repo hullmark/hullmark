@@ -31,7 +31,7 @@ TEST-WITHDRAWN-0001: A synthetic withdrawn record
 
 not checked: pkg:npm/app@1.0.0 - the product this SBOM describes
 not checked: vendored-lib 0.3 - no package URL
-not checked: pkg:deb/debian/curl@7.88.1?distro=debian-12 - distribution packages are not checked yet
+not checked: pkg:deb/debian/curl@7.88.1 - distribution packages are not checked yet
 
 Summary: 5 OSV records (aliases not merged) affect 4 of 5 checked components: 1 critical, 1 high, 2 medium, 0 low, 0 none, 1 unknown severity; 2 known exploited (CISA KEV). 3 components not checked. 1 withdrawn record shown but not counted.
 ```
@@ -43,9 +43,9 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 - **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name. `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
 - **Not checked** lists the components that were not looked up, with the reason:
   - the product the SBOM describes;
-  - no package URL, or no known version in it (`UNKNOWN` counts as no version);
+  - no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does `devel` for Go);
   - an npm package with the version `0.0.0-use.local`. Yarn gives this version to local packages, from a workspace or a `link:`; OSV would treat it as a very old version of the published package and report vulnerabilities that your copy may not have;
-  - a package URL whose name or version is not that of a published package, such as a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address. It is not sent to OSV, and the table and Markdown show only the component's name, because the rest can hold a path or a password. JSON keeps the package URL as it is in the SBOM. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
+  - a package URL whose name or version looks like a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address, not a published package. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
   - a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
   - a package URL that OSV rejected. The other components are still checked;
   - a package type that hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`) and others. OSV may have records for them;
@@ -54,6 +54,8 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
   Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.
 
   Components with the same package URL (or name and version) share a line, such as `(12 components)`. The product is always listed; for each other reason at most 5 lines are shown, then the number of components left out. Parts of the product with its package URL and version, such as the binaries of a crate, are not listed separately. `--format json` lists every component.
+
+  Local paths and addresses in names, versions and package URLs can hold a password. The table, Markdown, SARIF and all warnings leave them out: only the component's name is shown, up to where the address starts, and package URLs are shown without qualifiers and subpath. JSON keeps the names, versions and package URLs of the SBOM, except in `warnings`; check it before you publish it.
 
   "0 checked" is not "no vulnerabilities": if nothing was looked up, the summary says so, and a warning on standard error (also with `--quiet`) gives the counts; with `--fail-on`, `vulns` then exits with 2, because no threshold can be decided.
 - **Summary**: the last line. Counts are per OSV record, not per row.

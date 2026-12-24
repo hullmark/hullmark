@@ -61,6 +61,36 @@ fn purls(bytes: &[u8]) -> BTreeSet<String> {
         .collect()
 }
 
+/// SBOM tools write addresses with a password, and local paths, into names,
+/// versions and package URLs. Warnings are printed and published.
+#[test]
+fn warnings_hold_no_address_or_path() {
+    let address = "https://someone:s3cretpw@h.example/x";
+    let purl =
+        |locator: &str| format!(r#"{{"referenceType": "purl", "referenceLocator": "{locator}"}}"#);
+    let refs = [
+        purl(address),
+        purl("pkg:npm/a@https:%2F%2Fsomeone:s3cretpw%40h.example"),
+        purl("pkg:npm/b@1"),
+    ]
+    .join(",");
+    let packages = format!(
+        r#"[{{"name": "a@{address}", "versionInfo": "{address}", "externalRefs": [{refs}]}},
+        {{"name": "", "externalRefs": [{refs}]}}]"#
+    );
+    let (_, warnings) = parse(spdx(&packages, "[]").as_bytes()).unwrap();
+    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
+    assert_eq!(
+        messages,
+        [
+            "component `a`: invalid package URL: it must start with `pkg:`",
+            "component `a`: using its first valid package URL; ignored 1 other package URL(s)",
+            "component `a`: the version differs from the package URL version",
+            "skipped a component without a name",
+        ]
+    );
+}
+
 #[test]
 fn syft_fixtures() {
     insta::assert_snapshot!("cargo.cdx-1.4", render(fixture!("cargo.cdx-1.4.json")));
@@ -1273,8 +1303,8 @@ fn spdx_several_purls_use_the_first_valid_with_a_warning() {
     assert_eq!(
         messages,
         [
-            "component `a`: invalid package URL `npm/broken`: it must start with `pkg:`",
-            "component `a`: using `pkg:npm/a@1`; ignored 2 other package URL(s)"
+            "component `a`: invalid package URL: it must start with `pkg:`",
+            "component `a`: using its first valid package URL; ignored 2 other package URL(s)"
         ]
     );
 }
@@ -1509,7 +1539,7 @@ fn spdx_package_without_a_name_gives_one_warning() {
     assert_eq!(
         messages,
         [
-            "skipped a component without a name (package URL: broken)",
+            "skipped a component without a name",
             "the SBOM lists no components"
         ]
     );

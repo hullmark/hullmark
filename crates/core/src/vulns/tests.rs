@@ -430,32 +430,6 @@ fn sarif_levels_follow_severity() {
     assert_eq!(levels, ["error", "error", "warning"]);
 }
 
-#[test]
-fn a_label_shows_no_local_path_or_password() {
-    for purl in [
-        "pkg:swift/Users/someone/lib@1.0.0",
-        "pkg:npm/lib@https:%2F%2Fuser:pw%40npm.example.com%2Flib.tgz",
-    ] {
-        let sbom = Sbom {
-            components: vec![Component {
-                name: "lib".to_owned(),
-                ..component(purl)
-            }],
-            ..Sbom::default()
-        };
-        let osv = osv::Report {
-            skipped: vec![Skipped {
-                component: 0,
-                reason: SkipReason::NotPublished,
-            }],
-            ..osv::Report::default()
-        };
-        let r = VulnReport::build(&sbom, &osv, Kev::Unavailable("x")).unwrap();
-        assert_eq!(r.not_checked[0].label(), "lib");
-        assert!(!r.to_sarif("a.json").contains("user"), "{purl}");
-    }
-}
-
 /// Reports go through [`REASONS`]: a reason missing there would hide its
 /// components. serde names every variant in its error.
 #[test]

@@ -63,6 +63,9 @@ Written by hand for cases syft does not produce:
   and `NONE` licenses, a checksum.
 - `bad-purl.spdx.json`: invalid package URLs, control characters in a name
   and a package without a name.
+- `addresses.cdx.json`: a made-up password, user name and local paths in
+  every place where SBOM tools write addresses: names, versions, package
+  URLs and their qualifiers.
 - `no-components.cdx.json`, `spdx-3.json` (unsupported), `not-json.txt`,
   `truncated.cdx.json` (the first 1500 bytes of `cargo.cdx-1.6.json`).
 

@@ -29,7 +29,7 @@ use crate::error::{Error, Result};
 use crate::kev::{KevCatalog, RansomwareUse};
 use crate::osv::{self, Event, LookedUp, Reference, SkipReason, Vulnerability, cvss_version};
 use crate::purl::Purl;
-use crate::sbom::{Ecosystem, Sbom, is_unknown_version};
+use crate::sbom::{Ecosystem, Sbom};
 use crate::text::{is_invisible_or_control, to_json_for_terminal};
 
 /// Version of the JSON form of [`VulnReport`]. It changes when fields are
@@ -271,19 +271,12 @@ pub struct NotChecked {
 }
 
 impl NotChecked {
-    /// The package URL, else the name and, if known, the version. Only the
-    /// name for [`SkipReason::NotPublished`]: the rest can hold a path of
-    /// this machine or a password, and reports end up in public CI logs.
+    /// The package URL without qualifiers and subpath, else the name and, if
+    /// known, the version. Local paths and addresses, which can hold a
+    /// password, are left out: reports end up in public CI logs.
     pub fn label(&self) -> String {
-        if self.reason == SkipReason::NotPublished {
-            return self.name.clone();
-        }
-        let version = self.version.as_ref().filter(|v| !is_unknown_version(v));
-        match (&self.purl, version) {
-            (Some(purl), _) => purl.clone(),
-            (None, Some(version)) => format!("{} {version}", self.name),
-            (None, None) => self.name.clone(),
-        }
+        let purl = self.purl.as_deref().and_then(|p| Purl::parse(p).ok());
+        crate::shown::label(&self.name, self.version.as_deref(), purl.as_ref())
     }
 }
 
@@ -324,7 +317,7 @@ pub fn reason_text(reason: SkipReason) -> &'static str {
         SkipReason::NoVersion => "the package URL has no known version",
         SkipReason::LocalPackage => "a local Yarn package, version 0.0.0-use.local",
         SkipReason::NotPublished => {
-            "not the name and version of a published package, such as a local path or a URL"
+            "the name or version looks like a local path or a URL, not a published package"
         }
         SkipReason::NoNamespace => "a Swift package URL without the repository",
         SkipReason::Rejected => "OSV rejected the package URL",

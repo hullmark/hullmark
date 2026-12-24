@@ -211,6 +211,25 @@ fn invalid_aliases_are_dropped_with_a_warning() {
 }
 
 #[test]
+fn warnings_about_one_record_are_limited() {
+    let many = |field: &str, item: &str| {
+        let body = record_with(field, item, MAX_ALIASES);
+        parse_vulnerability(body.as_bytes(), "X-1")
+            .unwrap()
+            .warnings
+    };
+    let warnings = many("aliases", r#""a b""#);
+    assert_eq!(warnings.len(), MAX_RECORD_WARNINGS + 1);
+    assert_eq!(
+        warnings[MAX_RECORD_WARNINGS],
+        format!(
+            "X-1: dropped {} more invalid values",
+            MAX_ALIASES - MAX_RECORD_WARNINGS
+        )
+    );
+}
+
+#[test]
 fn invalid_records_are_errors() {
     for (json, expected) in [
         ("not json", "invalid vulnerability record"),

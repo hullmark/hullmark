@@ -17,6 +17,7 @@ use crate::net::{
     Checked, Client, Fetched, OfflineSource, Origin, Request, Response, cache_warnings,
 };
 use crate::sbom::{Component, Ecosystem, Sbom, is_unknown_version};
+use crate::shown::{label, without_qualifiers};
 
 /// The batch query endpoint of the OSV API.
 pub const QUERYBATCH_URL: &str = "https://api.osv.dev/v1/querybatch";
@@ -76,17 +77,17 @@ impl Default for Options {
 /// Only package URLs are sent: each component with a package URL that has
 /// a version and a supported ecosystem is looked up by that purl,
 /// without qualifiers and subpath (canonical form, so npm and Go names
-/// keep their case), or by another name OSV has for it (see
-/// [`LookedUp::queries`]). Names and versions that look like a local path or
-/// a URL are not sent ([`SkipReason::NotPublished`]). The product the SBOM describes (see
-/// [`crate::sbom::Product::matches`]) and components that are not looked
-/// up (see [`SkipReason`]) are listed in [`Report::skipped`]; if
-/// more than one component matches the product, a warning says so, and so
-/// does a component marked as the product by its `bom-ref` whose package
-/// URL has another type, namespace or name than the product's.
-/// Components
-/// with the same purl share one query, and a vulnerability is one
-/// [`Finding`], however many packages it affects.
+/// keep their case), or by the name OSV uses (see [`LookedUp::queries`]).
+/// Names and versions that look like a local path or a URL are not sent
+/// ([`SkipReason::NotPublished`]).
+///
+/// The product the SBOM describes (see [`crate::sbom::Product::matches`]) and
+/// components that are not looked up (see [`SkipReason`]) are listed in
+/// [`Report::skipped`]; if more than one component matches the product, a
+/// warning says so, and so does a component marked as the product by its
+/// `bom-ref` whose package URL has another type, namespace or name than the
+/// product's. Components with the same purl share one query, and a
+/// vulnerability is one [`Finding`], however many packages it affects.
 ///
 /// 1. `POST` [`QUERYBATCH_URL`] with at most [`super::MAX_BATCH_QUERIES`]
 ///    purls per request, in sorted order. A query whose result has a
@@ -98,13 +99,13 @@ impl Default for Options {
 ///    [`MAX_PARALLEL`] requests at once. After the first error no new
 ///    request starts.
 ///
-/// All requests go through [`Client::get_checked`], so both are cached, but
-/// only if they can be parsed. Batch
-/// responses are cached by the hash of the request body (the sorted purls
-/// and page tokens): repeating a check of the same SBOM, also offline,
-/// needs no request, while any change to the set of purls asks OSV again.
-/// Which purl OSV rejected is kept for offline mode.
-/// No new request starts after `options.deadline`; one that is running
+/// All requests go through [`Client::get_checked`], so responses that can be
+/// parsed are cached. Batch responses are cached by the hash of the request
+/// body (the sorted purls and page tokens): repeating a check of the same
+/// SBOM, also offline, needs no request, unless OSV rejected a purl: then the
+/// rejected request is sent again. For offline mode, the cache keeps which
+/// purl it was. Any change to the set of purls asks OSV again. No new request
+/// starts after `options.deadline`; one that is running
 /// may take up to [`crate::net::DEADLINE`] more.
 ///
 /// # Errors
@@ -208,12 +209,8 @@ fn osv_purl(component: &Component) -> std::result::Result<LookedUp, SkipReason> 
         });
     }
     let queries = names::queries(purl, version, &ecosystem)?;
-    // The canonical form encodes `?` and `#` inside components, so the
-    // first of them starts the qualifiers or the subpath.
-    let canonical = purl.to_string();
-    let end = canonical.find(['?', '#']).unwrap_or(canonical.len());
     Ok(LookedUp {
-        purl: canonical[..end].to_owned(),
+        purl: without_qualifiers(purl),
         queries,
         components: Vec::new(),
     })
@@ -242,7 +239,8 @@ type Indices = BTreeSet<usize>;
 type Query<'a> = (&'a str, Vec<usize>);
 
 /// The vulnerability IDs for `packages`, each with the indices of the
-/// packages it affects, sorted; and the packages that OSV rejected.
+/// packages it affects, sorted; and the packages for which OSV rejected
+/// every query.
 fn find_ids(
     client: &Client,
     packages: &[LookedUp],
@@ -257,7 +255,8 @@ fn find_ids(
     }
     let queries: Vec<Query> = queries.into_iter().collect();
     let mut found: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    let mut rejected = Indices::new();
+    // How many queries of each package were rejected.
+    let mut rejected: BTreeMap<usize, usize> = BTreeMap::new();
     let mut rejections = 0usize;
     let mut matches = 0usize;
     // Each query with the page token, if this is a later page.
@@ -276,11 +275,14 @@ fn find_ids(
                     Batch::Rejected(index) => {
                         let ((_, packages), token) = chunk.remove(index);
                         rejections += 1;
-                        // It accepted the first page of the same query.
+                        // OSV accepted this purl on an earlier page, so it is
+                        // not the problem.
                         if token.is_some() || rejections > MAX_REJECTED {
                             return Err(bad_request());
                         }
-                        rejected.extend(packages);
+                        for package in packages {
+                            *rejected.entry(*package).or_default() += 1;
+                        }
                     }
                 }
             };
@@ -310,6 +312,11 @@ fn find_ids(
                 packages.sort_unstable();
                 packages.dedup();
             }
+            // A package with another accepted query was checked.
+            let rejected = (rejected.into_iter())
+                .filter(|(i, n)| packages.get(*i).is_some_and(|p| p.queries.len() == *n))
+                .map(|(i, _)| i)
+                .collect();
             return Ok((found, rejected));
         }
     }
@@ -503,7 +510,8 @@ fn fetch_one(client: &Client, id: &str, retained: &AtomicUsize) -> Result<Fetch>
     let (parsed, fetched) = client.get_checked(&request, |response, _| {
         parse_vulnerability(&response.body, id).map(Checked::Store)
     })?;
-    let size = parsed.vulnerability.retained_bytes();
+    let warnings: usize = parsed.warnings.iter().map(|w| w.len() + 32).sum();
+    let size = parsed.vulnerability.retained_bytes() + warnings;
     if retained
         .fetch_add(size, Ordering::SeqCst)
         .saturating_add(size)
@@ -530,7 +538,8 @@ fn fetch_one(client: &Client, id: &str, retained: &AtomicUsize) -> Result<Fetch>
 /// component list.
 fn product_ref_warning(sbom: &Sbom, component: &Component) -> Option<String> {
     let purl = component.purl.as_ref().filter(|_| component.is_product)?;
-    let quoted = quote(&purl.to_string());
+    let version = component.version.as_deref();
+    let quoted = quote(&label(&component.name, version, Some(purl)));
     let Some(product) = sbom.product.as_ref().and_then(|p| p.purl.as_ref()) else {
         return Some(format!(
             "component {quoted} has the product's bom-ref; the product has no package URL; not checked"

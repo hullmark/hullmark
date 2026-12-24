@@ -233,7 +233,8 @@ impl<T> Checked<T> {
     }
 }
 
-/// A 2xx response from [`Client::get`] and where it came from.
+/// A response from [`Client::get`] or [`Client::get_checked`] and where it
+/// came from. Its status is 2xx, or 400 with [`Request::accept_bad_request`].
 #[derive(Debug)]
 pub struct Fetched {
     /// The response.
