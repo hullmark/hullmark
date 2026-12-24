@@ -102,12 +102,12 @@ Answers about your product (not scored):
   scope.commercial-activity: Not sure yet
   scope.data-connection: Not sure yet
   scope.eu-market: Not sure yet
-  scope.oss-steward: Not sure yet
   scope.other-exclusions: Not sure yet
   scope.sector-exclusion: Not sure yet
   scope.web-only: Not sure yet
   scope.enterprise-size: Not sure yet
   scope.manufacturer-role: Not sure yet
+  scope.oss-steward: Not sure yet
   scope.placed-before-2027: Not sure yet
   scope.rdps: Not sure yet
   category.critical: Not sure yet

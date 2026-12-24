@@ -409,13 +409,9 @@ fn gap_lines(rules: &RuleSet, item: &Item, s: Style) -> Vec<String> {
                     ProblemKind::Empty | ProblemKind::OtherXml | ProblemKind::SbomUnusable(_)
                 )
             });
-            lines.extend(create.and_then(|p| match &rule.check {
-                Some(check @ (Check::FileExists { .. } | Check::FileContains { .. }))
-                    if !p.path.contains("sbom") =>
-                {
-                    tool_hint(check, s)
-                }
-                _ => Some(sbom_hint(p.path == SBOM_NAME, s)),
+            lines.extend(create.and_then(|p| match rule.check.as_ref()? {
+                Check::Sbom { .. } => Some(sbom_hint(p.path == SBOM_NAME, s)),
+                check => tool_hint(check, s),
             }));
             lines
         }
@@ -450,27 +446,19 @@ impl<'a> Needle<'a> {
         }
     }
 
-    /// What to say about a file that has no text or not this one.
+    /// The message for a file that is empty or lacks the text; `None` for
+    /// other problems.
     fn missing_from(&self, kind: &ProblemKind, s: Style) -> Option<String> {
-        let (have, contain, after) = match kind {
-            ProblemKind::TextMissing => (
-                "does not have",
-                "does not contain",
-                "; headings in code blocks and HTML comments do not count",
-            ),
-            ProblemKind::Empty => (
-                "the file is empty; it should have",
-                "the file is empty; it should contain",
-                "",
-            ),
-            _ => return None,
-        };
         let text = self.describe(s);
-        Some(if self.heading {
-            format!("{have} {text}{after}")
-        } else {
-            format!("{contain} {text}")
-        })
+        let verb = if self.heading { "have" } else { "contain" };
+        match kind {
+            ProblemKind::TextMissing if self.heading => Some(format!(
+                "does not {verb} {text}; headings in code blocks and HTML comments do not count"
+            )),
+            ProblemKind::TextMissing => Some(format!("does not {verb} {text}")),
+            ProblemKind::Empty => Some(format!("the file is empty; it should {verb} {text}")),
+            _ => None,
+        }
     }
 }
 

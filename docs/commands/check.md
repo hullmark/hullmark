@@ -45,11 +45,11 @@ The file is read as untrusted input: at most 256 KiB, UTF-8 TOML. An unknown que
 
 ## Score
 
-Rules are scored if they are automatic checks or questions about an obligation (questions with `met_by` in the rule schema). Scope and category questions are not scored; the report lists their answers. Most scope questions decide which rules apply. The questions about remote data processing, enterprise size and the category (important or critical product) do not change the score.
+Rules are scored if they are automatic checks or questions about an obligation (questions with `met_by` in the rule schema). Scope and category questions are not scored; the report lists their answers. Most scope questions decide which rules apply. The questions about open-source software stewards, remote data processing, enterprise size and the category (important or critical product) do not change the score.
 
 Some answers come with a note, which the report prints right after the score:
 
-- Importers, distributors and open-source software stewards have duties of their own (Articles 19, 20 and 24). The checklist covers only the duties of manufacturers, so the note is the only place where the report mentions the others.
+- The checklist covers only the duties of manufacturers. For importers, distributors and open-source software stewards, the note says that they have duties of their own (Articles 19, 20 and 24), which are not checked.
 - For important and critical products, the note names the conformity assessment procedures of Article 32.
 
 How the score is counted:

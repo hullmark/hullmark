@@ -185,15 +185,16 @@ A declarative description of an automatic check of the repository, run by
 `file_contains` matches case-sensitively unless `ignore_case = true`, which
 matches ASCII letters in any case (`text = "Contact:"` then also finds the
 equally valid `contact:` in `security.txt`). With `heading = true` the text
-counts only at the start of a Markdown heading: a line that starts with `#`
-after at most three spaces, whose text after the `#` marks, spaces and an optional
+counts only at the start of a Markdown heading: a line with at most three
+spaces, one to six `#` marks and a space or tab, whose text after an optional
 number such as `2.` begins with `text` (`## Support period` and
-`### 2. Support period` count, `## No support period yet` does not). These
-lines are not headings:
+`### 2. Support period` count; `## No support period yet` and
+`##Support period` do not). These lines are not headings:
 
 - lines inside fenced code blocks (```` ``` ```` or `~~~`);
 - lines indented by four or more spaces or a tab, which Markdown shows as
   code (this also skips headings indented that far inside a list);
+- lines that start with a list marker (`- ## Support period`);
 - lines inside an HTML comment that starts at the beginning of a line
   (`<!--`), up to the line with `-->`.
 
@@ -201,10 +202,10 @@ The check only finds the heading; it does not check what the section says, for
 example whether it gives a month and year.
 
 For `file_exists` and `file_contains`, a file only counts if it has at most
-1 MiB, is not empty or only whitespace, and does not contain the placeholder `[REPLACE:` left by
-`hullmark init` (a draft that is not filled in yet). A file named
-`security.txt` must also pass the format checks of RFC 9116 (an `Expires`
-more than a year ahead and a signed file only give warnings).
+1 MiB, is not empty or only whitespace, and does not contain the placeholder
+`[REPLACE:` left by `hullmark init` (a draft that is not filled in yet). A
+file named `security.txt` must also pass the format checks of RFC 9116 (an
+`Expires` more than a year ahead and a signed file only give warnings).
 
 `sbom` reads a file of at most 50 MiB like `hullmark sbom inspect`
 (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3), and the file must list

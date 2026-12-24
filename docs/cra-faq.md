@@ -180,7 +180,7 @@ Products whose core functionality falls into a category of Annex III (important,
 
 Classification follows the core functionality (Article 7(1)). Integrating such a product as a component does not by itself subject the host product to the conformity assessment procedures for important or critical products: an app that embeds a web view is not, for that reason alone, a browser. Commission Implementing Regulation [(EU) 2025/2392](https://eur-lex.europa.eu/eli/reg_impl/2025/2392/oj/eng) gives the binding technical description of each category; read it before you decide.
 
-A class I product may use internal control (module A) only where harmonised standards, common specifications or a European cybersecurity certification scheme at level "substantial" or higher have been applied in full; otherwise it uses module B with module C, or module H (Article 32(2)). Class II products need third-party assessment or certification (Article 32(3)). Free and open-source software in Annex III may use any route if its technical documentation is public (Article 32(5)).
+A class I product may use internal control (module A) only where harmonised standards, common specifications or a European cybersecurity certification scheme at level "substantial" or higher have been applied in full; otherwise it uses module B with module C, or module H (Article 32(2)). Class II products need third-party assessment or certification (Article 32(3)). Free and open-source software in Annex III may use any route if its technical documentation is public when it is placed on the market (Article 32(5)).
 
 Sources: CRA Articles 7(1), 32, Annexes III and IV; Implementing Regulation (EU) 2025/2392.
 

@@ -454,18 +454,30 @@ fn unsure_commercial_activity_asks_about_stewards() {
 fn stewards_are_asked_only_in_scope() {
     let foss = ("scope.commercial-activity", "foss-not-monetised");
     let steward = ["scope.oss-steward"];
-    let mut given = paid_eu_product_with(foss.0, foss.1);
-    assert_all(&given, &steward, Applicability::Applies);
-    for question in [
-        "scope.digital-element",
-        "scope.data-connection",
-        "scope.eu-market",
-    ] {
-        given = paid_eu_product_with(foss.0, foss.1);
-        given.insert(question.to_owned(), "no".to_owned());
-        assert_all(&given, &steward, Applicability::NotApplicable);
-    }
+    assert_all(
+        &paid_eu_product_with(foss.0, foss.1),
+        &steward,
+        Applicability::Applies,
+    );
+    let conditions = [
+        ("scope.digital-element", "no"),
+        ("scope.data-connection", "no"),
+        ("scope.eu-market", "no"),
+        ("scope.web-only", "yes"),
+        ("scope.sector-exclusion", "medical"),
+        ("scope.other-exclusions", "national-security"),
+    ];
     let set = builtin();
+    let order: Vec<&str> = set.questions_in_order().map(|r| r.id.as_str()).collect();
+    let place = |id: &str| order.iter().position(|q| *q == id);
+    for (question, answer) in conditions {
+        let mut given = paid_eu_product_with(foss.0, foss.1);
+        given.insert(question.to_owned(), answer.to_owned());
+        assert_all(&given, &steward, Applicability::NotApplicable);
+        given.insert(question.to_owned(), "unsure".to_owned());
+        assert_all(&given, &steward, Applicability::Applies);
+        assert!(place(question) < place(steward[0]), "{question}");
+    }
     let note = set
         .get("scope.oss-steward")
         .and_then(|r| r.answers.iter().find(|a| a.id == "yes"))

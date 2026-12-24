@@ -197,6 +197,23 @@ fn headings_in_comments_and_indented_code_do_not_count() {
         // A fence in a list item, closed one space further in.
         "1. a\n   ```\n   code\n    ```\n\n## Support period\n",
         "- a\n\t```\n\tcode\n\t```\n\n## Support period\n",
+        // A fence that starts next to the list marker.
+        "- ```sh\n  code\n  ```\n\n## Support period\n",
+        "1. ```sh\n   code\n   ```\n\n## Support period\n",
+        "10) - ```\n      code\n      ```\n## Support period\n",
+        "-\t~~~\n\tcode\n\t~~~\n## Support period\n",
+        // A fence in a list item, closed further to the left.
+        "1. a\n\n    ```sh\n    code\n   ```\n\n## Support period\n",
+        "- a\n    ```\n    code\n  ```\n## Support period\n",
+        // The end of a list item ends what is open in it.
+        "- a\n  ```\n  code\n## Support period\n",
+        "- <!--\n## Support period\n",
+        "-\n## Support period\n",
+        // A byte order mark, and what may follow the marks.
+        "\u{feff}## Support period\n",
+        "\u{feff}<!-- note -->\n## Support period\n",
+        "#\tSupport period\n",
+        "###### Support period\n",
     ] {
         dir.write("README.md", text);
         assert!(dir.run(&heading).passed.is_some(), "{text}");
@@ -212,6 +229,15 @@ fn headings_in_comments_and_indented_code_do_not_count() {
         "\t## Support period\n",
         "  \t## Support period\n",
         "```\n    ```\n## Support period\n```\n",
+        "- ```\n  ## Support period\n  ```\n",
+        "1. a\n\n   ```\n   ## Support period\n   ```\n",
+        "- a\n\n  <!--\n  ## Support period\n  -->\n",
+        "-     ```\n\n```\n## Support period\n```\n",
+        "\u{feff}```\n## Support period\n```\n",
+        "- ## Support period\n",
+        "#Support period\n",
+        "##2. Support period\n",
+        "####### Support period\n",
     ] {
         dir.write("README.md", text);
         assert_eq!(
