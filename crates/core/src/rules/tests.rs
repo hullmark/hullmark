@@ -192,7 +192,7 @@ fn rejects_unknown_fields() {
 
 #[test]
 fn rejects_duplicate_ids() {
-    let msg = error(&[&question("q", ""), &check("q", "")]);
+    let msg = error(&[&question("q", ""), &check("q", "")]).replace('\\', "/");
     assert!(msg.contains("already used in test/0.toml"), "{msg}");
     let both = question("q", "") + &question("q", "");
     assert!(error(&[&both]).contains("already used"));
