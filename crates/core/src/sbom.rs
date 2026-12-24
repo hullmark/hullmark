@@ -70,22 +70,30 @@ impl Product {
         if component.is_product {
             return true;
         }
-        if let Some(product) = &self.purl {
-            let Some(version) = product.version().or(self.version.as_deref()) else {
-                return false;
-            };
-            return component.purl.as_ref().is_some_and(|c| {
-                c.ty() == product.ty()
-                    && c.namespace() == product.namespace()
-                    && c.name() == product.name()
-                    && c.same_version(version)
-            });
+        if self.purl.is_some() {
+            return (component.purl.as_ref()).is_some_and(|purl| self.is_package(purl));
         }
         !self.invalid_purl
             && component.purl.is_none()
             && self.version.is_some()
             && self.name.as_deref() == Some(component.name.as_str())
             && self.version == component.version
+    }
+
+    /// Whether `purl` has the type, namespace, name and version of the
+    /// product. `false` if the product has no valid package URL or no
+    /// version.
+    fn is_package(&self, purl: &Purl) -> bool {
+        let Some(product) = &self.purl else {
+            return false;
+        };
+        let Some(version) = product.version().or(self.version.as_deref()) else {
+            return false;
+        };
+        purl.ty() == product.ty()
+            && purl.namespace() == product.namespace()
+            && purl.name() == product.name()
+            && purl.same_version(version)
     }
 }
 

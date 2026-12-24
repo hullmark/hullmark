@@ -469,6 +469,9 @@ impl Packages<'_> {
     }
 }
 
+/// `referenceType` of a package URL: the short name and the URI.
+const PURL_TYPES: [&str; 2] = ["purl", "http://spdx.org/rdf/references/purl"];
+
 /// The `externalRefs` array. Every entry is read; only the locators of
 /// `purl` references are kept, at most [`MAX_LIST_ITEMS`], so that other
 /// references listed first (such as CPEs) cannot push the purl out. The
@@ -494,7 +497,7 @@ impl<'de> Visitor<'de> for PurlRefs {
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
         let (mut kept, mut skipped) = (Vec::new(), 0);
         while let Some(reference) = seq.next_element::<ExternalRef>()? {
-            if reference.reference_type.as_deref() != Some("purl") {
+            if !(reference.reference_type.as_deref()).is_some_and(|ty| PURL_TYPES.contains(&ty)) {
                 continue;
             }
             match reference.reference_locator {

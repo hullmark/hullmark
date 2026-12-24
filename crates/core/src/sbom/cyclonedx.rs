@@ -2,6 +2,9 @@
 //!
 //! Reads `components` (including nested `components`), skipping components
 //! of type `file`: they describe files such as lockfiles, not packages.
+//! `metadata.component.components`, the parts of the product, are read the
+//! same way and with the same limits, except for those with the product's
+//! own package URL (see [`ComponentList::product`]).
 //! A `group` is joined to the name with `/` (`org.slf4j/slf4j-api`), as in
 //! [`Component::from_purl`](super::Component::from_purl). A key repeated
 //! in a component, or in an entry of `dependencies`, is an error, as with
@@ -115,6 +118,7 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<Option<Product
     stream(bytes, builder, |deserializer, builder| {
         deserializer.deserialize_map(Document {
             builder,
+            product: product.as_ref(),
             root: root.as_deref(),
             graph: false,
         })
@@ -128,6 +132,7 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<Option<Product
             stream(bytes, builder, |deserializer, builder| {
                 deserializer.deserialize_map(Document {
                     builder,
+                    product: None,
                     root: None,
                     graph: true,
                 })
@@ -140,6 +145,7 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<Option<Product
 /// Visits the top-level object.
 struct Document<'a> {
     builder: &'a mut Builder,
+    product: Option<&'a Product>,
     root: Option<&'a str>,
     /// Whether only the graph between components is read, after the
     /// components.
@@ -149,13 +155,14 @@ struct Document<'a> {
 #[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(field_identifier, rename_all = "camelCase")]
 enum TopField {
+    Metadata,
     Components,
     Dependencies,
     #[serde(other)]
     Other,
 }
 
-const TOP_FIELDS: [&str; 2] = ["components", "dependencies"];
+const TOP_FIELDS: [&str; 3] = ["metadata", "components", "dependencies"];
 
 impl<'de> Visitor<'de> for Document<'_> {
     type Value = ();
@@ -171,9 +178,15 @@ impl<'de> Visitor<'de> for Document<'_> {
                 seen.check(key as usize, &TOP_FIELDS)?;
             }
             match key {
+                TopField::Metadata if !self.graph => map.next_value_seed(OrNull(ProductParts {
+                    builder: &mut *self.builder,
+                    product: self.product,
+                    in_component: false,
+                }))?,
                 TopField::Components if !self.graph => {
                     map.next_value_seed(OrNull(ComponentList {
                         builder: &mut *self.builder,
+                        product: None,
                         depth: 1,
                     }))?
                 }
@@ -182,7 +195,70 @@ impl<'de> Visitor<'de> for Document<'_> {
                     root: self.root,
                     graph: self.graph,
                 }))?,
-                TopField::Components | TopField::Other => {
+                TopField::Metadata | TopField::Components | TopField::Other => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Visits `metadata` and, with `in_component`, the `component` in it, for
+/// the `components` of the latter. Wrap in [`OrNull`].
+struct ProductParts<'a> {
+    builder: &'a mut Builder,
+    product: Option<&'a Product>,
+    in_component: bool,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(field_identifier, rename_all = "camelCase")]
+enum MetadataField {
+    Component,
+    Components,
+    #[serde(other)]
+    Other,
+}
+
+const METADATA_FIELDS: [&str; 2] = ["component", "components"];
+
+impl<'de> DeserializeSeed<'de> for ProductParts<'_> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for ProductParts<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a metadata object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        let mut seen = SeenFields::default();
+        while let Some(key) = map.next_key()? {
+            match (key, self.in_component) {
+                (MetadataField::Component, false) => {
+                    seen.check(key as usize, &METADATA_FIELDS)?;
+                    map.next_value_seed(OrNull(ProductParts {
+                        builder: &mut *self.builder,
+                        product: self.product,
+                        in_component: true,
+                    }))?;
+                }
+                (MetadataField::Components, true) => {
+                    seen.check(key as usize, &METADATA_FIELDS)?;
+                    map.next_value_seed(OrNull(ComponentList {
+                        builder: &mut *self.builder,
+                        product: self.product,
+                        depth: 1,
+                    }))?;
+                }
+                _ => {
                     map.next_value::<IgnoredAny>()?;
                 }
             }
@@ -194,6 +270,11 @@ impl<'de> Visitor<'de> for Document<'_> {
 /// A list of components at nesting `depth`. Wrap in [`OrNull`].
 struct ComponentList<'a> {
     builder: &'a mut Builder,
+    /// Set for the parts of the product: parts with its package URL, apart
+    /// from qualifiers and subpath, are the product itself and left out.
+    /// cargo-cyclonedx lists the binaries and libraries of a crate so
+    /// (`pkg:cargo/app@1.0.0#src/main.rs`).
+    product: Option<&'a Product>,
     depth: usize,
 }
 
@@ -215,6 +296,7 @@ impl<'de> Visitor<'de> for ComponentList<'_> {
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
         while let Some(()) = seq.next_element_seed(ComponentSeed {
             builder: &mut *self.builder,
+            product: self.product,
             depth: self.depth,
         })? {}
         Ok(())
@@ -225,6 +307,8 @@ impl<'de> Visitor<'de> for ComponentList<'_> {
 /// checked, before its content is read.
 struct ComponentSeed<'a> {
     builder: &'a mut Builder,
+    /// As in [`ComponentList`].
+    product: Option<&'a Product>,
     depth: usize,
 }
 
@@ -313,6 +397,7 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
                 }
                 Field::Components => map.next_value_seed(OrNull(ComponentList {
                     builder: &mut *self.builder,
+                    product: self.product,
                     depth: self.depth + 1,
                 }))?,
                 Field::Other => {
@@ -321,6 +406,11 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
             }
         }
         if ty.as_deref() == Some("file") {
+            return Ok(());
+        }
+        if let (Some(product), Some(purl)) = (self.product, &raw.purl)
+            && Purl::parse(purl).is_ok_and(|purl| product.is_package(&purl))
+        {
             return Ok(());
         }
         if let (Some(group), Some(name)) = (group, &mut raw.name)

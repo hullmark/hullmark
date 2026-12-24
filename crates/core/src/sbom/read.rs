@@ -193,7 +193,10 @@ impl Sbom {
     /// with a `specVersion`, or an `spdxVersion`. CycloneDX XML, SPDX
     /// tag-value, SPDX 3 and other formats are recognised but not
     /// supported. Unknown fields
-    /// are ignored. Components that cannot be used (no name, name too long)
+    /// are ignored. The parts of a CycloneDX product
+    /// (`metadata.component.components`) are components too, except those
+    /// with the product's own package URL (qualifiers and subpath aside).
+    /// Components that cannot be used (no name, name too long)
     /// are skipped and invalid package URLs, versions, licenses and hashes
     /// are dropped; each such problem gives a [`Warning`]. The result is
     /// sorted with [`Sbom::sort`].
