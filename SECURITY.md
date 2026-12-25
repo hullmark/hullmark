@@ -4,7 +4,7 @@
 
 We support only the latest released version of Hullmark. Fixes are not backported to older versions.
 
-Until the first release, report issues in the current `main` branch.
+Until the first release, we accept vulnerability reports about the current `main` branch.
 
 ## Reporting a vulnerability
 

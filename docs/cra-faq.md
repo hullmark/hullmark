@@ -205,12 +205,12 @@ Reporting already applies, and the other obligations follow on 11 December 2027.
 - [ ] Write a procedure for reporting actively exploited vulnerabilities and severe incidents: who decides, who is reachable, templates (Article 14).
 - [ ] Find out which CSIRT coordinates your notifications (Article 14(7)) and create an EU Login account; register on the single reporting platform when you need to notify (ENISA FAQ 9).
 - [ ] Generate an SBOM for each release (`hullmark sbom generate`) and keep it with your documentation (Annex I Part II, point 1).
-- [ ] Publish a vulnerability disclosure policy and a contact address; `hullmark init` drafts both (Annex I Part II, points 5 and 6).
+- [ ] Publish a vulnerability disclosure policy and a contact address; `hullmark init` drafts the files for both (Annex I Part II, points 5 and 6).
 - [ ] Decide the support period, state its end date where you sell the product, and write down why (Article 13(8) and 13(19)).
 - [ ] Check whether your product falls into Annex III or IV (Articles 7, 8, 32).
 - [ ] Start the risk assessment and the technical documentation (Article 13(2) to 13(4), Annex VII).
 
-[`hullmark check`](commands/check.md) turns this into a checklist with your gaps.
+[`hullmark check`](commands/check.md) runs a readiness checklist and lists your gaps.
 
 Sources: those named in each item.
 
@@ -235,4 +235,4 @@ It has no telemetry, and what it sends over the network is described in [privacy
 
 ---
 
-Last updated: 24 December 2026. We checked the Regulation text on 24 December 2026, and the guidance, the ENISA FAQ and Delegated Regulation (EU) 2025/1535 between 8 and 23 December 2026.
+Last updated: 25 December 2026. We checked the Regulation text on 24 December 2026, and the guidance, the ENISA FAQ and Delegated Regulation (EU) 2025/1535 between 8 and 23 December 2026.

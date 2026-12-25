@@ -64,21 +64,21 @@ Without `--source-ref`, an attestation from a manual run on `main` would also pa
 
    Then press *Publish release*.
 
-If a step fails, nothing is published. If the cause is temporary, such as a missing runner, use *Re-run failed jobs*. Otherwise delete the draft (if one was created), fix the problem on `main` and release the next patch version: version tags cannot be moved or deleted.
+If a step fails, nothing is published. If the cause is temporary, such as a missing runner, use *Re-run failed jobs* within 7 days; after that the parts already built are gone, so rerun all jobs. If a draft exists, delete it before you rerun. Otherwise delete the draft (if one was created), fix the problem on `main` and use a new version (the next patch version, or the next `-rc.N` for a prerelease): the tag ruleset blocks moving and deleting version tags.
 
 ### Trial run without a release
 
-*Actions → Release → Run workflow* builds and checksums the selected branch with the version from `Cargo.toml`. It attests the files only when the branch is `main`, so attestations exist only for reviewed code. A manual run never creates a release. All files are in the run's `release-dist` artifact:
+*Actions → Release → Run workflow* builds and checksums the selected branch with the version from `Cargo.toml`. It attests the files only when the branch is `main`, so a manual run attests only reviewed code. A manual run never creates a release. All files are in the run's `release-dist` artifact:
 
 ```sh
 gh run download <run-id> --repo hullmark/hullmark -n release-dist
 ```
 
-Clear *attest* to skip the attestations.
+Clear *attest* to skip the attestations. To verify files from a run on `main`, use `--source-ref refs/heads/main`.
 
 ## Repository settings
 
 These settings protect releases. They are recommended, and the workflow does not depend on them:
 
-- A tag ruleset for `v*` that blocks moving and deleting version tags, with no exceptions. The workflow trusts a tag to mark reviewed code.
+- A tag ruleset for `v*` that blocks moving and deleting version tags, with no exceptions. It does not limit who creates them: anyone with write access can, and the workflow builds and attests the tagged commit. Tag only reviewed code.
 - Immutable releases (*Settings → General → Releases*). Once a release is published, its tag and files cannot change.
