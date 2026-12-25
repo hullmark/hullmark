@@ -55,7 +55,7 @@ pub(super) fn markdown(report: &VulnReport) -> String {
                 out,
                 "| {} | {} | {link} | {} | {} | {} | {} |",
                 join(names),
-                join(versions),
+                join(versions.iter().map(String::as_str).collect()),
                 join(m.aliases.iter().map(String::as_str).collect()),
                 md(&severity_cell(m)),
                 kev_cell(m).replace('?', "\\?"),

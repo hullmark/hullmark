@@ -110,7 +110,7 @@ With `--offline` (or `offline = true` in `hullmark.toml`), hullmark sends no req
 
 The CISA KEV catalog marks vulnerabilities that are known to be exploited. It is read as untrusted input, at most 16 MiB and 50,000 entries:
 
-- The whole catalog is rejected and not cached if its structure is damaged, it exceeds a limit, or it has fewer than 1,000 usable entries. `vulns` then shows the OSV results without KEV flags, with a warning; because of this it exits with 3 only if `--fail-on kev` is set and no other threshold is reached.
+- The whole catalog is rejected and not cached if its structure is damaged, it exceeds a limit, or it has fewer than 1,000 usable entries. `vulns` then shows the OSV results without KEV flags, with a warning; because of this it exits with 3 only if `--fail-on kev` is set, OSV has records for the SBOM and no other threshold is reached.
 - A download is compared by CVE ID with the cached copy it would replace: a damaged or manipulated file could hide known exploited vulnerabilities, but CISA can also remove entries. Missing IDs give a warning with their number and up to ten of them.
   - **Up to the limit** (0.5 % of the entries of the cached copy, at least 5 and at most 10), the download is accepted at once. IDs removed this way count towards the limit of later downloads until 30 days pass without another removal.
   - **Over the limit**, the download is not stored. Hullmark uses its entries together with those of the cached copy, so a CVE in either one is flagged. A download at least 3 days after the first one that still lacks these IDs, or some of them, and not many others is accepted; one that is within the limit again ends the wait.

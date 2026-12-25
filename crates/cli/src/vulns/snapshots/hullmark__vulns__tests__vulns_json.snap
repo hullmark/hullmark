@@ -33,6 +33,7 @@ expression: out.stdout
       "summary": "Remote code injection in Log4j",
       "severity": {
         "level": "critical",
+        "source": "cvss_v3",
         "score": 10.0,
         "cvss_version": "3.1",
         "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"
@@ -70,6 +71,7 @@ expression: out.stdout
       "summary": "A synthetic withdrawn record",
       "severity": {
         "level": "critical",
+        "source": "cvss_v3",
         "score": 9.8,
         "cvss_version": "3.1",
         "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
@@ -99,6 +101,7 @@ expression: out.stdout
       "summary": "Command Injection in lodash",
       "severity": {
         "level": "high",
+        "source": "cvss_v3",
         "score": 7.2,
         "cvss_version": "3.1",
         "vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H"
@@ -139,6 +142,7 @@ expression: out.stdout
       "summary": "Regular Expression Denial of Service (ReDoS) in lodash",
       "severity": {
         "level": "medium",
+        "source": "cvss_v3",
         "score": 5.3,
         "cvss_version": "3.1",
         "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"
@@ -177,6 +181,7 @@ expression: out.stdout
       "summary": "<script>alert(1)</script> [x](javascript:alert(1)) ##\u005berror]a ::error::b \u001b[31mred | `c` *d* _e_\n::warning::f",
       "severity": {
         "level": "medium",
+        "source": "cvss_v3",
         "score": 5.4,
         "cvss_version": "3.1",
         "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N"
@@ -211,6 +216,7 @@ expression: out.stdout
       "summary": "A synthetic record with only a CVSS v4 vector",
       "severity": {
         "level": "unknown",
+        "source": null,
         "score": null,
         "cvss_version": "4.0",
         "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
