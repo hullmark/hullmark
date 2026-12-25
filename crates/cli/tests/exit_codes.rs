@@ -460,6 +460,83 @@ fn vulns_reports_skipped_components_with_quiet() {
     assert!(stdout.contains(&json), "{stdout}");
 }
 
+/// Reports and CI logs are published. The same names, versions and package
+/// URLs in both formats; none is looked up, so no network is needed.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn vulns_warnings_show_no_address_or_local_path() {
+    let dir = TestDir::new();
+    let cyclonedx = r#"{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [
+        {"name": "Users/alice/lib", "version": "2", "purl": "pkg:swift/Users/alice/lib@1"},
+        {"group": "Users/alice", "name": "lib", "purl": "bad"},
+        {"purl": "pkg:swift/Users/alice/lib@1"},
+        {"name": "b@https://user:pw@host/x.tgz", "purl": "https://user:pw@host/x.tgz"},
+        {"name": "c", "version": "https://user:pw@host/x.tgz", "purl": "pkg:generic/c@1"},
+        {"name": "@someone:s3cretpw@npm.example.com/x", "purl": "bad"}]}"#;
+    let reference = |purl: &str| {
+        format!(r#""externalRefs": [{{"referenceType": "purl", "referenceLocator": "{purl}"}}]"#)
+    };
+    let spdx = format!(
+        r#"{{"spdxVersion": "SPDX-2.3", "documentDescribes": ["a"], "packages": [
+        {{"SPDXID": "a", "name": "Users/alice/lib", "versionInfo": "2", {}}},
+        {{"name": "Users/alice/lib", {bad}}}, {{{}}},
+        {{"name": "b@https://user:pw@host/x.tgz", {}}},
+        {{"name": "c", "versionInfo": "https://user:pw@host/x.tgz", {}}},
+        {{"name": "@someone:s3cretpw@npm.example.com/x", {bad}}}]}}"#,
+        reference("pkg:swift/Users/alice/lib@1"),
+        reference("pkg:swift/Users/alice/lib@1"),
+        reference("https://user:pw@host/x.tgz"),
+        reference("pkg:generic/c@1"),
+        bad = reference("bad"),
+    );
+    let expected = [
+        "component `lib`: version `2` differs from the package URL version `1`",
+        "component `lib`: invalid package URL: it must start with `pkg:`",
+        "a component without a name is listed as `lib`, the name in its package URL",
+        "component `b`: invalid package URL: it must start with `pkg:`",
+        "component `c`: the version differs from the package URL version",
+        "component `(name not shown: it is a path or an address)`: invalid package URL",
+    ];
+    for (file, text) in [("a.cdx.json", cyclonedx), ("a.spdx.json", &spdx)] {
+        std::fs::write(dir.0.join(file), text).unwrap();
+        for format in ["table", "json", "markdown", "sarif"] {
+            let args = ["vulns", file, "--offline", "--cache-dir", "c", "-q"];
+            let output = dir.run(&[&args[..], &["--format", format]].concat());
+            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+            let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+            // The components in JSON are those of the SBOM.
+            let shown = match format {
+                "json" => stdout.split("\"warnings\"").nth(1).unwrap(),
+                _ => &stdout,
+            };
+            // Without the escapes of Markdown.
+            let (shown, err) = (shown.replace('\\', ""), stderr(&output));
+            for warning in expected {
+                assert!(err.contains(warning), "{file}: {warning}: {err}");
+                // The table has no warnings.
+                assert_eq!(
+                    shown.contains(warning),
+                    format != "table",
+                    "{warning}: {shown}"
+                );
+            }
+            for secret in [
+                "alice",
+                "Users",
+                "user",
+                "pw",
+                "x.tgz",
+                "someone",
+                "s3cret",
+                "npm.example",
+            ] {
+                assert!(!shown.contains(secret), "{file} {format} {secret}: {shown}");
+                assert!(!err.contains(secret), "{file} {format} {secret}: {err}");
+            }
+        }
+    }
+}
+
 #[test]
 fn sarif_is_only_for_vulns() {
     let dir = TestDir::new();
