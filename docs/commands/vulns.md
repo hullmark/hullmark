@@ -43,7 +43,7 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 - **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name. `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
 - **Not checked** lists the components that were not looked up, with the reason:
   - the product the SBOM describes;
-  - no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does `devel` for Go);
+  - no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does a Go version that does not start with a number, such as `devel`);
   - an npm package with the version `0.0.0-use.local`. Yarn gives this version to local packages, from a workspace or a `link:`; OSV would treat it as a very old version of the published package and report vulnerabilities that your copy may not have;
   - a package URL whose name or version looks like a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address, not a published package. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
   - a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
@@ -55,7 +55,7 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 
   Components with the same package URL (or name and version) share a line, such as `(12 components)`. The product is always listed; for each other reason at most 5 lines are shown, then the number of components left out. Parts of the product with its package URL and version, such as the binaries of a crate, are not listed separately. `--format json` lists every component.
 
-  Local paths and addresses in names, versions and package URLs can hold a password. The table, Markdown, SARIF and all warnings leave them out: only the component's name is shown, up to where the address starts, and package URLs are shown without qualifiers and subpath. JSON keeps the names, versions and package URLs of the SBOM, except in `warnings`; check it before you publish it.
+  Names, versions and package URLs can hold local paths, or addresses with a password. The table, Markdown, SARIF and all warnings leave out what looks like one: the name is shown up to where the address starts, and package URLs without qualifiers and subpath. This cannot recognise every form, such as a path without a leading `/`. JSON keeps the names, versions and package URLs of the SBOM, except in `warnings`. Check a report before you publish it, above all JSON.
 
   "0 checked" is not "no vulnerabilities": if nothing was looked up, the summary says so, and a warning on standard error (also with `--quiet`) gives the counts; with `--fail-on`, `vulns` then exits with 2, because no threshold can be decided.
 - **Summary**: the last line. Counts are per OSV record, not per row.

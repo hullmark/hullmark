@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use hullmark_core::Error;
 use hullmark_core::net::{
     Cache, CacheLocation, Client, Method, OfflineSource, Request, Response, Transport,
     TransportError,
@@ -18,6 +17,7 @@ use hullmark_core::osv::{
 };
 use hullmark_core::purl::Purl;
 use hullmark_core::sbom::{Component, Product, Sbom};
+use hullmark_core::{Error, shown_name};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/http/osv");
 const INJECTION: &str = "GHSA-35jh-r3h4-6jhm";
@@ -1044,7 +1044,8 @@ fn local_paths_and_addresses_are_never_sent() {
         "pkg:maven/someone/lib@%24%7Buser.home%7D",
         "pkg:maven/someone/lib@~someone",
         "pkg:cargo/lib@0.1.0%20(path%2Bfile%3A%2F%2F%2Fhome%2Fsomeone)",
-        "pkg:golang/std@1.22%20%2Fhome%2Fsomeone",
+        "pkg:nuget/https%EF%BC%9A%E2%88%95%E2%88%95someone@1.0.0",
+        "pkg:npm/lod%D0%B0sh@1.0.0",
         "pkg:golang/git.example.com/someone%40b/c@v1.0.0",
         "pkg:gem/lib@..",
         // Hosts without a domain.
@@ -1066,8 +1067,13 @@ fn local_paths_and_addresses_are_never_sent() {
 
     // Built from a working copy: no version, as for the package itself.
     assert_eq!(
-        skip_reasons(&["pkg:golang/example.com/a@devel", "pkg:golang/std@(devel)"]),
-        [SkipReason::NoVersion; 2]
+        skip_reasons(&[
+            "pkg:golang/example.com/a@devel",
+            "pkg:golang/std@(devel)",
+            "pkg:golang/std@devel%20go1.23-abc",
+            "pkg:golang/example.com/a@devel%20%2B1a2b"
+        ]),
+        [SkipReason::NoVersion; 4]
     );
 
     // The rest of the SBOM is still checked, and nothing else is sent.
@@ -1093,7 +1099,13 @@ fn sent_for(purl: &str) -> Vec<String> {
         let results = vec!["{}"; n].join(",");
         fake.batch(reply(200, format!(r#"{{"results":[{results}]}}"#)));
         if let Ok(report) = osv::query(&fake.client(false), &one, &Options::default()) {
-            assert_eq!(report.packages[0].purl, purl);
+            let shown = &report.packages[0].purl;
+            // Text after a Go version that can be an address is left out.
+            if purl.contains("X:") || purl.contains("%2Fopt") {
+                assert_eq!(*shown, report.packages[0].queries[0]);
+            } else {
+                assert_eq!(shown, purl);
+            }
             let body = fake.batch_bodies().concat();
             return (body.split(r#"{"purl":""#).skip(1))
                 .map(|rest| rest.split('"').next().unwrap().to_owned())
@@ -1112,6 +1124,22 @@ fn names_are_sent_the_way_osv_has_them() {
         (
             "pkg:golang/stdlib@1.22.5%20X:boringcrypto",
             &["pkg:golang/stdlib@1.22.5"],
+        ),
+        (
+            "pkg:golang/std@1.22%20%2Fopt%2Fsomeone",
+            &["pkg:golang/stdlib@1.22"],
+        ),
+        (
+            "pkg:golang/stdlib@1.21.13%20%28Red%20Hat%201.21.13-4.el9_4%29",
+            &["pkg:golang/stdlib@1.21.13"],
+        ),
+        (
+            "pkg:golang/stdlib@1.22.0-google-v5",
+            &["pkg:golang/stdlib@1.22.0-google-v5"],
+        ),
+        (
+            "pkg:golang/stdlib@go1.21.0-goexp",
+            &["pkg:golang/stdlib@1.21.0-goexp"],
         ),
         (
             "pkg:golang/toolchain@go1.21.3-X:a",
@@ -1178,6 +1206,10 @@ fn published_names_are_sent_as_they_are() {
         "pkg:hex/acme/plug@1.0.0-rc.1",
         "pkg:pub/flutter_lints@3.0.1",
         "pkg:nuget/System.Text.Json@8.0.0",
+        // MAL-2024-11508: the second `a` is Cyrillic.
+        "pkg:nuget/Gun%D0%B0.Forms.Net@1.0.0",
+        "pkg:maven/com.example/app@.1",
+        "pkg:maven/com.example/app@-SNAPSHOT",
         "pkg:cargo/time@0.1.43%2Bzstd.1.5.5",
         "pkg:swift/gitlab.com/group/sub-group/lib@1.0.0",
         "pkg:swift/git.corp.example/team/lib@1.0.0",
@@ -1191,7 +1223,7 @@ fn published_names_are_sent_as_they_are() {
 #[test]
 fn names_in_real_sboms_are_accepted() {
     let dir = Path::new(FIXTURES).join("../../sbom");
-    let mut checked = 0;
+    let (mut checked, mut names) = (0, 0);
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_none_or(|e| e != "json") {
@@ -1199,6 +1231,11 @@ fn names_in_real_sboms_are_accepted() {
         }
         let (sbom, _) = Sbom::from_json_bytes(&std::fs::read(&path).unwrap()).unwrap();
         for component in &sbom.components {
+            // Names of Syft are shown as they are, except paths of files.
+            if !component.name.starts_with('/') {
+                assert_eq!(shown_name(&component.name), component.name);
+                names += 1;
+            }
             let Some(purl) = &component.purl else {
                 continue;
             };
@@ -1212,7 +1249,7 @@ fn names_in_real_sboms_are_accepted() {
             checked += expected;
         }
     }
-    assert!(checked > 50, "{checked}");
+    assert!(checked > 50 && names > 50, "{checked} {names}");
 }
 
 #[test]
@@ -1485,9 +1522,12 @@ fn a_cache_problem_is_one_warning() {
 
 #[test]
 fn a_product_warning_holds_no_path_or_password() {
-    for purl in [
-        "pkg:swift/Users/someone/lib@1.0.0",
-        "pkg:npm/lib@https:%2F%2Fsomeone:s3cretpw%40h.example",
+    for (purl, shown) in [
+        ("pkg:swift/Users/someone/lib@1.0.0", "lib"),
+        (
+            "pkg:npm/lib@https:%2F%2Fsomeone:s3cretpw%40h.example",
+            "pkg:npm/lib",
+        ),
     ] {
         let mut lib = component(purl);
         lib.name = "lib@https://someone:s3cretpw".to_owned();
@@ -1495,9 +1535,9 @@ fn a_product_warning_holds_no_path_or_password() {
         let report = run(&Fake::default().client(false), vec![lib]).unwrap();
         assert_eq!(
             report.warnings,
-            [
-                "component `lib` has the product's bom-ref; the product has no package URL; not checked"
-            ]
+            [format!(
+                "component `{shown}` has the product's bom-ref; the product has no package URL; not checked"
+            )]
         );
     }
 }

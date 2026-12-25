@@ -4,7 +4,8 @@
 //! SBOM tools write local paths and repository addresses, some with a user
 //! name or password, where a package URL has its name or version. These must
 //! not be sent, so only characters that names of published packages have are
-//! accepted.
+//! accepted. Of the registries, only NuGet has names with letters outside
+//! ASCII; malicious packages use them to look like others.
 
 #[cfg(feature = "net")]
 use super::SkipReason;
@@ -40,9 +41,10 @@ pub(super) fn queries(
     } else {
         version
     };
-    if !is_published_name(purl, ecosystem) || !is_published_version(version) {
-        // `devel` or `(devel)`: built from a working copy.
-        let devel = *ecosystem == Ecosystem::Go && version.trim_matches(['(', ')']) == "devel";
+    if !is_published_name(purl, ecosystem) || !is_published_version(version, ecosystem) {
+        // `devel`, `(devel)` or `devel +1a2b3c`: built from a working copy.
+        let word = version.split(' ').next().unwrap_or_default();
+        let devel = *ecosystem == Ecosystem::Go && word.trim_matches(['(', ')']) == "devel";
         return Err(if devel {
             SkipReason::NoVersion
         } else {
@@ -92,21 +94,20 @@ fn is_go_std(purl: &Purl, ecosystem: &Ecosystem) -> bool {
 }
 
 /// The Go version in `go1.22.5`, `v1.22.5`, `1.22.5 X:name` or
-/// `1.25.0-X:name` (experiments) or `v0.0.1-go1.21.0.linux-amd64` (the
-/// module version of a toolchain).
+/// `1.25.0-X:name` (experiments), `1.21.13 (Red Hat 1.21.13-4.el9_4)` or
+/// `v0.0.1-go1.21.0.linux-amd64` (the module version of a toolchain).
 #[cfg(feature = "net")]
 fn std_version(version: &str) -> &str {
-    if let Some((_, toolchain)) = version.split_once("-go") {
+    let version = version.split(' ').next().unwrap_or_default();
+    if let Some((_, toolchain)) = version.split_once("-go")
+        && toolchain.starts_with(|c: char| c.is_ascii_digit())
+    {
         // The version ends before the first part that is not a number.
         let end = (toolchain.match_indices('.').map(|(i, _)| i))
             .find(|i| !toolchain[i + 1..].starts_with(|c: char| c.is_ascii_digit()));
         return &toolchain[..end.unwrap_or(toolchain.len())];
     }
     let version = version.split("-X:").next().unwrap_or_default();
-    let version = match version.split_once(' ') {
-        Some((version, experiments)) if experiments.starts_with("X:") => version,
-        _ => version,
-    };
     (version.strip_prefix("go"))
         .or_else(|| version.strip_prefix('v'))
         .unwrap_or(version)
@@ -117,7 +118,13 @@ fn std_version(version: &str) -> &str {
 /// part.
 pub(crate) fn is_published_name(purl: &Purl, ecosystem: &Ecosystem) -> bool {
     let (namespace, name) = (purl.namespace().unwrap_or_default(), purl.name());
-    if namespace.len() + name.len() > MAX_PART_LEN || !name.split('/').all(is_plain) {
+    let is_name = |part: &str| match ecosystem {
+        Ecosystem::NuGet => {
+            !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || is_mark(c))
+        }
+        _ => is_plain(part),
+    };
+    if namespace.len() + name.len() > MAX_PART_LEN || !name.split('/').all(is_name) {
         return false;
     }
     let parts: Vec<&str> = namespace.split('/').filter(|p| !p.is_empty()).collect();
@@ -146,22 +153,34 @@ pub(crate) fn is_published_name(purl: &Purl, ecosystem: &Ecosystem) -> bool {
 
 /// Whether `version` can be the version of a published package.
 #[cfg(feature = "net")]
-fn is_published_version(version: &str) -> bool {
+fn is_published_version(version: &str, ecosystem: &Ecosystem) -> bool {
+    // Maven has a few versions such as `.1` and `-SNAPSHOT`.
+    let number = match ecosystem {
+        Ecosystem::Maven => version.strip_prefix(['.', '-']).unwrap_or(version),
+        _ => version,
+    };
     version.len() <= MAX_PART_LEN
-        && version.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && number.starts_with(|c: char| c.is_ascii_alphanumeric())
         && is_plain(version)
 }
 
 /// Whether `part` has only ASCII letters, digits and `.-_+~!` (`~user` on
 /// sourcehut, `1!2.0` on PyPI, build metadata after `+`).
-fn is_plain(part: &str) -> bool {
-    !part.is_empty() && (part.bytes()).all(|b| b.is_ascii_alphanumeric() || b".-_+~!".contains(&b))
+pub(crate) fn is_plain(part: &str) -> bool {
+    !part.is_empty()
+        && part
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || is_mark(c))
+}
+
+fn is_mark(c: char) -> bool {
+    matches!(c, '.' | '-' | '_' | '+' | '~' | '!')
 }
 
 /// Whether `part` looks like a host name with a domain: ASCII letters, digits
 /// and `-` in at least two parts joined by `.`, the last not a number, so no
 /// IP address.
-fn is_host(part: &str) -> bool {
+pub(crate) fn is_host(part: &str) -> bool {
     let labels: Vec<&str> = part.split('.').collect();
     labels.len() > 1
         && (labels.iter()).all(|label| {

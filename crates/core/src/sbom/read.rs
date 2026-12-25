@@ -696,7 +696,9 @@ impl Builder {
             self.warn("skipped a component without a name".to_owned());
             return Ok(());
         };
-        let label = quoted_name(&name, SNIPPET_CHARS);
+        let purl = (raw.purl.filter(|p| !p.is_empty())).map(|p| Purl::parse(&p));
+        let valid = purl.as_ref().and_then(|p| p.as_ref().ok());
+        let label = quoted_name(&name, valid, SNIPPET_CHARS);
         if name.len() > MAX_FIELD_LEN {
             self.warn(format!(
                 "skipped component `{label}`: name longer than {MAX_FIELD_LEN} bytes"
@@ -704,15 +706,14 @@ impl Builder {
             return Ok(());
         }
         let mut component = Component::new(name);
-        if let Some(purl) = raw.purl.filter(|p| !p.is_empty()) {
-            match Purl::parse(&purl) {
-                Ok(purl) => {
-                    component.ecosystem = Ecosystem::from_purl_type(purl.ty());
-                    component.version = purl.version().map(str::to_owned);
-                    component.purl = Some(purl);
-                }
-                Err(err) => self.warn(invalid_purl(&label, &err)),
+        match purl {
+            Some(Ok(purl)) => {
+                component.ecosystem = Ecosystem::from_purl_type(purl.ty());
+                component.version = purl.version().map(str::to_owned);
+                component.purl = Some(purl);
             }
+            Some(Err(err)) => self.warn(invalid_purl(&label, &err)),
+            None => {}
         }
         if let Some(version) = self.field(&label, "version", raw.version) {
             // Compared after the type's normalisation (pypi versions are

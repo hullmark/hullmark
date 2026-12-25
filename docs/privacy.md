@@ -23,7 +23,7 @@ Redirects are never followed: a redirect response is reported as an error, so a 
 The vulnerability lookup in the core library (`hullmark_core::osv`), which `hullmark vulns` uses, makes two kinds of requests:
 
 1. `POST https://api.osv.dev/v1/querybatch` with a JSON body that holds only package URLs, for example `{"queries":[{"package":{"purl":"pkg:npm/lodash@4.17.20"}}]}`: one per different package version, sorted, at most 1000 per request. Each purl is the canonical form of the one in your SBOM, with type, namespace, name and version only; qualifiers (such as `repository_url` or `distro`) and the subpath are not sent.
-   - Names are sent the way OSV has them: `pkg:golang/std` as `pkg:golang/stdlib`, versions of the Go standard library such as `go1.22.5` as `1.22.5`, and Swift names without `.git` at the end.
+   - Names are sent the way OSV has them: `pkg:golang/std` as `pkg:golang/stdlib`, versions of the Go standard library such as `go1.22.5` or `1.22.5 (vendor text)` as `1.22.5`, and Swift names without `.git` at the end.
    - A Swift package on `github.com` whose name has capitals is asked for twice: as it is and in lowercase.
    - When OSV has more results for a package, the same query is sent again with the `page_token` that OSV returned.
    - When OSV rejects a package URL, the request is repeated without it, for up to 25 package URLs per lookup.
@@ -33,11 +33,11 @@ This means OSV learns the name and version of every package in your SBOM that ha
 
 The product the SBOM describes is not sent when the SBOM identifies it exactly: for CycloneDX, the first component in `components` with the `bom-ref` of `metadata.component`, or a component whose package URL has the same type, namespace, name and version; for SPDX, the only package the document describes. A dependency that only shares the product's name is still checked. A warning names a component that was left out because of its `bom-ref` although the product's package URL has another type, namespace or name, or is missing. If only the version differs, it is left out without a warning.
 
-Also not sent: components without a package URL or without a version in it (the placeholder `UNKNOWN` counts as no version), npm packages with the version `0.0.0-use.local` (local Yarn packages, from a workspace or a `link:`), Swift packages without a repository in the package URL (`pkg:swift/mona.linkedlist@1.2.0`), package types that hullmark does not check yet (such as GitHub Actions) or OSV does not cover, and Linux distribution packages (`deb`, `rpm`, `apk`), because hullmark does not derive the distribution release yet. The report gives the reason for each.
+Also not sent: components without a package URL or without a version in it (the placeholder `UNKNOWN` counts as no version, and so does `devel` for Go), npm packages with the version `0.0.0-use.local` (local Yarn packages, from a workspace or a `link:`), Swift packages without a repository in the package URL (`pkg:swift/mona.linkedlist@1.2.0`), package types that hullmark does not check yet (such as GitHub Actions) or OSV does not cover, and Linux distribution packages (`deb`, `rpm`, `apk`), because hullmark does not derive the distribution release yet. The report gives the reason for each.
 
 SBOM tools can write local paths and repository addresses into package URLs. Syft does so for a Swift package in a local directory (`pkg:swift/Users/name/lib@1.0.0`) and for npm packages installed from a path or a URL, which can contain a password. Hullmark does not send a package URL if:
 
-- the namespace, the name or the version contains a character other than ASCII letters, digits, `.`, `-`, `_`, `+`, `~` and `!` (apart from the `/` between the parts of a namespace and the `@` of an npm scope), the version does not start with a letter or digit, or one of them is longer than 1,000 characters;
+- the namespace, the name or the version contains a character other than ASCII letters and digits (in NuGet names, letters and digits of any alphabet), `.`, `-`, `_`, `+`, `~` and `!` (apart from the `/` between the parts of a namespace and the `@` of an npm scope), the version does not start with a letter or digit (for Maven, `.` or `-` may come first), or one of them is longer than 1,000 characters;
 - it is a Swift or Go package and its name does not start with a host name with a domain, such as `github.com`. IP addresses do not count. The Go standard library and toolchain are sent;
 - it is an npm package with a namespace that is not a scope (`@name`), such as the directory of a workspace package (`packages/ui`);
 - it has more parts before the name than its type allows: none for Cargo, NuGet, PyPI, Pub and RubyGems, at most one for Composer, Hex and Maven.
@@ -50,7 +50,7 @@ A lookup starts no new request after 15 minutes; a request that is running may t
 
 - The SBOM file itself or any other file, and anything from them except the package identifiers listed above (no licenses, hashes, file names or descriptions). Package identifiers include the names of internal packages and of the product, as explained above.
 - The content of `hullmark.toml`, or the path of the SBOM or directory you check. Paths and names of files or directories inside the SBOM are sent only if they are part of a package URL that the rules above do not catch.
-- Your user name, host name or environment variables, unless one is part of a package name in the SBOM.
+- Your user name, host name or environment variables, unless one is part of a package URL that is sent.
 - Cookies or credentials: hullmark sends no `Authorization` or `Cookie` header.
 - Usage statistics of any kind.
 

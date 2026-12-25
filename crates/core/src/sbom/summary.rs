@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::{Ecosystem, Sbom, Warning};
-use crate::shown::shown_name;
+use crate::shown::{component_name, shown_name};
 use crate::text::to_json_for_terminal;
 
 /// Version of the JSON form of [`Summary`]. It changes when fields are
@@ -66,7 +66,7 @@ impl Examples {
     fn add(&mut self, name: &str) {
         self.count += 1;
         if self.names.len() < SUMMARY_EXAMPLES {
-            self.names.push(shown_name(name).to_owned());
+            self.names.push(name.to_owned());
         }
     }
 }
@@ -83,10 +83,10 @@ impl Summary {
         for component in &sbom.components {
             *ecosystems.entry(&component.ecosystem).or_default() += 1;
             if component.purl.is_none() {
-                without_purl.add(&component.name);
+                without_purl.add(shown_name(&component.name));
             }
             if component.known_version().is_none() {
-                without_version.add(&component.name);
+                without_version.add(component_name(&component.name, component.purl.as_ref()));
             }
             if component.licenses.is_empty() {
                 without_license += 1;

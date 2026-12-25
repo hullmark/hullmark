@@ -61,6 +61,50 @@ fn purls(bytes: &[u8]) -> BTreeSet<String> {
         .collect()
 }
 
+/// The same for a path without the leading `/`, as Syft names local Swift
+/// packages: in the name, the CycloneDX group, and the SPDX product.
+#[test]
+fn warnings_shorten_names_that_are_paths() {
+    let purl = "pkg:swift/Users/someone/lib@1.0.0";
+    let doc = format!(
+        r#"{{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [
+        {{"name": "Users/someone/lib", "version": "2", "purl": "{purl}"}},
+        {{"group": "work/someone", "name": "lib2", "version": "2", "purl": "pkg:swift/work/someone/lib2@1.0.0"}},
+        {{"group": "Users/someone", "name": "lib3", "purl": "bad"}},
+        {{"group": "org.slf4j", "name": "slf4j-api", "version": "2", "purl": "pkg:maven/org.slf4j/slf4j-api@1.0.0"}}]}}"#
+    );
+    let (_, warnings) = parse(doc.as_bytes()).unwrap();
+    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
+    assert_eq!(
+        messages,
+        [
+            "component `lib`: version `2` differs from the package URL version `1.0.0`",
+            "component `lib2`: version `2` differs from the package URL version `1.0.0`",
+            "component `lib3`: invalid package URL: it must start with `pkg:`",
+            "component `org.slf4j/slf4j-api`: version `2` differs from the package URL version `1.0.0`",
+        ]
+    );
+
+    for (name, refs) in [
+        ("Users/someone/lib", String::new()),
+        (
+            "work/someone/lib",
+            r#"{"referenceType": "purl", "referenceLocator": "pkg:swift/work/someone/lib@1"}"#
+                .to_owned(),
+        ),
+    ] {
+        let doc = format!(
+            r#"{{"spdxVersion": "SPDX-2.3", "documentDescribes": ["SPDXRef-a"],
+            "packages": [{{"SPDXID": "SPDXRef-a", "name": "{name}", "externalRefs": [{refs}]}}]}}"#
+        );
+        let (_, warnings) = parse(doc.as_bytes()).unwrap();
+        assert_eq!(
+            warnings[0].message(),
+            "the described package `lib` is treated as the product and not checked"
+        );
+    }
+}
+
 /// SBOM tools write addresses with a password, and local paths, into names,
 /// versions and package URLs. Warnings are printed and published.
 #[test]

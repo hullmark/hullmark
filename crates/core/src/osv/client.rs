@@ -17,7 +17,7 @@ use crate::net::{
     Checked, Client, Fetched, OfflineSource, Origin, Request, Response, cache_warnings,
 };
 use crate::sbom::{Component, Ecosystem, Sbom, is_unknown_version};
-use crate::shown::{label, without_qualifiers};
+use crate::shown::{label, shown_version, without_qualifiers};
 
 /// The batch query endpoint of the OSV API.
 pub const QUERYBATCH_URL: &str = "https://api.osv.dev/v1/querybatch";
@@ -209,8 +209,14 @@ fn osv_purl(component: &Component) -> std::result::Result<LookedUp, SkipReason> 
         });
     }
     let queries = names::queries(purl, version, &ecosystem)?;
+    // The version of the Go standard library can have more text after it,
+    // which must not get into reports if it can be a path.
+    let shown = match (shown_version(version), queries.first()) {
+        (None, Some(query)) => query.clone(),
+        _ => without_qualifiers(purl),
+    };
     Ok(LookedUp {
-        purl: without_qualifiers(purl),
+        purl: shown,
         queries,
         components: Vec::new(),
     })

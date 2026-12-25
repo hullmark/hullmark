@@ -26,7 +26,7 @@ First release. Hullmark helps small software and device makers prepare for the E
 - Network use: only `vulns` sends requests, to OSV (package URLs with name and version, also those of your internal packages) and CISA. There is no telemetry. Package URLs that look like a local path or a URL instead of a published package are not sent. Responses are cached for 24 hours, and `--offline` uses only the cache. Syft can use the network itself; see `docs/privacy.md`.
 - Optional configuration file `hullmark.toml` for the output format and offline mode, and documented exit codes: 0 success, 1 findings, 2 usage or configuration error, 3 network or I/O error.
 - Text from SBOMs, configuration files, rule files and online services is escaped before it is printed, to keep it from controlling the terminal or adding commands to CI logs (GitHub Actions, Azure Pipelines, TeamCity).
-- Addresses, which can hold a password, and local paths in the names, versions and package URLs of an SBOM are left out of tables, Markdown, SARIF and warnings. The JSON output of `vulns` keeps them, except in warnings.
+- Text in the names, versions and package URLs of an SBOM that looks like a local path or an address, which can hold a password, is left out of tables, Markdown, SARIF and warnings. The JSON output of `vulns` keeps them, except in warnings.
 - Existing output files are replaced only with `--force`.
 - Binaries for Linux (x86_64, aarch64), macOS (Apple silicon, Intel) and Windows (x86_64), each with a CycloneDX SBOM, plus SHA-256 checksums and GitHub build provenance attestations. `docs/releasing.md` shows how to verify a download.
 - Guides: a CRA FAQ for small makers (`docs/cra-faq.md`) and using Hullmark in CI (`docs/ci.md`).

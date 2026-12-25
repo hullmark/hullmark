@@ -421,7 +421,9 @@ impl MapElement for Packages<'_> {
         if purpose.as_deref() == Some("FILE") {
             return Ok(());
         }
-        let label = quoted_name(raw.name.as_deref().unwrap_or(""), SNIPPET_CHARS);
+        let valid = purls.iter().find_map(|p| Purl::parse(p).ok());
+        let name = raw.name.as_deref().unwrap_or("");
+        let label = quoted_name(name, valid.as_ref(), SNIPPET_CHARS);
         if self.root.is_some() && raw.key.as_deref() == self.root {
             if !self.product_seen {
                 self.product_seen = true;

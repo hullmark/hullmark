@@ -392,7 +392,7 @@ fn no_output_shows_a_password_or_a_local_path() {
                 "not checked: pnpm - no package URL",
                 "not checked: nopurl - no package URL",
                 "not checked: pkg:npm/noversion - ",
-                "not checked: version - the name or version looks like",
+                "not checked: pkg:npm/version - the name or version looks like",
             ] {
                 assert!(shown.contains(line), "{line}: {shown}");
             }
