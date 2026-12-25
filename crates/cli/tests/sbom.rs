@@ -857,3 +857,17 @@ fn generate_does_not_support_sarif() {
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output.stderr).contains("`sbom` does not support --format sarif"));
 }
+
+/// Names of components without a package URL or version are examples in the
+/// summary, and warnings quote names: neither may hold a password or a path.
+#[test]
+fn inspect_shows_no_password_or_local_path() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures");
+    let file = std::path::Path::new(root).join("sbom/handwritten/addresses.cdx.json");
+    for format in ["table", "markdown", "json"] {
+        let out = inspect(&file, format);
+        assert!(out.contains("nopurl"), "{format}: {out}");
+        assert!(!out.contains("s3cretpw"), "{format}: {out}");
+        assert!(!out.contains("someone"), "{format}: {out}");
+    }
+}

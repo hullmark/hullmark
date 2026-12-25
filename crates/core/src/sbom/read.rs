@@ -12,7 +12,8 @@ use super::graph::{self, Graph};
 use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom, SbomFormat, cyclonedx, spdx};
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited};
-use crate::purl::Purl;
+use crate::purl::{Purl, PurlError};
+use crate::shown::{quoted_name, shown_version};
 use crate::text::snippet;
 
 /// Default maximum size of an SBOM document in bytes (50 MiB).
@@ -118,7 +119,8 @@ pub struct Warning {
 impl Warning {
     /// The message. Text from the SBOM in it is shortened and escaped, so
     /// it is safe to print to a terminal; escape it again for Markdown or
-    /// HTML.
+    /// HTML. It holds no package URL, and no part of a name or version that
+    /// looks like a local path or an address.
     pub fn message(&self) -> &str {
         &self.message
     }
@@ -691,14 +693,12 @@ impl Builder {
     /// component does not fit in the memory budget.
     pub fn add<E: de::Error>(&mut self, raw: RawComponent) -> Result<(), E> {
         let Some(name) = raw.name.filter(|n| !n.trim().is_empty()) else {
-            let purl = raw.purl.as_deref().unwrap_or("none");
-            let purl = snippet(purl, SNIPPET_CHARS);
-            self.warn(format!(
-                "skipped a component without a name (package URL: {purl})"
-            ));
+            self.warn("skipped a component without a name".to_owned());
             return Ok(());
         };
-        let label = snippet(&name, SNIPPET_CHARS);
+        let purl = (raw.purl.filter(|p| !p.is_empty())).map(|p| Purl::parse(&p));
+        let valid = purl.as_ref().and_then(|p| p.as_ref().ok());
+        let label = quoted_name(&name, valid, SNIPPET_CHARS);
         if name.len() > MAX_FIELD_LEN {
             self.warn(format!(
                 "skipped component `{label}`: name longer than {MAX_FIELD_LEN} bytes"
@@ -706,15 +706,14 @@ impl Builder {
             return Ok(());
         }
         let mut component = Component::new(name);
-        if let Some(purl) = raw.purl.filter(|p| !p.is_empty()) {
-            match Purl::parse(&purl) {
-                Ok(purl) => {
-                    component.ecosystem = Ecosystem::from_purl_type(purl.ty());
-                    component.version = purl.version().map(str::to_owned);
-                    component.purl = Some(purl);
-                }
-                Err(err) => self.warn(format!("component `{label}`: {err}")),
+        match purl {
+            Some(Ok(purl)) => {
+                component.ecosystem = Ecosystem::from_purl_type(purl.ty());
+                component.version = purl.version().map(str::to_owned);
+                component.purl = Some(purl);
             }
+            Some(Err(err)) => self.warn(invalid_purl(&label, &err)),
+            None => {}
         }
         if let Some(version) = self.field(&label, "version", raw.version) {
             // Compared after the type's normalisation (pypi versions are
@@ -724,11 +723,17 @@ impl Builder {
                 && !purl.same_version(&version)
                 && !super::is_unknown_version(&version)
             {
-                self.warn(format!(
-                    "component `{label}`: version `{}` differs from the package URL version `{}`",
-                    snippet(&version, SNIPPET_CHARS),
-                    snippet(purl_version, SNIPPET_CHARS)
-                ));
+                let shown = (shown_version(&version), shown_version(purl_version));
+                self.warn(match shown {
+                    (Some(version), Some(purl_version)) => format!(
+                        "component `{label}`: version `{}` differs from the package URL version `{}`",
+                        snippet(version, SNIPPET_CHARS),
+                        snippet(purl_version, SNIPPET_CHARS)
+                    ),
+                    _ => format!(
+                        "component `{label}`: the version differs from the package URL version"
+                    ),
+                });
             }
             component.version = Some(version);
         }
@@ -825,6 +830,11 @@ impl Builder {
         sbom.sort();
         (sbom, self.warnings)
     }
+}
+
+/// The warning about an invalid package URL, without its text.
+pub(super) fn invalid_purl(label: &str, err: &PurlError) -> String {
+    format!("component `{label}`: invalid package URL: {}", err.kind())
 }
 
 /// The budget charge for keeping `text` in a field of a struct already

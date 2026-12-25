@@ -360,6 +360,47 @@ fn hostile_sbom_text_is_escaped_in_every_format() {
     assert_eq!(err.exit(), Exit::Usage);
 }
 
+/// The fixture has a password (`s3cretpw`) and a user name (`someone`) in
+/// every place where SBOM tools write addresses and paths.
+#[test]
+fn no_output_shows_a_password_or_a_local_path() {
+    let path = Path::new(ROOT).join("sbom/handwritten/addresses.cdx.json");
+    let (_, reading) = Sbom::read_file(&path, &Limits::default()).unwrap();
+    assert!(reading.len() > 5);
+    let clean = |text: &str| !text.contains("s3cretpw") && !text.contains("someone");
+    for warning in &reading {
+        assert!(clean(warning.message()), "{warning}");
+    }
+    for format in ["table", "markdown", "sarif", "json"] {
+        let fake = Fake::new();
+        let batch = br#"{"results":[{"vulns":[{"id":"GHSA-35jh-r3h4-6jhm"}]}]}"#;
+        (fake.replies.lock().unwrap()).insert(QUERYBATCH_URL.to_owned(), (200, batch.to_vec()));
+        let argv = ["hullmark", "vulns", "x.json", "--format", format];
+        let out = check_argv(fake, &argv, &path);
+        let shown = match format {
+            // The findings and components in JSON are those of the SBOM.
+            "json" => out.stdout.split("\"warnings\"").nth(1).unwrap(),
+            _ => &out.stdout,
+        };
+        assert!(clean(shown), "{format}: {shown}");
+        let stderr = out.stderr.join("\n");
+        assert!(clean(&stderr), "{format}: {stderr}");
+        // The components are still there.
+        if format == "table" {
+            for line in [
+                "not checked: product - the product",
+                "not checked: pnpm - no package URL",
+                "not checked: nopurl - no package URL",
+                "not checked: pkg:npm/noversion - ",
+                "not checked: pkg:npm/version - the name or version looks like",
+            ] {
+                assert!(shown.contains(line), "{line}: {shown}");
+            }
+            assert!(shown.contains("\nlodash "), "{shown}");
+        }
+    }
+}
+
 #[test]
 fn offline_uses_the_cache_of_an_earlier_run() {
     let dir = TempDir::new();
@@ -386,6 +427,17 @@ fn offline_uses_the_cache_of_an_earlier_run() {
             "{stderr}"
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unusable_cache_is_one_warning_for_both_services() {
+    let dir = TempDir::new();
+    let link = dir.0.join("link");
+    std::os::unix::fs::symlink(&dir.0, &link).unwrap();
+    let out = run_with(&Fake::new(), &[], Some(&link));
+    let lines = (out.stderr.iter()).filter(|l| l.contains(CACHE_PROBLEM));
+    assert_eq!(lines.count(), 1, "{:?}", out.stderr);
 }
 
 #[test]

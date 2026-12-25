@@ -54,12 +54,13 @@ use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use super::read::{
-    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, SNIPPET_CHARS, entry_cost, stream,
+    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, SNIPPET_CHARS, entry_cost, invalid_purl,
+    stream,
 };
 use super::stream::{BoundedList, Each, Element, MapElement, OrNull, SeenFields};
 use crate::error::{Error, Result};
 use crate::purl::Purl;
-use crate::text::snippet;
+use crate::shown::quoted_name;
 
 /// The SPDX identifier of the document itself.
 const DOCUMENT_ID: &str = "SPDXRef-DOCUMENT";
@@ -420,7 +421,9 @@ impl MapElement for Packages<'_> {
         if purpose.as_deref() == Some("FILE") {
             return Ok(());
         }
-        let label = snippet(raw.name.as_deref().unwrap_or(""), SNIPPET_CHARS);
+        let valid = purls.iter().find_map(|p| Purl::parse(p).ok());
+        let name = raw.name.as_deref().unwrap_or("");
+        let label = quoted_name(name, valid.as_ref(), SNIPPET_CHARS);
         if self.root.is_some() && raw.key.as_deref() == self.root {
             if !self.product_seen {
                 self.product_seen = true;
@@ -449,7 +452,7 @@ impl Packages<'_> {
         let mut different = 0;
         for text in purls {
             match Purl::parse(&text) {
-                Err(err) => self.builder.warn(format!("component `{label}`: {err}")),
+                Err(err) => self.builder.warn(invalid_purl(label, &err)),
                 Ok(purl) => match &chosen {
                     None => chosen = Some((text, purl)),
                     Some((_, first)) if *first != purl => different += 1,
@@ -457,12 +460,9 @@ impl Packages<'_> {
                 },
             }
         }
-        if let Some((text, _)) = &chosen
-            && different > 0
-        {
-            let chosen = snippet(text, SNIPPET_CHARS);
+        if different > 0 {
             self.builder.warn(format!(
-                "component `{label}`: using `{chosen}`; ignored {different} other package URL(s)"
+                "component `{label}`: using its first valid package URL; ignored {different} other package URL(s)"
             ));
         }
         chosen.map(|(text, _)| text)

@@ -75,6 +75,11 @@ proptest! {
         qualifiers in prop::collection::btree_map("[a-z][a-z0-9._-]{0,8}", text(true), 0..4),
         subpath in prop::option::of(prop::collection::vec(text(false), 1..4)),
     ) {
+        // Other characters in a `pub` name are an error.
+        let name = match ty {
+            "pub" => format!("p{}", name.replace(|c: char| !c.is_ascii() || ":\\@%".contains(c), "")),
+            _ => name,
+        };
         let namespace = namespace.map(|segments| segments.join("/"));
         let subpath = subpath.map(|segments| segments.join("/"));
         let purl = Purl::new(

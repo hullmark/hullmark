@@ -31,7 +31,7 @@ TEST-WITHDRAWN-0001: A synthetic withdrawn record
 
 not checked: pkg:npm/app@1.0.0 - the product this SBOM describes
 not checked: vendored-lib 0.3 - no package URL
-not checked: pkg:deb/debian/curl@7.88.1?distro=debian-12 - distribution packages are not checked yet
+not checked: pkg:deb/debian/curl@7.88.1 - distribution packages are not checked yet
 
 Summary: 5 OSV records (aliases not merged) affect 4 of 5 checked components: 1 critical, 1 high, 2 medium, 0 low, 0 none, 1 unknown severity; 2 known exploited (CISA KEV). 3 components not checked. 1 withdrawn record shown but not counted.
 ```
@@ -43,8 +43,11 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 - **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name. `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
 - **Not checked** lists the components that were not looked up, with the reason:
   - the product the SBOM describes;
-  - no package URL, or no known version in it (`UNKNOWN` counts as no version);
+  - no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does a Go version without a number, such as `devel`);
   - an npm package with the version `0.0.0-use.local`. Yarn gives this version to local packages, from a workspace or a `link:`; OSV would treat it as a very old version of the published package and report vulnerabilities that your copy may not have;
+  - a package URL whose name or version looks like a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address, not a published package. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
+  - a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
+  - a package URL that OSV rejected. The other components are still checked;
   - a package type that hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`) and others. OSV may have records for them;
   - a package type OSV does not cover (CocoaPods).
 
@@ -52,12 +55,14 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 
   Components with the same package URL (or name and version) share a line, such as `(12 components)`. The product is always listed; for each other reason at most 5 lines are shown, then the number of components left out. Parts of the product with its package URL and version, such as the binaries of a crate, are not listed separately. `--format json` lists every component.
 
+  Names, versions and package URLs can hold local paths, or addresses with a password. The table, Markdown, SARIF and all warnings leave out what looks like one: the name is shown up to where the address starts, or only the last part of a path, and package URLs without qualifiers and subpath. This cannot recognise every form, such as the relative path `work/name/lib`. JSON keeps the names, versions and package URLs of the SBOM, except in `warnings`. Check a report before you publish it, above all JSON.
+
   "0 checked" is not "no vulnerabilities": if nothing was looked up, the summary says so, and a warning on standard error (also with `--quiet`) gives the counts; with `--fail-on`, `vulns` then exits with 2, because no threshold can be decided.
 - **Summary**: the last line. Counts are per OSV record, not per row.
 
 If standard error is a terminal, a line such as `looking up 5554 components in OSV...` is printed before the lookup, which can take many seconds for a large SBOM. It is left out with `--quiet` and in offline mode.
 
-`--format json` prints the same data as one JSON object with `"schema_version": 1` (the version changes when fields are removed or change meaning; new fields and new `reason` values may be added). It has `summary` (the counts), `kev` (whether the catalog was available, its version, or the error), `findings` (one entry per row, with `severity` as `level`, `score`, `cvss_version` and `vector`, `known_exploited` as `status` `listed`, `not_listed` or `unknown` with the matching CVE IDs, date added and known ransomware use, `fixed_versions`, `purl`, `components`, `withdrawn` and the `references` from OSV), `not_checked` (every component, with `message` and `reason`: `product`, `no_purl`, `no_version`, `local_package`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`) and `warnings`.
+`--format json` prints the same data as one JSON object with `"schema_version": 1` (the version changes when fields are removed or change meaning; new fields and new `reason` values may be added). It has `summary` (the counts), `kev` (whether the catalog was available, its version, or the error), `findings` (one entry per row, with `severity` as `level`, `score`, `cvss_version` and `vector`, `known_exploited` as `status` `listed`, `not_listed` or `unknown` with the matching CVE IDs, date added and known ransomware use, `fixed_versions`, `purl`, `components`, `withdrawn` and the `references` from OSV), `not_checked` (every component, with `message` and `reason`: `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`) and `warnings`.
 
 `--format markdown` prints the same table, the summaries, the components not checked and the summary line as Markdown, for a pull request comment or a document, with a note that the report helps you prepare and is not legal advice or a certification. Each vulnerability ID links to its page on `osv.dev`; these are the only links. Reference URLs from OSV are not rendered (they are in the JSON output).
 
@@ -103,10 +108,10 @@ The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails
 
 `--fail-on kev` needs the catalog. If it is unavailable and another threshold is reached, `vulns` exits with 1 and a warning says that KEV could not be checked. If no other threshold is reached, hullmark cannot say that no record is known to be exploited, so it prints the results and then exits with 3 (network or I/O error).
 
-Other errors: an SBOM that cannot be read exits with 2; a failed OSV lookup (network error, an error status, a response that cannot be parsed or exceeds a limit, data missing from the cache in offline mode) exits with 3, and nothing is printed on standard output. See [exit codes](../exit-codes.md).
+Other errors: an SBOM that cannot be read exits with 2; a failed OSV lookup (network error, an error status, more than 25 package URLs that OSV rejects, a response that cannot be parsed or exceeds a limit, data missing from the cache in offline mode) exits with 3, and nothing is printed on standard output. See [exit codes](../exit-codes.md).
 
 The report is limited to 64 MiB of data in memory. It lists every vulnerability with every component it affects, so an SBOM that repeats a vulnerable package URL thousands of times can exceed the limit. Then `vulns` exits with 3 instead of printing part of the findings. Remove the repeated components, or split the SBOM and check the parts. A report with 5,000 findings normally stays well below the limit. A table that would take more than 16 MiB with aligned columns is printed without alignment.
 
 ## Warnings
 
-Warnings go to standard error, also with `--quiet`: for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file); components that were not checked (with the count per reason; the product alone gives no warning), values OSV sent that were dropped, the age of cached data in offline mode, cache problems, problems in the KEV catalog, and an unavailable catalog. Except the components that were not checked, which JSON lists in `not_checked`, they are also in the `warnings` of the JSON output. The ones about projects whose dependencies Syft cannot see are also in the Markdown and SARIF output. Problems found while reading the SBOM are printed unless `--quiet`.
+Warnings go to standard error, also with `--quiet`: for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file); components that were not checked (with the count per reason; the product alone gives no warning), values OSV sent that were dropped, the age of cached data in offline mode, the first problem with the cache, problems in the KEV catalog, and an unavailable catalog. Except the components that were not checked, which JSON lists in `not_checked`, they are also in the `warnings` of the JSON output. The ones about projects whose dependencies Syft cannot see are also in the Markdown and SARIF output. Problems found while reading the SBOM are printed unless `--quiet`.

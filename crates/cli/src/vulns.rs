@@ -8,13 +8,15 @@ use std::path::{Component, Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use hullmark_core::kev;
-use hullmark_core::net::{Client, cache_warnings};
+use hullmark_core::net::{CACHE_PROBLEM, Client, cache_warnings};
 use hullmark_core::osv::{self, Options, SkipReason};
 use hullmark_core::sbom::Sbom;
 use hullmark_core::vulns::{
     FailOn, Kev, KevState, Level, Match, REASONS, Verdict, VulnReport, reason_text,
 };
-use hullmark_core::{OutputFormat, escape_for_log_line, escape_for_terminal};
+use hullmark_core::{
+    OutputFormat, escape_for_log_line, escape_for_terminal, shown_name, shown_version,
+};
 
 use crate::error::{CliError, Exit};
 use crate::gaps;
@@ -152,11 +154,12 @@ fn check(
     let error;
     let kev = match &fetched {
         Ok((catalog, fetched)) => {
-            warnings.extend(cache_warnings(
-                "www.cisa.gov",
-                fetched,
-                settings.offline_source,
-            ));
+            // The same cache has the same problem for both services.
+            let known = (report.warnings.iter()).any(|w| w.starts_with(CACHE_PROBLEM));
+            warnings.extend(
+                (cache_warnings("www.cisa.gov", fetched, settings.offline_source).into_iter())
+                    .filter(|w| !(known && w.starts_with(CACHE_PROBLEM))),
+            );
             warnings.extend(catalog.warnings.iter().cloned());
             Kev::Catalog(catalog)
         }
@@ -300,11 +303,12 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>, escape: fn(&str) -> String
     }
 }
 
-/// The distinct names and versions of the components of `m`.
+/// The distinct names and versions of the components of `m`, without local
+/// paths and addresses.
 pub(crate) fn names_and_versions(m: &Match) -> (Vec<&str>, Vec<&str>) {
-    let mut names: Vec<&str> = m.components.iter().map(|c| c.name.as_str()).collect();
+    let mut names: Vec<&str> = m.components.iter().map(|c| shown_name(&c.name)).collect();
     let mut versions: Vec<&str> = (m.components.iter())
-        .filter_map(|c| c.version.as_deref())
+        .filter_map(|c| c.version.as_deref().and_then(shown_version))
         .collect();
     for list in [&mut names, &mut versions] {
         list.sort_unstable();

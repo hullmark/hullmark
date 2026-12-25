@@ -27,9 +27,9 @@ use serde::{Serialize, Serializer};
 
 use crate::error::{Error, Result};
 use crate::kev::{KevCatalog, RansomwareUse};
-use crate::osv::{self, Event, Reference, SkipReason, Vulnerability, cvss_version};
+use crate::osv::{self, Event, LookedUp, Reference, SkipReason, Vulnerability, cvss_version};
 use crate::purl::Purl;
-use crate::sbom::{Ecosystem, Sbom, is_unknown_version};
+use crate::sbom::{Ecosystem, Sbom};
 use crate::text::{is_invisible_or_control, to_json_for_terminal};
 
 /// Version of the JSON form of [`VulnReport`]. It changes when fields are
@@ -226,7 +226,7 @@ pub struct Match {
     /// ranges OSV gives for it, in the record's order; untrusted. Empty if
     /// the record names no range for this package.
     pub fixed_versions: Vec<String>,
-    /// The package URL that was looked up (canonical, without qualifiers).
+    /// The package URL from the SBOM (canonical, without qualifiers).
     pub purl: String,
     /// The components with this package URL.
     pub components: Vec<ComponentRef>,
@@ -261,6 +261,7 @@ pub struct NotChecked {
     /// The canonical package URL, if valid.
     pub purl: Option<String>,
     /// Why: `product`, `no_purl`, `no_version`, `local_package`,
+    /// `not_published`, `no_namespace`, `rejected`,
     /// `distro_not_supported_yet`, `type_not_supported_yet` or
     /// `unsupported_ecosystem`.
     #[serde(serialize_with = "reason_key")]
@@ -270,14 +271,12 @@ pub struct NotChecked {
 }
 
 impl NotChecked {
-    /// The package URL, else the name and, if known, the version.
+    /// The package URL without qualifiers and subpath, else the name and, if
+    /// known, the version. Local paths and addresses, which can hold a
+    /// password, are left out: reports end up in public CI logs.
     pub fn label(&self) -> String {
-        let version = self.version.as_ref().filter(|v| !is_unknown_version(v));
-        match (&self.purl, version) {
-            (Some(purl), _) => purl.clone(),
-            (None, Some(version)) => format!("{} {version}", self.name),
-            (None, None) => self.name.clone(),
-        }
+        let purl = self.purl.as_deref().and_then(|p| Purl::parse(p).ok());
+        crate::shown::label(&self.name, self.version.as_deref(), purl.as_ref())
     }
 }
 
@@ -287,6 +286,9 @@ fn reason_key<S: Serializer>(reason: &SkipReason, s: S) -> std::result::Result<S
         SkipReason::NoPurl => "no_purl",
         SkipReason::NoVersion => "no_version",
         SkipReason::LocalPackage => "local_package",
+        SkipReason::NotPublished => "not_published",
+        SkipReason::NoNamespace => "no_namespace",
+        SkipReason::Rejected => "rejected",
         SkipReason::DistroNotSupportedYet => "distro_not_supported_yet",
         SkipReason::TypeNotSupportedYet => "type_not_supported_yet",
         SkipReason::UnsupportedEcosystem => "unsupported_ecosystem",
@@ -294,11 +296,14 @@ fn reason_key<S: Serializer>(reason: &SkipReason, s: S) -> std::result::Result<S
 }
 
 /// Every [`SkipReason`], in the order reports list them.
-pub const REASONS: [SkipReason; 7] = [
+pub const REASONS: [SkipReason; 10] = [
     SkipReason::Product,
     SkipReason::NoPurl,
     SkipReason::NoVersion,
     SkipReason::LocalPackage,
+    SkipReason::NotPublished,
+    SkipReason::NoNamespace,
+    SkipReason::Rejected,
     SkipReason::DistroNotSupportedYet,
     SkipReason::TypeNotSupportedYet,
     SkipReason::UnsupportedEcosystem,
@@ -311,6 +316,11 @@ pub fn reason_text(reason: SkipReason) -> &'static str {
         SkipReason::NoPurl => "no package URL",
         SkipReason::NoVersion => "the package URL has no known version",
         SkipReason::LocalPackage => "a local Yarn package, version 0.0.0-use.local",
+        SkipReason::NotPublished => {
+            "the name or version looks like a local path or a URL, not a published package"
+        }
+        SkipReason::NoNamespace => "a Swift package URL without the repository",
+        SkipReason::Rejected => "OSV rejected the package URL",
         SkipReason::TypeNotSupportedYet => "package type not supported yet",
         SkipReason::DistroNotSupportedYet => "distribution packages are not checked yet",
         SkipReason::UnsupportedEcosystem => "OSV does not cover this package type",
@@ -426,7 +436,7 @@ impl VulnReport {
             let known_exploited = kev_flag(v, kev);
             let record_cost = record_cost(v, &severity, &known_exploited);
             for package in (finding.packages.iter()).filter_map(|p| report.packages.get(*p)) {
-                let fixed = fixed_for(v, &package.purl);
+                let fixed = fixed_for(v, package);
                 budget.charge(record_cost + text_cost(&package.purl) + list_cost(&fixed))?;
                 let mut components = Vec::new();
                 for c in package.components.iter().filter_map(|i| component(*i)) {
@@ -719,14 +729,16 @@ fn same_package(package: &osv::Package, purl: &str) -> bool {
     name == package.name
 }
 
-/// The fixed versions in the `SEMVER` and `ECOSYSTEM` ranges for `purl`
+/// The fixed versions in the `SEMVER` and `ECOSYSTEM` ranges for `package`
 /// (`GIT` ranges name commits, not versions), in the order of the record,
 /// without duplicates; empty if the record names no range for it.
-fn fixed_for<'a>(v: &'a Vulnerability, purl: &str) -> Vec<&'a str> {
+fn fixed_for<'a>(v: &'a Vulnerability, package: &LookedUp) -> Vec<&'a str> {
     let mut fixed = Vec::new();
     let mut seen = BTreeSet::new();
     let ranges = (v.affected.iter())
-        .filter(|a| a.package.as_ref().is_some_and(|p| same_package(p, purl)))
+        .filter(|a| {
+            (a.package.as_ref()).is_some_and(|p| package.queries.iter().any(|q| same_package(p, q)))
+        })
         .flat_map(|a| &a.ranges)
         .filter(|r| matches!(r.kind.as_str(), "SEMVER" | "ECOSYSTEM"));
     for event in ranges.flat_map(|r| &r.events) {

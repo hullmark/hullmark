@@ -1,0 +1,23 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "metadata": {
+    "component": {"type": "application", "bom-ref": "app", "name": "app", "purl": "pkg:npm/app@1.0.0"}
+  },
+  "components": [
+    {"type": "library", "bom-ref": "app", "name": "product", "version": "1.0.0", "purl": "pkg:swift/Users/someone/product@1.0.0"},
+    {"type": "library", "name": "lodash@https://someone:s3cretpw@npm.example.com", "version": "https://someone:s3cretpw@npm.example.com", "purl": "pkg:npm/lodash@4.17.20"},
+    {"type": "library", "name": "pnpm@https://someone:s3cretpw", "version": "npm.example.com/pnpm.tgz", "purl": "pkg:npm/pnpm%40https%3A/%2Fsomeone%3As3cretpw@npm.example.com%2Fpnpm.tgz"},
+    {"type": "library", "name": "nopurl@git+ssh://someone:s3cretpw", "version": "git.example.com/nopurl.git"},
+    {"type": "library", "name": "https://someone:s3cretpw@npm.example.com/only.tgz"},
+    {"type": "library", "name": "version", "version": "1.0.0", "purl": "pkg:npm/version@https:%2F%2Fsomeone:s3cretpw%40npm.example.com"},
+    {"type": "library", "name": "encoded", "version": "1.0.0", "purl": "pkg:npm/encoded@https%253A%252F%252Fsomeone%253As3cretpw%2540npm.example.com"},
+    {"type": "library", "name": "qualifier", "version": "1.0.0", "purl": "pkg:generic/qualifier@1.0.0?download_url=https://someone:s3cretpw@npm.example.com"},
+    {"type": "library", "name": "noversion", "purl": "pkg:npm/noversion?vcs_url=git%2Bhttps://someone:s3cretpw@git.example.com"},
+    {"type": "library", "name": "generic", "version": "1.0.0", "purl": "pkg:generic/opt/someone/generic@1.0.0"},
+    {"type": "library", "name": "pub", "version": "1.0.0", "purl": "pkg:pub/C%3A%5CUsers%5Csomeone%5Cpub@1.0.0"},
+    {"type": "library", "name": "badpurl", "version": "1.0.0", "purl": "https://someone:s3cretpw@npm.example.com"},
+    {"type": "library", "name": "", "purl": "pkg:npm/noname@https:%2F%2Fsomeone:s3cretpw%40npm.example.com"},
+    {"type": "library", "name": "/Users/someone/pathname", "version": "1.0.0"}
+  ]
+}

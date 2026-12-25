@@ -78,14 +78,17 @@ fn report() -> osv::Report {
         packages: vec![
             LookedUp {
                 purl: "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1".to_owned(),
+                queries: vec!["pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1".to_owned()],
                 components: vec![0],
             },
             LookedUp {
                 purl: "pkg:npm/lodash@4.17.20".to_owned(),
+                queries: vec!["pkg:npm/lodash@4.17.20".to_owned()],
                 components: vec![1, 2],
             },
             LookedUp {
                 purl: "pkg:pypi/jinja2@2.11.2".to_owned(),
+                queries: vec!["pkg:pypi/jinja2@2.11.2".to_owned()],
                 components: vec![6],
             },
         ],
@@ -482,6 +485,7 @@ fn large(records: usize, purls: usize, components: usize) -> (Sbom, osv::Report)
         let start = sbom.components.len();
         (sbom.components).extend(std::iter::repeat_n(component(&purl), components));
         packages.push(LookedUp {
+            queries: vec![purl.clone()],
             purl,
             components: (start..start + components).collect(),
         });
@@ -539,6 +543,7 @@ fn findings_and_skipped_components_are_counted() {
     let report = osv::Report {
         packages: vec![LookedUp {
             purl: "pkg:npm/ab@1.0.0".to_owned(),
+            queries: vec!["pkg:npm/ab@1.0.0".to_owned()],
             components: vec![0],
         }],
         findings: vec![Finding {
