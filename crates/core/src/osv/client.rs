@@ -16,7 +16,7 @@ use crate::net::cache::sha256_hex;
 use crate::net::{
     Checked, Client, Fetched, OfflineSource, Origin, Request, Response, cache_warnings,
 };
-use crate::sbom::{Component, Ecosystem, Sbom, is_unknown_version};
+use crate::sbom::{Component, Ecosystem, Sbom, SbomFormat, is_unknown_version};
 use crate::shown::{label, shown_version, without_qualifiers};
 
 /// The batch query endpoint of the OSV API.
@@ -541,8 +541,12 @@ fn fetch_one(client: &Client, id: &str, retained: &AtomicUsize) -> Result<Fetch>
 /// namespace or name. The component is skipped as the product all the
 /// same. Another version of the product's package gives no warning: the
 /// `bom-ref` names the product, and its version may differ in the
-/// component list.
+/// component list. In SPDX the package itself describes the product, so
+/// there is nothing to compare it with.
 fn product_ref_warning(sbom: &Sbom, component: &Component) -> Option<String> {
+    if matches!(sbom.format, Some(SbomFormat::Spdx(_))) {
+        return None;
+    }
     let purl = component.purl.as_ref().filter(|_| component.is_product)?;
     let version = component.version.as_deref();
     let quoted = quote(&label(&component.name, version, Some(purl)));

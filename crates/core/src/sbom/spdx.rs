@@ -4,11 +4,10 @@
 //! - If the document describes exactly one package (`SPDXRef-DOCUMENT
 //!   DESCRIBES x`, `x DESCRIBED_BY SPDXRef-DOCUMENT` or
 //!   `documentDescribes`), that package is the product the SBOM is about,
-//!   not a dependency: it is left out with a warning, as CycloneDX keeps
-//!   the product in `metadata.component`, outside the component list. If
-//!   several packages are described, they stay ordinary components. Only
-//!   the first package with the product's SPDXID is left out; others with
-//!   the same SPDXID are kept and counted in a warning.
+//!   not a dependency: it is marked as the product
+//!   ([`super::Component::is_product`]). If several packages are
+//!   described, none is marked. Only the first package with the product's
+//!   SPDXID is marked; others are counted in a warning.
 //! - Packages with `primaryPackagePurpose` `FILE` describe files, not
 //!   packages, and are skipped, like CycloneDX components of type `file`.
 //!
@@ -96,6 +95,7 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
         Some(root) if described.len() == 1 => Some(root.clone()),
         _ => None,
     };
+    builder.product_key.clone_from(&root);
     stream(bytes, builder, |deserializer, builder| {
         let mut document = Document {
             builder,
@@ -197,16 +197,9 @@ impl MapElement for Document<'_> {
                         builder: &mut *self.builder,
                         root: self.root,
                         product_seen: false,
-                        sharing_product_id: 0,
                     };
                     map.next_value_seed(OrNull(Each(&mut packages)))?;
                     *self.root_package |= packages.product_seen;
-                    let sharing = packages.sharing_product_id;
-                    if sharing > 0 {
-                        self.builder.warn(format!(
-                            "{sharing} packages share the SPDXID of the product; this does not exclude them from checks"
-                        ));
-                    }
                 }
                 TopField::Relationships => {
                     map.next_value_seed(OrNull(Each(&mut Relationships(&mut *self))))?;
@@ -328,11 +321,9 @@ impl MapElement for Relationships<'_, '_> {
 /// The elements of `packages`.
 struct Packages<'a> {
     builder: &'a mut Builder,
-    /// The only described package: the product. The first package with
-    /// this SPDXID is left out; any others are kept and counted.
+    /// The only described package: the product.
     root: Option<&'a str>,
     product_seen: bool,
-    sharing_product_id: usize,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq)]
@@ -421,19 +412,10 @@ impl MapElement for Packages<'_> {
         if purpose.as_deref() == Some("FILE") {
             return Ok(());
         }
+        self.product_seen |= self.root.is_some() && raw.key.as_deref() == self.root;
         let valid = purls.iter().find_map(|p| Purl::parse(p).ok());
         let name = raw.name.as_deref().unwrap_or("");
         let label = quoted_name(name, valid.as_ref(), SNIPPET_CHARS);
-        if self.root.is_some() && raw.key.as_deref() == self.root {
-            if !self.product_seen {
-                self.product_seen = true;
-                self.builder.warn(format!(
-                    "the described package `{label}` is treated as the product and not checked"
-                ));
-                return Ok(());
-            }
-            self.sharing_product_id += 1;
-        }
         raw.purl = if raw.name.as_deref().is_some_and(|n| !n.trim().is_empty()) {
             self.choose_purl(&label, purls)
         } else {

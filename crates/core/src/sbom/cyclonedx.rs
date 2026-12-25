@@ -422,7 +422,7 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
         }
         if let (Some(group), Some(name)) = (group, &mut raw.name)
             && !group.is_empty()
-            && !name.is_empty()
+            && !name.trim().is_empty()
         {
             *name = format!("{group}/{name}");
         }

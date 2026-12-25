@@ -1119,3 +1119,42 @@ fn problems_in_the_sbom_show_no_address() {
         }
     }
 }
+
+/// The product of an SPDX document is listed like that of CycloneDX, which
+/// is no reason for a warning.
+#[test]
+fn a_spdx_sbom_without_problems_gives_no_warning() {
+    let dir = TempDir::new();
+    let file = dir.0.join("app.spdx.json");
+    let package = |id: &str, name: &str| {
+        format!(
+            r#"{{"SPDXID":"SPDXRef-{id}","name":"{name}","versionInfo":"1.0.0","externalRefs":[{{
+            "referenceType":"purl","referenceLocator":"pkg:npm/{name}@1.0.0"}}]}}"#
+        )
+    };
+    let doc = format!(
+        r#"{{"spdxVersion":"SPDX-2.3","documentDescribes":["SPDXRef-a"],"packages":[{},{}]}}"#,
+        package("a", "app"),
+        package("b", "lib")
+    );
+    std::fs::write(&file, doc).unwrap();
+    for format in ["table", "json", "markdown", "sarif"] {
+        let fake = Fake::new();
+        (fake.replies.lock().unwrap()).insert(
+            QUERYBATCH_URL.to_owned(),
+            (200, br#"{"results":[{}]}"#.to_vec()),
+        );
+        let argv = ["hullmark", "vulns", "x.json", "-q", "--format", format];
+        let out = check_argv(fake, &argv, &file);
+        assert!(out.stderr.is_empty(), "{format}: {:?}", out.stderr);
+        let shown = match format {
+            "json" => out.stdout.contains("\"warnings\": []"),
+            "sarif" => out.stdout.contains("\"toolExecutionNotifications\": []"),
+            "markdown" => !out.stdout.contains("Warning"),
+            _ => out
+                .stdout
+                .contains("not checked: pkg:npm/app@1.0.0 - the product"),
+        };
+        assert!(shown, "{format}: {}", out.stdout);
+    }
+}

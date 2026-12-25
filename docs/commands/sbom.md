@@ -146,7 +146,7 @@ Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 - the number of direct dependencies, or `unknown` if the SBOM does not say (see below);
 - warnings found while reading the SBOM, such as components that were skipped because they have neither a name nor a valid package URL.
 
-In CycloneDX, the parts of the product (`metadata.component.components`) count as components too, except those with the product's own package URL and version, as cargo-cyclonedx writes for binaries and libraries. A component listed twice counts twice: for example in both `metadata.component.components` and `components`, or, in an SBOM from Syft, a package found in two lock files.
+In SPDX, the product itself is one of the packages and counts as a component. In CycloneDX it counts only if `components` lists it too. The parts of a CycloneDX product (`metadata.component.components`) count as components too, except those with the product's own package URL and version, as cargo-cyclonedx writes for binaries and libraries. A component listed twice counts twice: for example in both `metadata.component.components` and `components`, or, in an SBOM from Syft, a package found in two lock files.
 
 Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If there is no subject, or the subject is a directory and declares no dependencies, as in SBOMs that Syft creates for a directory, hullmark infers them from the dependency graph between the components. A directory is a CycloneDX component of type `file`, or in SPDX a described package with `primaryPackagePurpose` `FILE` or a described element that is not a package. The inference works like this:
 
@@ -196,26 +196,30 @@ $ hullmark --format json sbom inspect app.spdx.json
   "schema_version": 1,
   "format": "SPDX",
   "format_version": "2.2",
-  "components": 3,
+  "components": 4,
   "ecosystems": [
     {
       "ecosystem": "pypi",
       "components": 3
+    },
+    {
+      "ecosystem": null,
+      "components": 1
     }
   ],
   "without_purl": {
-    "count": 0,
-    "names": []
+    "count": 1,
+    "names": [
+      "demo-app"
+    ]
   },
   "without_version": {
     "count": 0,
     "names": []
   },
-  "without_license": 1,
+  "without_license": 2,
   "direct_dependencies": 2,
-  "warnings": [
-    "the described package `demo-app` is treated as the product and not checked"
-  ]
+  "warnings": []
 }
 ```
 

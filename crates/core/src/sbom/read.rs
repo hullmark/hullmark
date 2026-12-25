@@ -68,8 +68,8 @@ pub const REFERENCES_PER_COMPONENT: usize = 10;
 /// missing one.
 pub const MAX_FIELD_LEN: usize = 4096;
 
-/// Maximum number of warnings returned; further ones are counted in a
-/// final warning, which also gives the number of skipped components.
+/// Maximum number of warnings about single components. Up to three more sum
+/// up: one counts the warnings beyond the limit and all skipped components.
 pub const MAX_WARNINGS: usize = 100;
 
 /// Characters of untrusted text quoted in warnings and errors.
@@ -304,8 +304,7 @@ impl Sbom {
                 });
             }
         };
-        let (mut sbom, warnings) = builder.finish();
-        sbom.format = Some(format);
+        let (mut sbom, warnings) = builder.finish(format);
         sbom.product = product;
         Ok((sbom, warnings))
     }
@@ -472,7 +471,8 @@ pub(super) struct Builder {
     components: Vec<Component>,
     /// The key of each component, in the same order.
     keys: Vec<Option<String>>,
-    /// The key of the product (CycloneDX `metadata.component.bom-ref`): the
+    /// The key of the product (CycloneDX `metadata.component.bom-ref`, the
+    /// SPDXID of the only package an SPDX document describes): the
     /// first component with this key is marked [`Component::is_product`].
     pub(super) product_key: Option<String>,
     /// Which `components` are parts of the product (CycloneDX
@@ -803,13 +803,15 @@ impl Builder {
         Some(value)
     }
 
-    fn finish(mut self) -> (Sbom, Vec<Warning>) {
+    fn finish(mut self, format: SbomFormat) -> (Sbom, Vec<Warning>) {
+        // These sum up, so the limit in `warn` does not hide them.
+        let mut last = Vec::new();
         if self.components.is_empty() {
-            self.warn("the SBOM lists no components".to_owned());
+            last.push("the SBOM lists no components".to_owned());
         }
-        // Like SPDX: only the first component with the product's key, in
-        // document order, is the product; others are checked, and so are
-        // parts of the product with its key.
+        // Only the first component with the product's key, in document
+        // order, is the product; others are checked, and so are parts of the
+        // product with its key.
         let mut sharing = 0usize;
         if let Some(product) = &self.product_key {
             let mut marked = false;
@@ -822,20 +824,27 @@ impl Builder {
             }
         }
         if sharing > 0 {
-            self.warn(format!(
-                "{sharing} components share the bom-ref of the product; this does not exclude them from checks"
-            ));
+            last.push(match format {
+                SbomFormat::CycloneDx(_) => format!(
+                    "{sharing} components share the bom-ref of the product; this does not exclude them from checks"
+                ),
+                SbomFormat::Spdx(_) => format!(
+                    "{sharing} other packages share the SPDXID of the product; they are not treated as the product"
+                ),
+            });
         }
         if self.suppressed > 0 {
-            let mut message = format!("{} more warnings not shown", self.suppressed);
+            let s = if self.suppressed == 1 { "" } else { "s" };
+            let mut message = format!("{} more warning{s} not shown", self.suppressed);
             if self.skipped > 0 {
                 message.push_str(&format!(
                     "; components skipped in total (no usable name or package URL): {}",
                     self.skipped
                 ));
             }
-            self.warnings.push(Warning { message });
+            last.push(message);
         }
+        (self.warnings).extend(last.into_iter().map(|message| Warning { message }));
         if !self.direct_keys.is_empty() {
             for (component, key) in self.components.iter_mut().zip(&self.keys) {
                 // A component without a key cannot be in the graph.
@@ -845,7 +854,7 @@ impl Builder {
             graph.mark(&self.keys, &mut self.components);
         }
         let mut sbom = Sbom {
-            format: None,
+            format: Some(format),
             components: self.components,
             product: None,
         };
