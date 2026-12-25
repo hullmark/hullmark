@@ -54,7 +54,7 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 
   Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.
 
-  Components with the same package URL (or name and version) share a line, such as `(12 components)`. The product is always listed; for each other reason at most 5 lines are shown, then the number of components left out. `--format json` lists every one of them. Parts of the product with its package URL and version, such as the binaries of a crate, count as the product: no format lists them, JSON included.
+  Components with the same package URL (or name and version) share a line, such as `(12 components)`. The product is listed if it is one of the components: in SPDX if the document describes exactly one package, in CycloneDX only if `components` lists it too. For each other reason at most 5 lines are shown, then the number of components left out. `--format json` lists every one of them. Parts of the product with its package URL and version, such as the binaries of a crate, count as the product: no format lists them, JSON included.
 
   A component that has neither a usable name nor a valid package URL cannot be listed. It is skipped, is not in any count, and gives a [warning](#warnings).
 

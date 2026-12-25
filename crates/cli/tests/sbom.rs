@@ -672,7 +672,7 @@ mod fake_syft {
         let plain = r#"{"type":"library","name":"a","version":"1.0.0"}"#;
         let name = r#"{"type":"library","name":"b@https://someone:s3cretpw@h.example/b.tgz"}"#;
         let encoded = r#"{"type":"library","name":"c","purl":"pkg:npm/c@git%2Bhttps:%2F%2Fsomeone:s3cretpw%40h.example%2Fc.git"}"#;
-        let end = "an address with a user name or password in the SBOM; remove the user names and passwords before you publish it\n";
+        let end = "an address with a user name, password or token; remove these from the SBOM before you publish it\n";
         for (components, start) in [
             (format!("{plain},{name}"), "warning: 1 component has"),
             (format!("{name},{encoded}"), "warning: 2 components have"),
@@ -694,6 +694,29 @@ mod fake_syft {
         }
         let output = Fake::new(&sbom(plain)).run(&["sbom", "generate", "project", "-q"]);
         assert_eq!(text(&output.stderr), "");
+    }
+
+    /// The search reads more than the SBOM reader; it must not cost the
+    /// user the SBOM.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_failed_search_for_passwords_does_not_stop_generate() {
+        let _serial = SERIAL.lock();
+        let deep = format!("{}{}", "[".repeat(130), "]".repeat(130));
+        for value in ["1e999", &deep] {
+            let doc = format!(
+                r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{{"type":"library","name":"a","x":{value}}}]}}"#
+            );
+            let fake = Fake::new(&format!("echo '{doc}'"));
+            let output = fake.run(&["sbom", "generate", "project", "-o", "s.json", "-q"]);
+            assert_eq!(output.status.code(), Some(0), "{value}");
+            assert_eq!(
+                text(&output.stderr),
+                "warning: the SBOM could not be searched for passwords in addresses; look for them before you publish it\n"
+            );
+            let written = std::fs::read_to_string(fake.dir.path("s.json")).unwrap();
+            assert_eq!(written.trim_end(), doc);
+        }
     }
 
     /// A report of `vulns` on a directory must not look clean when the SBOM

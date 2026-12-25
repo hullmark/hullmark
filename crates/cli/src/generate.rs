@@ -73,12 +73,19 @@ pub fn generate(args: &GenerateArgs, settings: &Settings) -> Result<(), CliError
     gaps::report(&args.path, &sbom, quiet);
     // The SBOM stays as Syft made it: a changed address could name another
     // package.
-    let logins = count_components_with_login(&bytes).map_err(CliError::ToolOutput)?;
-    if logins > 0 {
-        let have = if logins == 1 { " has" } else { "s have" };
-        stderr::line(format!(
-            "warning: {logins} component{have} an address with a user name or password in the SBOM; remove the user names and passwords before you publish it"
-        ));
+    match count_components_with_login(&bytes) {
+        Ok(0) => {}
+        Ok(n) => {
+            let have = if n == 1 { " has" } else { "s have" };
+            stderr::line(format!(
+                "warning: {n} component{have} an address with a user name, password or token; remove these from the SBOM before you publish it"
+            ));
+        }
+        // It reads fields that the SBOM reader skips, such as a number that
+        // is out of range. That is no reason to withhold the SBOM.
+        Err(_) => stderr::line(
+            "warning: the SBOM could not be searched for passwords in addresses; look for them before you publish it",
+        ),
     }
     let Some(output) = &args.output else {
         // The bytes parsed as JSON above. The reader checks that strings

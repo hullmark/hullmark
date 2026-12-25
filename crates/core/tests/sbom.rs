@@ -1997,3 +1997,61 @@ fn an_unknown_version_does_not_differ_from_the_package_url() {
     assert_eq!(warnings("1.0.0"), 0);
     assert_eq!(warnings("2.0.0"), 1);
 }
+
+/// Otherwise a second package with the identifier of the product would not
+/// be checked.
+#[test]
+fn no_component_replaces_a_skipped_product() {
+    let spdx = |first: &str| {
+        format!(
+            r#"{{"spdxVersion": "SPDX-2.3", "documentDescribes": ["app"], "packages": [
+            {{"SPDXID": "app"{first}}}, {{"SPDXID": "app", "name": "lib"}}]}}"#
+        )
+    };
+    let cyclonedx = |first: &str| {
+        with_root(
+            r#"{"name": "app", "bom-ref": "app"}"#,
+            &format!(r#"{{"bom-ref": "app"{first}}}, {{"bom-ref": "app", "name": "lib"}}"#),
+        )
+    };
+    for (doc, warning) in [
+        (
+            spdx(""),
+            "1 other package shares the SPDXID of the product; it is not treated as the product",
+        ),
+        (
+            spdx(r#", "name": "app", "primaryPackagePurpose": "FILE""#),
+            "1 other package shares the SPDXID of the product; it is not treated as the product",
+        ),
+        (
+            cyclonedx(""),
+            "1 component shares the bom-ref of the product; this does not exclude it from checks",
+        ),
+    ] {
+        let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+        assert_eq!(sbom.components.len(), 1, "{doc}");
+        assert!(!sbom.components[0].is_product, "{doc}");
+        assert_eq!(messages(&warnings).last(), Some(&warning), "{doc}");
+    }
+    // A skipped part of the product says nothing about the product.
+    let doc = with_root(
+        r#"{"name": "app", "bom-ref": "app", "components": [{"bom-ref": "app"}]}"#,
+        r#"{"bom-ref": "app", "name": "app"}"#,
+    );
+    let (sbom, _) = parse(doc.as_bytes()).unwrap();
+    assert!(sbom.components[0].is_product);
+}
+
+#[test]
+fn the_product_is_not_its_own_direct_dependency() {
+    let packages = r#"[{"SPDXID": "app", "name": "app"}, {"SPDXID": "a", "name": "a"}]"#;
+    let relationships = r#"[
+        {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "app"},
+        {"spdxElementId": "app", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "app"},
+        {"spdxElementId": "app", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "a"}]"#;
+    let (sbom, _) = parse(spdx(packages, relationships).as_bytes()).unwrap();
+    let direct: Vec<_> = (sbom.components.iter())
+        .map(|c| (c.name.as_str(), c.direct))
+        .collect();
+    assert_eq!(direct, [("a", Some(true)), ("app", Some(false))]);
+}

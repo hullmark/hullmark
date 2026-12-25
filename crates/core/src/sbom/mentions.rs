@@ -1,6 +1,7 @@
 //! Looking for strings anywhere in a JSON value without storing it, and
 //! the search for addresses with a password in an SBOM.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::marker::PhantomData;
 
@@ -82,14 +83,16 @@ impl<'de, P: Pattern> de::Visitor<'de> for MentionsVisitor<P> {
 }
 
 /// Counts the components of a CycloneDX JSON document that have, in any
-/// field, an address with a user name or password, such as
-/// `git+https://user:token@example.com/lib.git`, also percent-encoded in a
-/// package URL. The user name `git` alone is not counted: it is the same for
-/// everyone (`git+ssh://git@github.com/...`). A nested component counts as
-/// part of the one around it.
+/// field, an address with a user name, password or token, such as
+/// `git+https://user:token@example.com/lib.git` or
+/// `https://example.com/lib.tgz?token=...`, also percent-encoded, and in the
+/// namespace of a package URL. The user name `git` alone is not counted: it
+/// is the same for everyone (`git+ssh://git@github.com/...`). A nested
+/// component counts as part of the one around it.
 ///
-/// Lock files can hold such addresses, and SBOM tools copy them. Addresses
-/// without `://` are not found.
+/// Lock files can hold such addresses, and SBOM tools copy them. Other
+/// places and forms are not found, such as a token in a path or an address
+/// without `://` outside a package URL.
 ///
 /// # Errors
 /// [`Error::SbomInvalid`](crate::Error::SbomInvalid) if the document is not
@@ -110,39 +113,117 @@ struct AddressWithLogin;
 
 impl Pattern for AddressWithLogin {
     fn matches(text: &str) -> bool {
-        let mut text = std::borrow::Cow::Borrowed(text);
-        // A package URL can encode a value that was encoded before.
+        // Every level counts: a decoded `?` or `/` in a password would end
+        // the address, and a package URL can encode an encoded value.
+        let mut text = Cow::Borrowed(text);
         for _ in 0..3 {
+            if has_login(&text) {
+                return true;
+            }
             if !text.contains('%') {
-                break;
+                return false;
             }
-            let mut decoded = text.into_owned();
-            for (code, plain) in [
-                ("%3A", ":"),
-                ("%3a", ":"),
-                ("%2F", "/"),
-                ("%2f", "/"),
-                ("%40", "@"),
-                ("%25", "%"),
-            ] {
-                decoded = decoded.replace(code, plain);
-            }
-            text = decoded.into();
+            text = decode(&text).into();
         }
-        text.split("://").skip(1).any(|rest| {
-            let end = |c: char| c.is_whitespace() || "/\\?#\"<>".contains(c);
-            let authority = rest.split(end).next().unwrap_or_default();
-            if let Some((user, _)) = authority.rsplit_once('@') {
-                return !user.is_empty() && user != "git";
-            }
-            // Syft splits the name of a pnpm package at the last `@`, which
-            // leaves `lib@https://user:password`. A port has only digits.
-            authority.rsplit_once(':').is_some_and(|(_, last)| {
-                let last = last.trim_end_matches([',', '.', ';', ')', '\'']);
-                !last.ends_with(']') && !last.bytes().all(|b| b.is_ascii_digit())
-            })
-        })
+        has_login(&text)
     }
+}
+
+/// `text` with percent-encoded ASCII characters decoded once; anything else
+/// after a `%` is kept.
+fn decode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let code = rest.get(i + 1..i + 3);
+        match code.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+            Some(byte) if byte.is_ascii() => {
+                out.push(char::from(byte));
+                rest = &rest[i + 3..];
+            }
+            _ => {
+                out.push('%');
+                rest = &rest[i + 1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Query parameters that hold a secret.
+const SECRET_PARAMETERS: [&str; 10] = [
+    "access_token",
+    "api_key",
+    "auth",
+    "key",
+    "passwd",
+    "password",
+    "private_token",
+    "sig",
+    "signature",
+    "token",
+];
+
+fn has_login(text: &str) -> bool {
+    is_login_in_purl(text)
+        || text.split("://").skip(1).any(|rest| {
+            let end = |c: char| c.is_whitespace() || "\"<>".contains(c);
+            let address = rest.split(end).next().unwrap_or_default();
+            is_login_before_host(address) || has_secret_parameter(address)
+        })
+}
+
+/// Whether `user` in `user@host` is worth a warning.
+fn is_login(user: &str) -> bool {
+    !user.is_empty() && user != "git"
+}
+
+/// Syft leaves out the `https://` of a Swift package:
+/// `pkg:swift/user:password%40example.com/acme/lib@1.0.0`. An npm scope
+/// starts with the `@`.
+fn is_login_in_purl(text: &str) -> bool {
+    let Some(purl) = text.strip_prefix("pkg:") else {
+        return false;
+    };
+    let path = purl.split(['?', '#']).next().unwrap_or_default();
+    let mut segments = path.split('/').skip(1);
+    let (Some(first), Some(_)) = (segments.next(), segments.next()) else {
+        return false;
+    };
+    (first.rsplit_once('@')).is_some_and(|(user, _)| is_login(user))
+}
+
+/// Whether `address`, without its scheme, starts with a user name or
+/// password.
+fn is_login_before_host(address: &str) -> bool {
+    let end = address.find(['/', '\\', '?', '#']).unwrap_or(address.len());
+    let (authority, rest) = address.split_at(end);
+    if let Some((user, _)) = authority.rsplit_once('@') {
+        return is_login(user);
+    }
+    let Some((_, last)) = authority.rsplit_once(':') else {
+        return false;
+    };
+    if let Some(path) = rest.strip_prefix('/') {
+        // A password with a `/`, also after digits that look like a port.
+        let segment = path.split(['/', '?', '#']).next().unwrap_or_default();
+        return (segment.split_once('@')).is_some_and(|(before, _)| !before.is_empty());
+    }
+    // Syft splits the name of a pnpm package at the last `@`, which leaves
+    // `lib@https://user:password`. A port has only digits.
+    let last = last.trim_end_matches([',', '.', ';', ')', '\'']);
+    rest.is_empty() && !last.ends_with(']') && !last.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn has_secret_parameter(address: &str) -> bool {
+    address.split(['?', '&']).skip(1).any(|parameter| {
+        let parameter = parameter.split('#').next().unwrap_or_default();
+        (parameter.split_once('=')).is_some_and(|(key, value)| {
+            !value.is_empty() && SECRET_PARAMETERS.contains(&key.to_ascii_lowercase().as_str())
+        })
+    })
 }
 
 #[cfg(test)]
@@ -158,7 +239,17 @@ mod tests {
             "see https://user:pass@example.com/lib-1.0.tgz.",
             "https://user:p%40ss@example.com/x",
             "https://user:p/ss@example.com/x",
+            "https://user:p%3Fss@example.com/x",
+            "https://user:12345/pass@example.com/x",
+            "https://user:12/3@example.com",
+            "https://user:pass@",
+            "https://TOKEN@",
             "lib@https://user:pass",
+            "https://example.com/lib.tgz?token=abc",
+            "https://example.com/lib.tgz?a=b&Private_Token=abc#x",
+            "pkg:npm/lib@1.0.0?download_url=https:%2F%2Fexample.com%2Flib.tgz%3Fsig%3Dabc",
+            "pkg:swift/user%3Apass%40example.com/acme/lib@1.0.0",
+            "pkg:swift/TOKEN%40github.com/acme/lib@1.0.0?package-id=1",
             "pkg:npm/lib@git%2Bhttps:%2F%2Fuser:pass%40example.com%2Frepo.git",
             "pkg:npm/lib%40https%3a/%2fuser%3apass@example.com%2Flib.tgz",
             "pkg:npm/lib@1.0.0?vcs_url=git%2Bhttps://user:pass%40example.com/repo.git",
@@ -178,6 +269,17 @@ mod tests {
             "http://localhost:8080, or http://[::1]/",
             "git+ssh://git@github.com/acme/repo.git",
             "pkg:npm/%40scope/lib@1.0.0?download_url=https://example.com/lib@1.tgz",
+            "pkg:npm/lib@1.0.0",
+            "pkg:swift/github.com/acme/lib@1.0.0",
+            "pkg:swift/git%40github.com:acme/lib@1.0.0",
+            "git@github.com:acme/lib",
+            "ssh://git@github.com/acme/lib",
+            "git+ssh://github.com:acme/repo.git",
+            "https://example.com:8080/@scope/lib",
+            "https://example.com%3Fa%40b",
+            "https://example.com/lib.tgz?token=&a=token#token=x",
+            "100%",
+            "50%\u{e9} %+1 https://example.com/%zz",
             "someone@example.com",
             "100% https://example.com",
         ] {

@@ -410,6 +410,7 @@ impl MapElement for Packages<'_> {
             }
         }
         if purpose.as_deref() == Some("FILE") {
+            self.builder.skip(raw.key.as_deref());
             return Ok(());
         }
         self.product_seen |= self.root.is_some() && raw.key.as_deref() == self.root;

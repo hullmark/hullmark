@@ -426,6 +426,9 @@ pub(super) struct Builder {
     /// Which `components` are parts of the product (CycloneDX
     /// `metadata.component.components`): they are never the product.
     pub(super) product_parts: Range<usize>,
+    /// Whether an element with the product's key was skipped. Then no later
+    /// one with this key is the product: it would not be checked.
+    pub(super) product_skipped: bool,
     /// Keys of direct dependencies; empty if the SBOM does not say.
     direct_keys: BTreeSet<String>,
     /// The graph between components, if it is read (see [`graph`]).
@@ -453,6 +456,7 @@ impl Builder {
             keys: Vec::new(),
             product_key: None,
             product_parts: 0..0,
+            product_skipped: false,
             direct_keys: BTreeSet::new(),
             graph: None,
             retained: 0,
@@ -639,6 +643,11 @@ impl Builder {
         }
     }
 
+    /// Notes that the element with the key `key` is not a component.
+    pub fn skip(&mut self, key: Option<&str>) {
+        self.product_skipped |= key.is_some() && key == self.product_key.as_deref();
+    }
+
     /// Validates and adds a component; problems give warnings.
     ///
     /// Fails with [`Error::SbomTooLarge`] (through [`Builder::fail`]) if the
@@ -655,6 +664,7 @@ impl Builder {
                 };
                 let Some(Ok(purl)) = &purl else {
                     self.skipped += 1;
+                    self.skip(raw.key.as_deref());
                     self.warn(format!(
                         "skipped a component {problem} and without a valid package URL"
                     ));
@@ -762,7 +772,7 @@ impl Builder {
         // product with its key.
         let mut sharing = 0usize;
         if let Some(product) = &self.product_key {
-            let mut marked = false;
+            let mut marked = self.product_skipped;
             for (i, (component, key)) in self.components.iter_mut().zip(&self.keys).enumerate() {
                 if key.as_ref() == Some(product) {
                     component.is_product = !marked && !self.product_parts.contains(&i);
@@ -772,11 +782,17 @@ impl Builder {
             }
         }
         if sharing > 0 {
-            last.push(match format {
-                SbomFormat::CycloneDx(_) => format!(
+            last.push(match (format, sharing) {
+                (SbomFormat::CycloneDx(_), 1) => {
+                    "1 component shares the bom-ref of the product; this does not exclude it from checks".to_owned()
+                }
+                (SbomFormat::CycloneDx(_), _) => format!(
                     "{sharing} components share the bom-ref of the product; this does not exclude them from checks"
                 ),
-                SbomFormat::Spdx(_) => format!(
+                (SbomFormat::Spdx(_), 1) => {
+                    "1 other package shares the SPDXID of the product; it is not treated as the product".to_owned()
+                }
+                (SbomFormat::Spdx(_), _) => format!(
                     "{sharing} other packages share the SPDXID of the product; they are not treated as the product"
                 ),
             });
@@ -796,7 +812,9 @@ impl Builder {
         if !self.direct_keys.is_empty() {
             for (component, key) in self.components.iter_mut().zip(&self.keys) {
                 // A component without a key cannot be in the graph.
-                component.direct = key.as_ref().map(|k| self.direct_keys.contains(k));
+                // The product can name itself as a dependency.
+                component.direct =
+                    (key.as_ref()).map(|k| self.direct_keys.contains(k) && !component.is_product);
             }
         } else if let Some(graph) = &self.graph {
             graph.mark(&self.keys, &mut self.components);
