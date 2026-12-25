@@ -16,7 +16,7 @@ use hullmark_core::vulns::{
     FailOn, Kev, KevState, Level, Match, REASONS, Verdict, VulnReport, reason_text,
 };
 use hullmark_core::{
-    OutputFormat, escape_for_log_line, escape_for_terminal, shown_name, shown_version,
+    OutputFormat, component_name, escape_for_log_line, escape_for_terminal, shown_version,
 };
 
 use crate::error::{CliError, Exit};
@@ -322,7 +322,9 @@ pub(crate) fn names_and_versions(m: &Match) -> (Vec<&str>, Vec<String>) {
         Some(purl) if !purl.same_version(version) => purl.version().map(str::to_owned),
         _ => shown_version(version).map(str::to_owned),
     };
-    let mut names: Vec<&str> = m.components.iter().map(|c| shown_name(&c.name)).collect();
+    let mut names: Vec<&str> = (m.components.iter())
+        .map(|c| component_name(&c.name, purl.as_ref()))
+        .collect();
     let mut versions: Vec<String> = (m.components.iter())
         .filter_map(|c| c.version.as_deref().and_then(looked_up))
         .collect();

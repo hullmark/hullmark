@@ -525,6 +525,11 @@ fn very_long_cells_do_not_break_the_table() {
 /// `vulns` with `flags` on `pkg:npm/bad@1.0.0`, for which OSV has `record`
 /// with the ID `id`.
 fn check_record(id: &str, record: &str, flags: &[&str]) -> Output {
+    check_record_for(&from_purl("bad", "pkg:npm/bad@1.0.0"), id, record, flags)
+}
+
+/// [`check_record`] for another component.
+fn check_record_for(component: &str, id: &str, record: &str, flags: &[&str]) -> Output {
     let fake = Fake::new();
     {
         let mut replies = fake.replies.lock().unwrap();
@@ -535,10 +540,8 @@ fn check_record(id: &str, record: &str, flags: &[&str]) -> Output {
     }
     let dir = TempDir::new();
     let file = dir.0.join("bom.cdx.json");
-    let doc = format!(
-        r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{}]}}"#,
-        from_purl("bad", "pkg:npm/bad@1.0.0")
-    );
+    let doc =
+        format!(r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{component}]}}"#);
     std::fs::write(&file, doc).unwrap();
     let argv: Vec<&str> = ["hullmark", "vulns", "x.json"]
         .into_iter()
@@ -558,6 +561,33 @@ fn malicious_packages_fail_and_say_why() {
     let md = check_record(id, record, &["--format", "markdown"]);
     let cell = "| critical \\(malicious package\\) |";
     assert!(md.stdout.contains(cell), "{}", md.stdout);
+}
+
+/// Malicious packages can have look-alike letters in the name. OSV compares
+/// them exactly, so they must be looked up as they are.
+#[test]
+fn a_look_alike_nuget_name_is_found() {
+    let id = "MAL-2024-11508";
+    // The second `a` of the name is Cyrillic.
+    let record = r#"{"id":"MAL-2024-11508","summary":"Malicious code","affected":[
+        {"package":{"ecosystem":"NuGet","name":"Gun\u0430.Forms.Net"},"versions":["1.0.0"]}]}"#;
+    let component = from_purl(
+        "Gun\u{430}.Forms.Net",
+        "pkg:nuget/Gun%D0%B0.Forms.Net@1.0.0",
+    );
+    let out = check_record_for(&component, id, record, &["--fail-on", "critical"]);
+    assert_eq!(exit(&out), Exit::Findings);
+    assert!(out.stdout.contains("critical (malicious package)"));
+    assert!(out.stdout.contains(id), "{}", out.stdout);
+}
+
+/// A version of four numbers looks like an IPv4 address, but not next to a
+/// package URL with the same version.
+#[test]
+fn a_name_with_its_version_is_shown() {
+    let component = from_purl("rexml@3.1.7.3", "pkg:gem/rexml@3.1.7.3");
+    let out = check_record_for(&component, "X-1", r#"{"id":"X-1"}"#, &[]);
+    assert!(out.stdout.contains("\nrexml@3.1.7.3 "), "{}", out.stdout);
 }
 
 #[test]
