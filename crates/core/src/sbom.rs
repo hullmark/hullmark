@@ -8,11 +8,13 @@
 
 mod cyclonedx;
 mod graph;
+mod mentions;
 mod read;
 mod spdx;
 mod stream;
 mod summary;
 
+pub use mentions::count_components_with_login;
 pub(crate) use read::names_spdx3;
 pub use read::{
     Limits, MAX_COMPONENTS, MAX_FIELD_LEN, MAX_LIST_ITEMS, MAX_NESTING, MAX_RETAINED_BYTES,
@@ -31,8 +33,8 @@ pub struct Sbom {
     /// Components listed in the SBOM.
     pub components: Vec<Component>,
     /// The product the SBOM is about, if the SBOM names it outside the
-    /// component list (CycloneDX `metadata.component`). SPDX readers leave
-    /// the described package out of `components` instead.
+    /// component list (CycloneDX `metadata.component`). In SPDX it is one of
+    /// `components` instead: see [`Component::is_product`].
     pub product: Option<Product>,
 }
 

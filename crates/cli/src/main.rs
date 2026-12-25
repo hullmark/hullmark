@@ -1,6 +1,6 @@
 //! Command-line entry point for Hullmark.
 
-// Panics if standard error is closed; `stderr::line` does not.
+// `eprintln!` panics if standard error is closed; `stderr::line` does not.
 #![deny(clippy::print_stderr)]
 
 mod check;

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use hullmark_core::file::random;
+use hullmark_core::sbom::count_components_with_login;
 use hullmark_core::{escape_for_terminal, escape_json_for_terminal};
 
 use crate::error::CliError;
@@ -70,6 +71,15 @@ pub fn generate(args: &GenerateArgs, settings: &Settings) -> Result<(), CliError
         stderr::line(format!("warning: {warning}"));
     }
     gaps::report(&args.path, &sbom, quiet);
+    // The SBOM stays as Syft made it: a changed address could name another
+    // package.
+    let logins = count_components_with_login(&bytes).map_err(CliError::ToolOutput)?;
+    if logins > 0 {
+        let have = if logins == 1 { " has" } else { "s have" };
+        stderr::line(format!(
+            "warning: {logins} component{have} an address with a user name or password in the SBOM; remove the user names and passwords before you publish it"
+        ));
+    }
     let Some(output) = &args.output else {
         // The bytes parsed as JSON above. The reader checks that strings
         // are UTF-8 and everything else in JSON is ASCII, so the lossy

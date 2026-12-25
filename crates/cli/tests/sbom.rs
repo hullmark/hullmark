@@ -658,6 +658,44 @@ mod fake_syft {
         );
     }
 
+    /// Lock files can hold a password in an address, and Syft copies it.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn generate_warns_about_passwords_in_the_sbom() {
+        let _serial = SERIAL.lock();
+        let sbom = |components: &str| {
+            let doc = format!(
+                r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{components}]}}"#
+            );
+            format!("echo '{doc}'")
+        };
+        let plain = r#"{"type":"library","name":"a","version":"1.0.0"}"#;
+        let name = r#"{"type":"library","name":"b@https://someone:s3cretpw@h.example/b.tgz"}"#;
+        let encoded = r#"{"type":"library","name":"c","purl":"pkg:npm/c@git%2Bhttps:%2F%2Fsomeone:s3cretpw%40h.example%2Fc.git"}"#;
+        let end = "an address with a user name or password in the SBOM; remove the user names and passwords before you publish it\n";
+        for (components, start) in [
+            (format!("{plain},{name}"), "warning: 1 component has"),
+            (format!("{name},{encoded}"), "warning: 2 components have"),
+        ] {
+            let fake = Fake::new(&sbom(&components));
+            let output = fake.run(&["sbom", "generate", "project", "-o", "s.json", "-q"]);
+            assert_eq!(output.status.code(), Some(0));
+            let err = text(&output.stderr);
+            assert!(err.contains(&format!("{start} {end}")), "{err}");
+            assert!(
+                !err.contains("s3cretpw") && !err.contains("someone"),
+                "{err}"
+            );
+            // The SBOM is not changed.
+            let written = std::fs::read_to_string(fake.dir.path("s.json")).unwrap();
+            assert!(written.contains(&components), "{written}");
+            let output = fake.run(&["sbom", "generate", "project"]);
+            assert!(text(&output.stderr).contains(end));
+        }
+        let output = Fake::new(&sbom(plain)).run(&["sbom", "generate", "project", "-q"]);
+        assert_eq!(text(&output.stderr), "");
+    }
+
     /// A report of `vulns` on a directory must not look clean when the SBOM
     /// lacks dependencies.
     #[test]

@@ -31,9 +31,10 @@ impl VulnReport {
     /// One rule per OSV ID and one result per row; withdrawn records are
     /// left out. `invocations[0].toolExecutionNotifications` holds the
     /// warnings about the SBOM and warns about components that were not
-    /// checked (other than the product the SBOM describes) and an unavailable KEV catalog. Every result points to
-    /// `artifact_uri`, the SBOM file (a relative URI reference, see section
-    /// 3.4.3 of the specification).
+    /// checked (other than the product the SBOM describes) and an
+    /// unavailable KEV catalog. Every result points to `artifact_uri`, the
+    /// SBOM file (a relative URI reference, see section 3.4.3 of the
+    /// specification).
     /// The level is `error` for critical, high and known exploited
     /// records, `warning` for medium and unknown, `note` for low and none.
     /// GitHub's `security-severity` property carries the CVSS v3 score. A

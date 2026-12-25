@@ -117,9 +117,9 @@ Without `--fail-on`, `vulns` exits with 0 when the lookup finished, whatever it 
 | `unknown` | a record with an unknown [severity](#severity), such as those for the Go standard library |
 | `kev` | a record in the KEV catalog |
 
-Components that were skipped or not checked do not change the exit code, unless nothing could be checked. So with `--fail-on`, read the warnings in the log or the report too: a 0 covers only the checked components.
+With `--fail-on`, components that were skipped or not checked do not change the exit code, unless no component could be checked (exit code 2). Read the warnings in the log or the report too: exit code 0 covers only the checked components.
 
-The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails. Records with the level `unknown` reach only the threshold `unknown`. If there are such records and you set `critical`, `high` or `medium` without `unknown`, a line on standard error gives their number, so that you can review them: a warning, also with `--quiet`, if no threshold is reached, and otherwise a note.
+The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails. Records with the level `unknown` reach only the threshold `unknown`. If there are such records and you set `critical`, `high` or `medium` without `unknown`, a line on standard error gives their number, so that you can review them. It is a warning if no threshold is reached, and otherwise a note, which `--quiet` hides.
 
 `--fail-on kev` needs the catalog. If it is unavailable and another threshold is reached, `vulns` exits with 1 and a warning says that KEV could not be checked. If no other threshold is reached and there are records that are not withdrawn, hullmark cannot say that no record is known to be exploited, so it prints the results and then exits with 3 (network or I/O error).
 
@@ -129,7 +129,7 @@ The report is limited to 64 MiB of data in memory. It lists every vulnerability 
 
 ## Warnings
 
-Warnings go to standard error, also with `--quiet`: problems found while reading the SBOM; for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file); components that were not checked (with the count per reason; the product alone gives no warning), values OSV sent that were dropped, the age of cached data in offline mode, the first problem with the cache, problems in the KEV catalog, and an unavailable catalog. Except the components that were not checked, which JSON lists in `not_checked`, they are also in the `warnings` of the JSON output. The ones about the SBOM (problems found while reading it, and projects whose dependencies Syft cannot see) are also in the Markdown and SARIF output.
+Warnings go to standard error, also with `--quiet`: problems found while reading the SBOM; for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file); components that were not checked (with the count per reason; the product alone gives no warning), values OSV sent that were dropped, the age of cached data in offline mode, the first problem with the cache, problems in the KEV catalog, and an unavailable catalog. With `--fail-on`, also records of unknown severity that no threshold counts, and a KEV threshold that could not be checked. Except those about `--fail-on` and about components that were not checked (JSON lists these in `not_checked`), they are also in the `warnings` of the JSON output. The ones about the SBOM (problems found while reading it, and projects whose dependencies Syft cannot see) are also in the Markdown and SARIF output. The table does not contain warnings: `hullmark vulns sbom.json > report.txt` leaves them out of the file.
 
 Problems found while reading the SBOM include:
 
@@ -137,4 +137,4 @@ Problems found while reading the SBOM include:
 - an invalid package URL: the component is listed as not checked, without a package URL;
 - a version that differs from the one in the package URL.
 
-At most 100 of these are shown. A last line gives the number of the others and, if components were skipped, how many in total.
+At most 100 of these are shown. If there are more, a last line gives the number of the others and, if components were skipped, how many in total.

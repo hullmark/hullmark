@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde::de::{self, DeserializeOwned};
 
 use super::graph::{self, Graph};
+use super::mentions::{Mentions, Pattern};
 use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom, SbomFormat, cyclonedx, spdx};
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited};
@@ -343,68 +344,15 @@ pub(crate) fn names_spdx3(bytes: &[u8]) -> Result<bool> {
 #[derive(Deserialize)]
 struct ContextProbe {
     #[serde(rename = "@context")]
-    context: Option<MentionsSpdx>,
+    context: Option<Mentions<Spdx3Url>>,
 }
 
-/// Whether a JSON value contains a string starting with an SPDX 3 URL.
-/// Nothing is stored; nesting is bounded by the parser.
-struct MentionsSpdx(bool);
+/// A string starting with an SPDX 3 URL.
+struct Spdx3Url;
 
-impl<'de> Deserialize<'de> for MentionsSpdx {
-    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(MentionsSpdxVisitor)
-    }
-}
-
-struct MentionsSpdxVisitor;
-
-impl<'de> de::Visitor<'de> for MentionsSpdxVisitor {
-    type Value = MentionsSpdx;
-
-    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("any JSON value")
-    }
-
-    fn visit_str<E: de::Error>(self, text: &str) -> Result<MentionsSpdx, E> {
-        let spdx = text.starts_with("https://spdx.org/rdf/3.")
-            || text.starts_with("http://spdx.org/rdf/3.");
-        Ok(MentionsSpdx(spdx))
-    }
-
-    fn visit_bool<E: de::Error>(self, _: bool) -> Result<MentionsSpdx, E> {
-        Ok(MentionsSpdx(false))
-    }
-
-    fn visit_i64<E: de::Error>(self, _: i64) -> Result<MentionsSpdx, E> {
-        Ok(MentionsSpdx(false))
-    }
-
-    fn visit_u64<E: de::Error>(self, _: u64) -> Result<MentionsSpdx, E> {
-        Ok(MentionsSpdx(false))
-    }
-
-    fn visit_f64<E: de::Error>(self, _: f64) -> Result<MentionsSpdx, E> {
-        Ok(MentionsSpdx(false))
-    }
-
-    fn visit_unit<E: de::Error>(self) -> Result<MentionsSpdx, E> {
-        Ok(MentionsSpdx(false))
-    }
-
-    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<MentionsSpdx, A::Error> {
-        let mut found = false;
-        while let Some(MentionsSpdx(item)) = seq.next_element()? {
-            found |= item;
-        }
-        Ok(MentionsSpdx(found))
-    }
-
-    fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<MentionsSpdx, A::Error> {
-        let mut found = false;
-        while let Some((de::IgnoredAny, MentionsSpdx(value))) = map.next_entry()? {
-            found |= value;
-        }
-        Ok(MentionsSpdx(found))
+impl Pattern for Spdx3Url {
+    fn matches(text: &str) -> bool {
+        text.starts_with("https://spdx.org/rdf/3.") || text.starts_with("http://spdx.org/rdf/3.")
     }
 }
 
