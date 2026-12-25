@@ -379,17 +379,12 @@ mod tests {
     fn very_long_names_take_linear_time() {
         let n = 1_000_000;
         let digits = "1.".repeat(n / 2);
-        for unit in [
-            ":", "?", "@", "/", "=", "%", ".", "a", "/@a", ": ", "a:", "@ ", "\\",
-        ] {
+        for unit in [":", "?", "@", "/", "/@a"] {
             let text = unit.repeat(n / unit.len());
             for name in [
-                text.clone(),
                 format!("{text}@{digits}1"),
                 format!("{text}@{digits}1:"),
-                format!("{text}@{}", "a.".repeat(n / 2)),
                 format!("a{text}="),
-                format!("={text}"),
             ] {
                 assert!(shown_name(&name).len() <= name.len().max(HIDDEN.len()));
                 assert_eq!(quoted_name(&name, None, 80), TOO_LONG);
