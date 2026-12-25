@@ -24,7 +24,7 @@ hullmark init [--dir DIR] [--contact URI] [--policy-url URL] [--canonical URL]
 | `--force` | Replace existing files. |
 | `--dry-run` | Show what would change as a diff and write nothing. |
 
-The global `--format` option does not apply.
+The global `--format` option does not change the output; `--format sarif` is an error (exit code 2).
 
 ## Example
 

@@ -1,6 +1,6 @@
 # Rule schema
 
-Rules are the readiness checklist of `hullmark`: questions the user answers
+Rules are the readiness checklist of Hullmark: questions the user answers
 and automatic checks of a repository. They are data in TOML files, not code.
 Each rule names the parts of Regulation (EU) 2024/2847 (the Cyber Resilience
 Act, CRA) it is based on and the source its content comes from.
@@ -131,7 +131,7 @@ it is loaded, rather than escaped when it is shown: rule text ends up in
 terminals, CI logs, Markdown reports and generated documents, and a rejected
 file shows the problem at once instead of being rendered differently by each
 output format. Reports still escape rule text: override files are not part
-of hullmark and are treated as untrusted input.
+of Hullmark and are treated as untrusted input.
 
 ### `applies_if`
 
@@ -210,7 +210,7 @@ file named `security.txt` must also pass the format checks of RFC 9116 (an
 `sbom` reads a file of at most 50 MiB like `hullmark sbom inspect`
 (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3), and the file must list
 at least one component besides the product itself. An SBOM in a format that
-hullmark recognises but does not read also passes, and the report says that
+Hullmark recognises but does not read also passes, and the report says that
 its content was not checked: CycloneDX XML (by the root element `bom` and its
 namespace), CycloneDX JSON of other versions (by `bomFormat` and
 `specVersion`), SPDX tag-value, and SPDX 3 JSON-LD (by `@context`). If several
@@ -251,7 +251,6 @@ after a paragraph, a lettered `point` (`"a"` to `"z"`). For example,
 - `retrieved`: the date the source was read, as a TOML date
   (`retrieved = 2026-12-01`) or a string (`retrieved = "2026-12-01"`), from
   the year 2000 on. In override files it must not be later than tomorrow
-  (UTC, by the system clock; the browser build has no clock and does not
-  check this). Built-in rules are not checked against the clock when they
-  are loaded, so that a wrong system clock cannot stop `hullmark`; our
-  tests check their dates instead.
+  (UTC, by the system clock). Built-in rules are not checked against the
+  clock when they are loaded, so that a wrong system clock cannot stop
+  `hullmark`; our tests check their dates instead.

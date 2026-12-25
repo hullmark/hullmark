@@ -1,6 +1,6 @@
 # `hullmark check`
 
-Run the CRA readiness checklist for a project: answer the questions about your product, let hullmark check a few files in the project, and get a score, the gaps and what to do about them, with references to Regulation (EU) 2024/2847 (the Cyber Resilience Act).
+Run the CRA readiness checklist for a project: answer the questions about your product, let Hullmark check a few files in the project, and get a score, the gaps and what to do about them, with references to Regulation (EU) 2024/2847 (the Cyber Resilience Act).
 
 The checklist helps you prepare and supports self-assessment. It is not legal advice, and the report does not by itself show that a product meets the Regulation. The report says so at the beginning and at the end.
 
@@ -13,7 +13,7 @@ hullmark check [DIR] [--answers FILE] [--init-answers FILE] [-o FILE | --no-outp
 |---|---|
 | `DIR` | Project directory whose files are checked (default: the current directory). |
 | `--answers FILE` | Read the answers from a file instead of asking. Use this in CI. |
-| `--init-answers FILE` | Write a template answers file with every question, its answers and `unsure` everywhere, then stop. |
+| `--init-answers FILE` | Write a template answers file with every question and its possible answers, all set to `unsure`, then stop. |
 | `-o, --output FILE` | Write the Markdown report to FILE (default: `CRA-READINESS.md` in the current directory). It must not be the answers file. |
 | `--no-output` | Do not write the Markdown report. |
 | `--force` | Replace existing files (the report or the template). Without it, an existing file is an error and nothing is written. |
@@ -25,6 +25,8 @@ The report is printed to standard output as text, or as Markdown with `--format 
 ## Questions
 
 Without `--answers`, `check` asks the questions in the terminal, scope questions first, and skips questions that no longer apply. Type the number (or the id) of an answer; Enter skips a question; end of input (Ctrl-D) stops asking. If standard input is not a terminal and `--answers` is not given, `check` stops with exit code 2 instead of waiting, so a CI job cannot hang.
+
+The answers you type are not saved for the next run. To keep them, use an answers file.
 
 ## Answers file
 
@@ -45,6 +47,8 @@ The file is read as untrusted input: at most 256 KiB, UTF-8 TOML. An unknown que
 
 ## Score
 
+The report shows, for example, "Score: 4 of 30 applicable rules met (13%)": 30 scored rules apply given your answers, and 4 of them are met.
+
 Rules are scored if they are automatic checks or questions about an obligation (questions with `met_by` in the rule schema). Scope and category questions are not scored; the report lists their answers. Most scope questions decide which rules apply. The questions about open-source software stewards, remote data processing, enterprise size and the category (important or critical product) do not change the score.
 
 Some answers come with a note, which the report prints right after the score:
@@ -54,11 +58,11 @@ Some answers come with a note, which the report prints right after the score:
 
 How the score is counted:
 
-- **Y**, the applicable rules: scored rules that apply given your answers. Rules that do not apply are counted separately.
-- **X**, the met rules: checks that pass, and questions whose answer is one of the answers that count as met. For the built-in rules that is "Yes"; for the support period, a documented period that matches the expected time of use (at least five years, or shorter for a shorter expected use). An answer that a requirement, or a part of it, does not apply counts only if the risk assessment question is answered "Yes"; otherwise it is a gap that says so. "Partly", "No", "Planned", "Not sure yet" and unanswered questions are gaps.
+- **Applicable**: scored rules that apply given your answers. Rules that do not apply are counted separately.
+- **Met**: checks that pass, and questions whose answer is one of the answers that count as met. For the built-in rules that is "Yes"; for the support period, a documented period that matches the expected time of use (at least five years, or shorter for a shorter expected use). An answer that a requirement, or a part of it, does not apply counts only if the risk assessment question is answered "Yes"; otherwise it is a gap that says so. "Partly", "No", "Planned", "Not sure yet" and unanswered questions are gaps.
 - **May apply**: scored rules whose applicability depends on unanswered scope questions are listed separately.
 
-The report shows "X of Y applicable rules met (P%)". The percentage P is X divided by Y plus the rules that may apply, rounded down, so unanswered scope questions cannot raise it; when no scored rule applies or may apply, the report says so instead of a score, and `--fail-under` counts it as 100. `--fail-under N` compares P with N. Gaps are sorted by severity (high first), then by id.
+The percentage is the number of met rules divided by the number of applicable rules plus those that may apply, rounded down. Unanswered scope questions therefore cannot raise it. `--fail-under N` compares the percentage with N. If no scored rule applies or may apply, the report says so instead of showing a score, and `--fail-under` counts it as 100. Gaps are sorted by severity (high first), then by id.
 
 ## Automatic checks
 
@@ -78,9 +82,9 @@ A file counts only if:
 - a `security.txt` passes the format checks of RFC 9116. An `Expires` more than a year ahead and an OpenPGP signature (not checked) are only warnings.
 - an SBOM can be read by [`sbom inspect`](sbom.md) (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3) and lists at least one component besides the product itself. The check does not tell whether the SBOM covers at least the top-level dependencies, as Annex I Part II(1) asks, or is up to date; the report says "completeness not checked". A product without any dependencies stays a gap here.
 
-An SBOM in a format that hullmark recognises but does not read also counts: CycloneDX XML, CycloneDX JSON of other versions, SPDX tag-value and SPDX 3 JSON-LD. The report then says "content not checked" and names a format to export it to. The check does not notice if such an SBOM lists no components or, for XML and tag-value, is broken.
+An SBOM in a format that Hullmark recognises but does not read also counts: CycloneDX XML, CycloneDX JSON of other versions, SPDX tag-value and SPDX 3 JSON-LD. The report then says "content not checked" and names a format to export it to. The check does not notice if such an SBOM lists no components or, for XML and tag-value, is broken.
 
-If there are several SBOM files, one that counts is enough. If none does, the report gives only the problem of the file that is closest to counting. A link that leads outside the project is then not mentioned if another file is closer.
+If there are several SBOM files, one that counts is enough. If none does, the report gives only the problem of the file that is closest to counting.
 
 The update mechanism and the length of the support period cannot be seen in the files; they are questions.
 
