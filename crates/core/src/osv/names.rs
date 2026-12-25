@@ -181,10 +181,10 @@ fn is_mark(c: char) -> bool {
 /// and `-` in at least two parts joined by `.`, the last not a number, so no
 /// IP address.
 pub(crate) fn is_host(part: &str) -> bool {
-    let labels: Vec<&str> = part.split('.').collect();
-    labels.len() > 1
-        && (labels.iter()).all(|label| {
-            !label.is_empty() && (label.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
-        && !(labels.last()).is_some_and(|l| l.bytes().all(|b| b.is_ascii_digit()))
+    let is_label = |label: &str| {
+        !label.is_empty() && (label.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
+    part.contains('.')
+        && part.split('.').all(is_label)
+        && !(part.rsplit('.').next()).is_some_and(|l| l.bytes().all(|b| b.is_ascii_digit()))
 }

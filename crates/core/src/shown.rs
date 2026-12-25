@@ -8,12 +8,19 @@
 //! except in warnings. The results are not escaped.
 
 use crate::osv::names::{is_host, is_plain, is_published_name};
+use std::net::Ipv4Addr;
+
 use crate::purl::Purl;
+use crate::sbom::MAX_FIELD_LEN;
 use crate::sbom::{Ecosystem, is_unknown_version};
 use crate::text::snippet;
 
 /// Shown instead of a name of which nothing is left.
 const HIDDEN: &str = "(name not shown: it is a path or an address)";
+
+/// Shown in warnings instead of a name over [`MAX_FIELD_LEN`], which no
+/// component keeps.
+const TOO_LONG: &str = "(name not shown: it is too long)";
 
 /// First parts of absolute paths, in lowercase. Some tools drop the leading
 /// `/` (Syft names a local Swift package `Users/name/lib`).
@@ -75,7 +82,7 @@ pub fn shown_version(version: &str) -> Option<&str> {
 pub(crate) fn component_name<'a>(name: &'a str, purl: Option<&Purl>) -> &'a str {
     let shown = shown_name(name);
     let local = purl.is_some_and(|p| !is_published_name(p, &Ecosystem::from_purl_type(p.ty())));
-    if local && shown == name && !name.starts_with('@') {
+    if local && shown == name && !is_scoped(name) {
         return last_part(shown);
     }
     shown
@@ -115,7 +122,17 @@ pub(crate) fn without_qualifiers(purl: &Purl) -> String {
 
 /// [`component_name`], shortened to `max_chars` and escaped for the terminal.
 pub(crate) fn quoted_name(name: &str, purl: Option<&Purl>, max_chars: usize) -> String {
+    if name.len() > MAX_FIELD_LEN {
+        return TOO_LONG.to_owned();
+    }
     snippet(component_name(name, purl), max_chars)
+}
+
+/// Whether `text` starts with an npm scope and a name: `@scope/name`. pnpm
+/// names can start with `@user:password@host` or `@token@host`.
+fn is_scoped(text: &str) -> bool {
+    (text.strip_prefix('@').and_then(|t| t.split_once('/')))
+        .is_some_and(|(scope, name)| is_plain(scope) && !name.is_empty())
 }
 
 fn last_part(path: &str) -> &str {
@@ -126,47 +143,68 @@ fn last_part(path: &str) -> &str {
 }
 
 /// The index where an address or a path after a name starts in `text`:
+/// - `//` at the start;
 /// - `scheme:` before `/`, `\`, `~`, `./` or `../`, also a drive letter;
 /// - `/` after a space, `(`, `=` or `#`;
-/// - `@`, unless it starts a scope or a version follows (`lib@1.0`); if a
-///   host follows, what is before the `@` can be a token and belongs to the
-///   address;
-/// - `user:password@`, with or without a scheme, unless a version follows the
-///   last `@` (`org.slf4j:slf4j-api@1.7.36`);
+/// - `@`, unless it starts a scope or a version follows (`lib@1.0`);
+/// - `user:password@`, unless a version follows the last `@`
+///   (`org.slf4j:slf4j-api@1.7.36`);
 /// - `?` before a query (`?token=...`);
 /// - a percent-encoded character, which can hide any of these.
+///
+/// If a host follows the `@`, what is before it can be a user name or a token
+/// and belongs to the address.
+///
+/// The time is linear in the length of `text`: what needs the rest of the
+/// text is found once, before the loop, or ends it.
 fn address_start(text: &str) -> Option<usize> {
     let is_scheme = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
     let is_path = |rest: &str| {
         rest.starts_with(['/', '\\', '~']) || rest.starts_with("./") || rest.starts_with("../")
     };
+    // Where the user name or token before a host starts. It has no `/`:
+    // `actions/checkout@some.branch`.
+    let user_start = |before: &str| {
+        let start = before.rfind([' ', '(', '=', '#']).map_or(0, |i| i + 1);
+        if before[start..].contains('/') {
+            before.len()
+        } else {
+            start
+        }
+    };
+    if text.starts_with("//") {
+        return Some(0);
+    }
+    let last_equals = text.rfind('=').unwrap_or(0);
     let last_at = text.rfind('@').unwrap_or(0);
+    let after_last_at = text.get(last_at + 1..).unwrap_or_default();
+    let version_is_last = is_version(after_last_at);
+    let host_is_last = starts_with_host(after_last_at);
     for (i, c) in text.char_indices() {
         let (before, rest) = (&text[..i], &text[i + c.len_utf8()..]);
         let found = match c {
             ':' if is_path(rest) => return Some(before.trim_end_matches(is_scheme).len()),
             ':' if rest.starts_with(char::is_whitespace) => false,
-            ':' => i < last_at && !is_version(&text[last_at + 1..]),
+            ':' if i < last_at && !version_is_last => {
+                return Some(if host_is_last { user_start(before) } else { i });
+            }
             '/' => {
                 before.ends_with([' ', '(', '=', '#'])
                     && rest.starts_with(|c: char| !c.is_whitespace())
             }
-            '@' if before.is_empty() || before.ends_with('/') => false,
+            '@' if i == 0 => !is_scoped(text),
+            '@' if before.ends_with('/') && is_scoped(&text[i..]) => false,
             '@' if rest.starts_with(char::is_whitespace) => false,
+            // A version has no `@`, so this is the last one.
+            '@' if i == last_at && version_is_last => false,
             '@' => {
-                let host = rest.split(['/', ':', '?', '#', ' ']).next();
-                if !is_version(rest) && host.is_some_and(is_host) {
-                    // A token has no `/`: `actions/checkout@some.branch`.
-                    let user = before.rfind([' ', '(', '=', '#']).map_or(0, |i| i + 1);
-                    return Some(if before[user..].contains('/') {
-                        i
-                    } else {
-                        user
-                    });
-                }
-                !is_version(rest)
+                return Some(if starts_with_host(rest) {
+                    user_start(before)
+                } else {
+                    i
+                });
             }
-            '?' => rest.contains('='),
+            '?' => i < last_equals,
             '%' => (rest.as_bytes().get(..2)).is_some_and(|h| h.iter().all(u8::is_ascii_hexdigit)),
             _ => false,
         };
@@ -177,21 +215,34 @@ fn address_start(text: &str) -> Option<usize> {
     None
 }
 
+/// Whether `text` after `@` starts with a host: a name with a domain,
+/// `localhost`, an IPv4 address, or any name with a port.
+fn starts_with_host(text: &str) -> bool {
+    let end = text
+        .find(['/', ':', '?', '#', ' ', '@'])
+        .unwrap_or(text.len());
+    let (host, rest) = text.split_at(end);
+    let port = rest.strip_prefix(':').is_some_and(|rest| {
+        let end = rest.find(['/', '?', '#', ' ', '@']).unwrap_or(rest.len());
+        rest[..end].parse::<u16>().is_ok()
+    });
+    is_host(host)
+        || host.eq_ignore_ascii_case("localhost")
+        || host.parse::<Ipv4Addr>().is_ok()
+        || (port && is_plain(host))
+}
+
 /// Whether `text` after a name and `@` is a version, such as `v4`,
 /// `1.0.0-rc.1` or `1.0.Final`, not a host such as `163.com` or `10.0.0.5`.
 fn is_version(text: &str) -> bool {
-    let starts_with_digit = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
-    let is_number = |s: &&str| s.bytes().all(|b| b.is_ascii_digit());
-    let parts: Vec<&str> = text.strip_prefix('v').unwrap_or(text).split('.').collect();
-    let numbered = match parts.as_slice() {
-        [major] => starts_with_digit(major),
-        [major, minor, ..] => {
-            starts_with_digit(major) && is_number(major) && starts_with_digit(minor)
-        }
-        [] => false,
+    let is_number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let mut parts = text.strip_prefix('v').unwrap_or(text).split('.');
+    let major = parts.next().unwrap_or_default();
+    let numbered = match parts.next() {
+        None => major.split(['-', '+']).next().is_some_and(is_number),
+        Some(minor) => is_number(major) && minor.starts_with(|c: char| c.is_ascii_digit()),
     };
-    let is_ip = parts.len() == 4 && parts.iter().all(is_number);
-    numbered && !is_ip && is_plain(text)
+    numbered && is_plain(text) && text.parse::<Ipv4Addr>().is_err()
 }
 
 #[cfg(test)]
@@ -216,6 +267,7 @@ mod tests {
             "lodash@4.17.20",
             "@babel/core@7.0.0-beta.1+build.5",
             "actions/checkout@v4",
+            "actions/checkout@v4-beta",
             "github/codeql-action/init",
             "gitlab.com/group/sub-group/lib",
             "gopkg.in/yaml.v3",
@@ -223,6 +275,7 @@ mod tests {
             "k8s.io/api",
             "com.squareup.okhttp3:okhttp",
             "org.slf4j:slf4j-api@1.7.36",
+            "EnterpriseLibrary@6.0.1304.0",
             "org.hibernate:hibernate-core@5.6.0.Final",
             "Foo: a library",
             "group/@scope/name",
@@ -258,6 +311,7 @@ mod tests {
             ("lib@s3cretpw@h.example", "lib"),
             ("@acme/lib@s3cretpw@h.example/x", "@acme/lib"),
             ("lib@0s3cretpw@h.example", "lib"),
+            ("lib@0s3cretpw", "lib"),
             ("s3cretpw@h.example", HIDDEN),
             ("ghp_s3cretpw@github.com/acme/x", HIDDEN),
             ("lib s3cretpw@github.com/acme/x", "lib"),
@@ -272,14 +326,29 @@ mod tests {
             ("Users/someone/lib", "lib"),
             ("HOME/someone/src/lib", "lib"),
             ("Volumes/someone/lib", "lib"),
-            ("someone:s3cretpw@163.example", "someone"),
-            ("someone:s3cretpw@10.0.0.5", "someone"),
-            ("someone:s3cret@1.0@h.example", "someone"),
+            ("someone:s3cretpw@163.example", HIDDEN),
+            ("someone:s3cretpw@10.0.0.5", HIDDEN),
+            ("someone:s3cret@1.0@h.example", HIDDEN),
+            ("someone:s3cretpw@localhost/x@1.0.0", HIDDEN),
+            ("someone:s3cretpw@10.0.0.5:8080/x@1.0", HIDDEN),
+            ("s3cretpw@localhost/x", HIDDEN),
+            ("s3cretpw@10.0.0.5", HIDDEN),
+            ("s3cretpw@buildhost:8080/x", HIDDEN),
+            ("s3cretpw@h.example@1.0.0", HIDDEN),
+            ("//s3cretpw@h.example/x", HIDDEN),
+            ("//someone:s3cretpw@h.example", HIDDEN),
+            // pnpm 6, and what is left when Syft splits it at the last `@`.
+            ("@someone:s3cretpw@npm.example.com/x", HIDDEN),
+            ("@s3cretpw@npm.example.com/b.tgz", HIDDEN),
+            ("@someone:s3cretpw", HIDDEN),
+            ("@s3cretpw", HIDDEN),
+            ("acme/@s3cretpw", "acme"),
+            ("debian@sha256:244fd4", "debian"),
             ("s3cretpw@163.example", HIDDEN),
             // Known: an e-mail address cannot be told from `token@host`.
             ("Foo: a library by a@b.example", "Foo: a library by"),
             ("someone%3As3cretpw%40h.example", "someone"),
-            ("lib someone:s3cretpw@h.example/lib", "lib someone"),
+            ("lib someone:s3cretpw@h.example/lib", "lib"),
             ("https://someone:s3cretpw@h.example/lib", HIDDEN),
             ("file:/opt/someone/lib", HIDDEN),
             ("C:\\Users\\someone\\lib", HIDDEN),
@@ -289,6 +358,42 @@ mod tests {
             ("../someone/lib", "lib"),
         ] {
             assert_eq!(shown_name(name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn local_names_keep_only_a_real_scope() {
+        let purl = Purl::parse("pkg:npm/packages/ui@1.0.0").unwrap();
+        for (name, expected) in [
+            ("packages/ui", "ui"),
+            ("@acme/ui", "@acme/ui"),
+            ("@someone:s3cretpw", HIDDEN),
+            ("@s3cretpw", HIDDEN),
+        ] {
+            assert_eq!(component_name(name, Some(&purl)), expected, "{name}");
+        }
+    }
+
+    /// Quadratic time would keep this test running for hours.
+    #[test]
+    fn very_long_names_take_linear_time() {
+        let n = 1_000_000;
+        let digits = "1.".repeat(n / 2);
+        for unit in [
+            ":", "?", "@", "/", "=", "%", ".", "a", "/@a", ": ", "a:", "@ ", "\\",
+        ] {
+            let text = unit.repeat(n / unit.len());
+            for name in [
+                text.clone(),
+                format!("{text}@{digits}1"),
+                format!("{text}@{digits}1:"),
+                format!("{text}@{}", "a.".repeat(n / 2)),
+                format!("a{text}="),
+                format!("={text}"),
+            ] {
+                assert!(shown_name(&name).len() <= name.len().max(HIDDEN.len()));
+                assert_eq!(quoted_name(&name, None, 80), TOO_LONG);
+            }
         }
     }
 
