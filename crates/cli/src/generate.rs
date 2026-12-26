@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use hullmark_core::file::random;
+use hullmark_core::sbom::count_components_with_login;
 use hullmark_core::{escape_for_terminal, escape_json_for_terminal};
 
 use crate::error::CliError;
 use crate::gaps;
 use crate::sbom::{SizeArg, emit};
 use crate::settings::{Settings, Verbosity};
+use crate::stderr;
 use crate::syft;
 
 #[derive(Debug, Args)]
@@ -37,7 +39,16 @@ pub struct GenerateArgs {
 pub fn generate(args: &GenerateArgs, settings: &Settings) -> Result<(), CliError> {
     match fs::metadata(&args.path) {
         Ok(meta) if meta.is_dir() => {}
-        _ => return Err(CliError::NotADirectory(args.path.clone())),
+        Ok(_) => return Err(CliError::NotADirectory(args.path.clone())),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Err(CliError::NoSuchDirectory(args.path.clone()));
+        }
+        Err(source) => {
+            return Err(CliError::Core(hullmark_core::Error::Io {
+                path: args.path.clone(),
+                source,
+            }));
+        }
     }
     // Checked before Syft runs, which can take minutes.
     if let Some(output) = &args.output {
@@ -55,13 +66,27 @@ pub fn generate(args: &GenerateArgs, settings: &Settings) -> Result<(), CliError
     // Check that the result is an SBOM we can read before writing it.
     let (sbom, warnings) = syft::read(&bytes, &limits)?;
     let quiet = settings.verbosity == Verbosity::Quiet;
-    if !quiet {
-        // Warning texts are escaped by the reader and start with fixed text.
-        for warning in &warnings {
-            eprintln!("warning: {warning}");
-        }
+    // Warning texts are escaped by the reader and start with fixed text.
+    for warning in &warnings {
+        stderr::line(format!("warning: {warning}"));
     }
     gaps::report(&args.path, &sbom, quiet);
+    // The SBOM stays as Syft made it: a changed address could name another
+    // package.
+    match count_components_with_login(&bytes) {
+        Ok(0) => {}
+        Ok(n) => {
+            let have = if n == 1 { " has" } else { "s have" };
+            stderr::line(format!(
+                "warning: {n} component{have} an address with a user name, password or token; remove these from the SBOM before you publish it"
+            ));
+        }
+        // It reads fields that the SBOM reader skips, such as a number that
+        // is out of range. That is no reason to withhold the SBOM.
+        Err(_) => stderr::line(
+            "warning: the SBOM could not be searched for passwords in addresses; look for them before you publish it",
+        ),
+    }
     let Some(output) = &args.output else {
         // The bytes parsed as JSON above. The reader checks that strings
         // are UTF-8 and everything else in JSON is ASCII, so the lossy
@@ -74,10 +99,10 @@ pub fn generate(args: &GenerateArgs, settings: &Settings) -> Result<(), CliError
     if !quiet {
         let n = sbom.components.len();
         let s = if n == 1 { "" } else { "s" };
-        eprintln!(
+        stderr::line(format!(
             "wrote {n} component{s} to {}",
             escape_for_terminal(&output.display().to_string())
-        );
+        ));
     }
     Ok(())
 }

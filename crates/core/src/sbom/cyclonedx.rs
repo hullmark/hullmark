@@ -253,12 +253,15 @@ impl<'de> Visitor<'de> for ProductParts<'_> {
                 (MetadataField::Components, true) => {
                     seen.check(key as usize, &METADATA_FIELDS)?;
                     let start = self.builder.len();
+                    let skipped = self.builder.product_skipped;
                     map.next_value_seed(OrNull(ComponentList {
                         builder: &mut *self.builder,
                         product: self.product,
                         depth: 1,
                     }))?;
                     self.builder.product_parts = start..self.builder.len();
+                    // A part is never the product, also if it was skipped.
+                    self.builder.product_skipped = skipped;
                 }
                 _ => {
                     map.next_value::<IgnoredAny>()?;
@@ -409,6 +412,7 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
             }
         }
         if ty.as_deref() == Some("file") {
+            self.builder.skip(raw.key.as_deref());
             return Ok(());
         }
         if let (Some(product), Some(purl)) = (self.product, &raw.purl)
@@ -422,7 +426,7 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
         }
         if let (Some(group), Some(name)) = (group, &mut raw.name)
             && !group.is_empty()
-            && !name.is_empty()
+            && !name.trim().is_empty()
         {
             *name = format!("{group}/{name}");
         }

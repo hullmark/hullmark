@@ -541,12 +541,13 @@ fn only_the_first_component_with_the_product_id_is_skipped() {
     let (warnings, report, sent) = run_document(&json);
     assert_eq!(
         warnings,
-        [
-            "the described package `my-app` is treated as the product and not checked",
-            "2 packages share the SPDXID of the product and are checked"
-        ]
+        ["2 other packages share the SPDXID of the product; they are not treated as the product"]
     );
     assert_eq!(report.checked, 2);
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].reason, SkipReason::Product);
+    // The package describes the product: no doubt that it is the product.
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     assert!(sent.contains("pkg:npm/lodash@4.17.21") && sent.contains("pkg:npm/zod@3.0.0"));
     assert!(!sent.contains("my-app"), "{sent}");
 }

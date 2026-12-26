@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde::de::{self, DeserializeOwned};
 
 use super::graph::{self, Graph};
+use super::mentions::{Mentions, Pattern};
 use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom, SbomFormat, cyclonedx, spdx};
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited};
@@ -64,12 +65,12 @@ pub const MAX_LIST_ITEMS: usize = 64;
 pub const REFERENCES_PER_COMPONENT: usize = 10;
 
 /// Maximum length in bytes of a name, version, license or hash value.
-/// Longer values are dropped with a warning; a component whose name is
-/// longer is skipped.
+/// Longer values are dropped with a warning; a longer name is treated like a
+/// missing one.
 pub const MAX_FIELD_LEN: usize = 4096;
 
-/// Maximum number of warnings returned; further ones are counted in a
-/// final warning.
+/// Maximum number of warnings about single components. Up to three more sum
+/// up: one counts the warnings beyond the limit and all skipped components.
 pub const MAX_WARNINGS: usize = 100;
 
 /// Characters of untrusted text quoted in warnings and errors.
@@ -198,9 +199,10 @@ impl Sbom {
     /// supported. Unknown fields are ignored. The parts of a CycloneDX
     /// product (`metadata.component.components`) are components too, except
     /// those with the product's own package URL (qualifiers and subpath
-    /// aside), unless they state another version. Components that cannot be
-    /// used (no name, name too long) are skipped and invalid package URLs,
-    /// versions, licenses and hashes are dropped; each such problem gives a
+    /// aside), unless they state another version. A component whose name
+    /// is missing or too long is named after its package URL; if that is
+    /// missing or invalid too, it is skipped. Invalid package URLs,
+    /// versions, licenses and hashes are dropped. Each such problem gives a
     /// [`Warning`]. The result is sorted with [`Sbom::sort`].
     ///
     /// Direct dependencies are those the SBOM's subject (CycloneDX
@@ -303,8 +305,7 @@ impl Sbom {
                 });
             }
         };
-        let (mut sbom, warnings) = builder.finish();
-        sbom.format = Some(format);
+        let (mut sbom, warnings) = builder.finish(format);
         sbom.product = product;
         Ok((sbom, warnings))
     }
@@ -343,68 +344,15 @@ pub(crate) fn names_spdx3(bytes: &[u8]) -> Result<bool> {
 #[derive(Deserialize)]
 struct ContextProbe {
     #[serde(rename = "@context")]
-    context: Option<MentionsSpdx>,
+    context: Option<Mentions<Spdx3Url>>,
 }
 
-/// Whether a JSON value contains a string starting with an SPDX 3 URL.
-/// Nothing is stored; nesting is bounded by the parser.
-struct MentionsSpdx(bool);
+/// A string starting with an SPDX 3 URL.
+struct Spdx3Url;
 
-impl<'de> Deserialize<'de> for MentionsSpdx {
-    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(MentionsSpdxVisitor)
-    }
-}
-
-struct MentionsSpdxVisitor;
-
-impl<'de> de::Visitor<'de> for MentionsSpdxVisitor {
-    type Value = MentionsSpdx;
-
-    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("any JSON value")
-    }
-
-    fn visit_str<E: de::Error>(self, text: &str) -> Result<MentionsSpdx, E> {
-        let spdx = text.starts_with("https://spdx.org/rdf/3.")
-            || text.starts_with("http://spdx.org/rdf/3.");
-        Ok(MentionsSpdx(spdx))
-    }
-
-    fn visit_bool<E: de::Error>(self, _: bool) -> Result<MentionsSpdx, E> {
-        Ok(MentionsSpdx(false))
-    }
-
-    fn visit_i64<E: de::Error>(self, _: i64) -> Result<MentionsSpdx, E> {
-        Ok(MentionsSpdx(false))
-    }
-
-    fn visit_u64<E: de::Error>(self, _: u64) -> Result<MentionsSpdx, E> {
-        Ok(MentionsSpdx(false))
-    }
-
-    fn visit_f64<E: de::Error>(self, _: f64) -> Result<MentionsSpdx, E> {
-        Ok(MentionsSpdx(false))
-    }
-
-    fn visit_unit<E: de::Error>(self) -> Result<MentionsSpdx, E> {
-        Ok(MentionsSpdx(false))
-    }
-
-    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<MentionsSpdx, A::Error> {
-        let mut found = false;
-        while let Some(MentionsSpdx(item)) = seq.next_element()? {
-            found |= item;
-        }
-        Ok(MentionsSpdx(found))
-    }
-
-    fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<MentionsSpdx, A::Error> {
-        let mut found = false;
-        while let Some((de::IgnoredAny, MentionsSpdx(value))) = map.next_entry()? {
-            found |= value;
-        }
-        Ok(MentionsSpdx(found))
+impl Pattern for Spdx3Url {
+    fn matches(text: &str) -> bool {
+        text.starts_with("https://spdx.org/rdf/3.") || text.starts_with("http://spdx.org/rdf/3.")
     }
 }
 
@@ -471,12 +419,16 @@ pub(super) struct Builder {
     components: Vec<Component>,
     /// The key of each component, in the same order.
     keys: Vec<Option<String>>,
-    /// The key of the product (CycloneDX `metadata.component.bom-ref`): the
+    /// The key of the product (CycloneDX `metadata.component.bom-ref`, the
+    /// SPDXID of the only package an SPDX document describes): the
     /// first component with this key is marked [`Component::is_product`].
     pub(super) product_key: Option<String>,
     /// Which `components` are parts of the product (CycloneDX
     /// `metadata.component.components`): they are never the product.
     pub(super) product_parts: Range<usize>,
+    /// Whether an element with the product's key was skipped. Then no later
+    /// one with this key is the product: it would not be checked.
+    pub(super) product_skipped: bool,
     /// Keys of direct dependencies; empty if the SBOM does not say.
     direct_keys: BTreeSet<String>,
     /// The graph between components, if it is read (see [`graph`]).
@@ -485,6 +437,8 @@ pub(super) struct Builder {
     retained: usize,
     warnings: Vec<Warning>,
     suppressed: usize,
+    /// Components left out because nothing identifies them.
+    skipped: usize,
     elements: usize,
     references: usize,
     /// Bytes charged for the graph, returned if it is dropped.
@@ -502,11 +456,13 @@ impl Builder {
             keys: Vec::new(),
             product_key: None,
             product_parts: 0..0,
+            product_skipped: false,
             direct_keys: BTreeSet::new(),
             graph: None,
             retained: 0,
             warnings: Vec::new(),
             suppressed: 0,
+            skipped: 0,
             elements: 0,
             references: 0,
             graph_charged: 0,
@@ -687,24 +643,43 @@ impl Builder {
         }
     }
 
+    /// Notes that the element with the key `key` is not a component.
+    pub fn skip(&mut self, key: Option<&str>) {
+        self.product_skipped |= key.is_some() && key == self.product_key.as_deref();
+    }
+
     /// Validates and adds a component; problems give warnings.
     ///
     /// Fails with [`Error::SbomTooLarge`] (through [`Builder::fail`]) if the
     /// component does not fit in the memory budget.
     pub fn add<E: de::Error>(&mut self, raw: RawComponent) -> Result<(), E> {
-        let Some(name) = raw.name.filter(|n| !n.trim().is_empty()) else {
-            self.warn("skipped a component without a name".to_owned());
-            return Ok(());
-        };
         let purl = (raw.purl.filter(|p| !p.is_empty())).map(|p| Purl::parse(&p));
+        let name = raw.name.filter(|n| !n.trim().is_empty());
+        let name = match name {
+            Some(name) if name.len() <= MAX_FIELD_LEN => name,
+            unusable => {
+                let problem = match unusable {
+                    Some(_) => format!("with a name longer than {MAX_FIELD_LEN} bytes"),
+                    None => "without a name".to_owned(),
+                };
+                let Some(Ok(purl)) = &purl else {
+                    self.skipped += 1;
+                    self.skip(raw.key.as_deref());
+                    self.warn(format!(
+                        "skipped a component {problem} and without a valid package URL"
+                    ));
+                    return Ok(());
+                };
+                // Without the namespace, which can be a local path.
+                self.warn(format!(
+                    "a component {problem} is listed as `{}`, the name in its package URL",
+                    quoted_name(purl.name(), Some(purl), SNIPPET_CHARS)
+                ));
+                purl.name().to_owned()
+            }
+        };
         let valid = purl.as_ref().and_then(|p| p.as_ref().ok());
         let label = quoted_name(&name, valid, SNIPPET_CHARS);
-        if name.len() > MAX_FIELD_LEN {
-            self.warn(format!(
-                "skipped component `{label}`: name longer than {MAX_FIELD_LEN} bytes"
-            ));
-            return Ok(());
-        }
         let mut component = Component::new(name);
         match purl {
             Some(Ok(purl)) => {
@@ -786,16 +761,18 @@ impl Builder {
         Some(value)
     }
 
-    fn finish(mut self) -> (Sbom, Vec<Warning>) {
+    fn finish(mut self, format: SbomFormat) -> (Sbom, Vec<Warning>) {
+        // These sum up, so the limit in `warn` does not hide them.
+        let mut last = Vec::new();
         if self.components.is_empty() {
-            self.warn("the SBOM lists no components".to_owned());
+            last.push("the SBOM lists no components".to_owned());
         }
-        // Like SPDX: only the first component with the product's key, in
-        // document order, is the product; others are checked, and so are
-        // parts of the product with its key.
+        // Only the first component with the product's key, in document
+        // order, is the product; others are checked, and so are parts of the
+        // product with its key.
         let mut sharing = 0usize;
         if let Some(product) = &self.product_key {
-            let mut marked = false;
+            let mut marked = self.product_skipped;
             for (i, (component, key)) in self.components.iter_mut().zip(&self.keys).enumerate() {
                 if key.as_ref() == Some(product) {
                     component.is_product = !marked && !self.product_parts.contains(&i);
@@ -805,25 +782,45 @@ impl Builder {
             }
         }
         if sharing > 0 {
-            self.warn(format!(
-                "{sharing} components share the bom-ref of the product; this does not exclude them from checks"
-            ));
-        }
-        if self.suppressed > 0 {
-            self.warnings.push(Warning {
-                message: format!("{} more warnings not shown", self.suppressed),
+            last.push(match (format, sharing) {
+                (SbomFormat::CycloneDx(_), 1) => {
+                    "1 component shares the bom-ref of the product; this does not exclude it from checks".to_owned()
+                }
+                (SbomFormat::CycloneDx(_), _) => format!(
+                    "{sharing} components share the bom-ref of the product; this does not exclude them from checks"
+                ),
+                (SbomFormat::Spdx(_), 1) => {
+                    "1 other package shares the SPDXID of the product; it is not treated as the product".to_owned()
+                }
+                (SbomFormat::Spdx(_), _) => format!(
+                    "{sharing} other packages share the SPDXID of the product; they are not treated as the product"
+                ),
             });
         }
+        if self.suppressed > 0 {
+            let s = if self.suppressed == 1 { "" } else { "s" };
+            let mut message = format!("{} more warning{s} not shown", self.suppressed);
+            if self.skipped > 0 {
+                message.push_str(&format!(
+                    "; components skipped in total (no usable name or package URL): {}",
+                    self.skipped
+                ));
+            }
+            last.push(message);
+        }
+        (self.warnings).extend(last.into_iter().map(|message| Warning { message }));
         if !self.direct_keys.is_empty() {
             for (component, key) in self.components.iter_mut().zip(&self.keys) {
                 // A component without a key cannot be in the graph.
-                component.direct = key.as_ref().map(|k| self.direct_keys.contains(k));
+                // The product can name itself as a dependency.
+                component.direct =
+                    (key.as_ref()).map(|k| self.direct_keys.contains(k) && !component.is_product);
             }
         } else if let Some(graph) = &self.graph {
             graph.mark(&self.keys, &mut self.components);
         }
         let mut sbom = Sbom {
-            format: None,
+            format: Some(format),
             components: self.components,
             product: None,
         };

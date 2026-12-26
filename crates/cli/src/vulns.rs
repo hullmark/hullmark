@@ -24,6 +24,7 @@ use crate::gaps;
 use crate::net;
 use crate::sbom::{SizeArg, emit};
 use crate::settings::{Settings, Verbosity};
+use crate::stderr;
 use crate::syft;
 
 /// Lines per reason in the list of components that were not checked; the
@@ -82,21 +83,22 @@ struct Output {
 
 /// Runs `hullmark vulns`.
 pub fn run(args: &VulnsArgs, settings: &Settings) -> Result<Exit, CliError> {
-    let (sbom, gaps) = load(args, settings)?;
+    let (sbom, warnings) = load(args, settings)?;
     if let Some(line) = progress(&sbom, settings, std::io::stderr().is_terminal()) {
-        eprintln!("{line}");
+        stderr::line(line);
     }
-    let output = check(&net::client(settings), &sbom, &gaps, args, settings)?;
+    let output = check(&net::client(settings), &sbom, &warnings, args, settings)?;
     for line in &output.stderr {
-        eprintln!("{line}");
+        stderr::line(line);
     }
     emit(output.stdout.as_bytes())?;
     output.exit
 }
 
 /// Reads the SBOM file, or generates an SBOM for a directory with Syft.
-/// Also returns the warnings about dependencies that the SBOM of the
-/// directory lacks; they are printed here, before the lookup can fail.
+/// Also returns the warnings from reading it and about dependencies that the
+/// SBOM of the directory lacks; they are printed here, also with `--quiet`,
+/// before the lookup can fail.
 fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), CliError> {
     let limits = args.size.limits();
     let (sbom, warnings) = if args.target.is_dir() {
@@ -112,18 +114,16 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), Cl
     } else {
         Sbom::read_file(&args.target, &limits)?
     };
-    if settings.verbosity != Verbosity::Quiet {
-        // Escaped by the reader; they start with fixed text.
-        for warning in &warnings {
-            eprintln!("warning: {warning}");
-        }
+    // Escaped by the reader; they start with fixed text.
+    let mut warnings: Vec<String> = warnings.iter().map(ToString::to_string).collect();
+    for warning in &warnings {
+        stderr::line(format!("warning: {warning}"));
     }
-    let gaps = if args.target.is_dir() {
-        gaps::report(&args.target, &sbom, settings.verbosity == Verbosity::Quiet)
-    } else {
-        Vec::new()
-    };
-    Ok((sbom, gaps))
+    if args.target.is_dir() {
+        let quiet = settings.verbosity == Verbosity::Quiet;
+        warnings.extend(gaps::report(&args.target, &sbom, quiet));
+    }
+    Ok((sbom, warnings))
 }
 
 /// A line to print before the lookup, which can take many seconds: only
@@ -139,12 +139,12 @@ fn progress(sbom: &Sbom, settings: &Settings, terminal: bool) -> Option<String> 
 
 /// Looks up `sbom` in OSV and KEV through `client` and renders the result.
 /// A KEV catalog that cannot be fetched or read only turns the KEV flags
-/// off, with a warning. `gaps` are already printed and only go into the
-/// report.
+/// off, with a warning. `sbom_warnings` are already printed and only go
+/// into the report.
 fn check(
     client: &Client,
     sbom: &Sbom,
-    gaps: &[String],
+    sbom_warnings: &[String],
     args: &VulnsArgs,
     settings: &Settings,
 ) -> Result<Output, CliError> {
@@ -184,7 +184,7 @@ fn check(
     let mut stderr: Vec<String> = (result.warnings.iter())
         .map(|w| format!("warning: {}", escape_for_log_line(w)))
         .collect();
-    result.add_sbom_gaps(gaps);
+    result.add_sbom_warnings(sbom_warnings);
     let t = &result.summary;
     // The product itself is expected not to be checked: it is listed in
     // the output, but alone it is no reason for a warning.
@@ -204,27 +204,30 @@ fn check(
         OutputFormat::Sarif => result.to_sarif(&artifact_uri(&args.target)),
     };
     let fail_on: Vec<FailOn> = args.fail_on.iter().map(|f| FailOn::from(*f)).collect();
-    if settings.verbosity != Verbosity::Quiet {
-        if matches!(settings.format, OutputFormat::Json | OutputFormat::Sarif) {
-            stderr.push(format!("summary: {}", result.summary_line()));
-        }
-        let levels = fail_on.iter().any(|f| *f != FailOn::Kev);
-        let counted = fail_on.contains(&FailOn::Unknown);
-        // Also records that have a severity for another package.
-        let unknown: BTreeSet<&str> = (result.findings.iter())
-            .filter(|m| m.withdrawn.is_none() && m.severity.level == Level::Unknown)
-            .map(|m| m.id.as_str())
-            .collect();
-        let unknown = unknown.len();
-        if levels && !counted && unknown > 0 {
-            let s = if unknown == 1 { "" } else { "s" };
-            stderr.push(format!(
-                "note: {unknown} OSV record{s} with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
-            ));
-        }
+    let quiet = settings.verbosity == Verbosity::Quiet;
+    if !quiet && matches!(settings.format, OutputFormat::Json | OutputFormat::Sarif) {
+        stderr.push(format!("summary: {}", result.summary_line()));
     }
     let verdict = result.verdict(&fail_on);
-    if verdict == Verdict::Fail && fail_on.contains(&FailOn::Kev) && !result.kev.available {
+    let levels = fail_on.iter().any(|f| *f != FailOn::Kev);
+    let counted = fail_on.contains(&FailOn::Unknown);
+    // Also records that have a severity for another package.
+    let unknown: BTreeSet<&str> = (result.findings.iter())
+        .filter(|m| m.withdrawn.is_none() && m.severity.level == Level::Unknown)
+        .map(|m| m.id.as_str())
+        .collect();
+    let unknown = unknown.len();
+    // A run that does not fail can hide a severe vulnerability here; one
+    // that fails gets attention anyway.
+    let failed = verdict == Verdict::Fail;
+    if levels && !counted && unknown > 0 && !(failed && quiet) {
+        let kind = if failed { "note" } else { "warning" };
+        let s = if unknown == 1 { "" } else { "s" };
+        stderr.push(format!(
+            "{kind}: {unknown} OSV record{s} with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
+        ));
+    }
+    if failed && fail_on.contains(&FailOn::Kev) && !result.kev.available {
         stderr.push(
             "warning: --fail-on kev could not be checked (CISA KEV unavailable); exiting with 1 because another threshold is reached".to_owned(),
         );

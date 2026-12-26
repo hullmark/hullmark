@@ -30,7 +30,7 @@ How Syft is found and run:
 - With `--offline` (or `offline = true` in `hullmark.toml`), the other Syft features that use the network are turned off as well: `SYFT_ENRICH` is set to empty, and `SYFT_GOLANG_SEARCH_REMOTE_LICENSES`, `SYFT_JAVA_USE_NETWORK`, `SYFT_JAVA_RESOLVE_TRANSITIVE_DEPENDENCIES`, `SYFT_JAVASCRIPT_SEARCH_REMOTE_LICENSES` and `SYFT_PYTHON_SEARCH_REMOTE_LICENSES` to `false`. Syft does not use these for directory scans by default, unless your configuration turns them on.
 - Syft may run for up to 10 minutes; then it is stopped and the command exits with code 3. Processes that Syft started itself are not stopped.
 - If Syft fails, the command exits with code 3 and shows the last 20 lines of Syft's error output, with colour codes removed, control characters escaped and CI service messages broken up (see below).
-- The SBOM is read back with the same reader as `sbom inspect` before it is written. If it cannot be read (for example, it exceeds `--max-size`, 50 MiB by default), nothing is written and the command exits with code 2. Problems found while reading it are printed as warnings.
+- The SBOM is read back with the same reader as `sbom inspect` before it is written. If it cannot be read (for example, it exceeds `--max-size`, 50 MiB by default), nothing is written and the command exits with code 2. Problems found while reading it are printed as warnings, also with `--quiet`.
 
 Writing the file:
 
@@ -38,6 +38,7 @@ Writing the file:
 - The SBOM is written to a temporary file in the same directory, synced to disk and then moved into place, so `FILE` never holds partial output. The temporary file is removed on errors.
 - An existing `FILE` is never replaced without `--force`; the final step fails if `FILE` appeared while Syft was running. With `--force`, a regular file or a symbolic link is replaced, not rewritten in place: a symbolic link itself is replaced, not the file it points to, and a replaced regular file keeps its permissions. A directory or device is not replaced.
 - Without `-o`, the SBOM is printed to standard output as the same JSON value, with control and invisible characters and the `[` of CI service messages written as `\u` escapes, so that names from the project cannot affect the terminal or a CI log. Files get Syft's output unchanged.
+- Lock files can hold addresses with a user name, password or token, such as `git+https://user:token@example.com/lib.git` or `https://example.com/lib.tgz?token=...`, and Syft copies them into the SBOM. Hullmark does not change them. It prints a warning, also with `--quiet`, with the number of components that have such an address, but not the address. Remove the user names, passwords and tokens before you publish the SBOM, and replace a password or token that was already published. No warning does not mean that there is none. The search covers only `components` and finds a login before the host name and common URL parameters such as `token`, `password`, `api_key` and `signature`. It does not find, for example, a token in the path of an address, or an address without `://`, except in the package URL of a Swift package. The user name `git` alone, as in `git+ssh://git@github.com/...`, gives no warning.
 - The global `--format` option does not change the output: the SBOM is always CycloneDX JSON, as produced by Syft. `--format sarif` is an error (exit code 2), as for every command except `vulns`.
 
 ## What the SBOM may miss
@@ -144,9 +145,9 @@ Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 - components without a package URL or without a version: the count and the first 10 names. `UNKNOWN`, which Syft writes when it finds no version, counts as no version;
 - the number of components without any license (often high for an SBOM from Syft, since most lock files contain no licenses);
 - the number of direct dependencies, or `unknown` if the SBOM does not say (see below);
-- warnings found while reading the SBOM.
+- warnings found while reading the SBOM, such as components that were skipped because they have neither a name nor a valid package URL.
 
-In CycloneDX, the parts of the product (`metadata.component.components`) count as components too, except those with the product's own package URL and version, as cargo-cyclonedx writes for binaries and libraries. A component listed twice counts twice: for example in both `metadata.component.components` and `components`, or, in an SBOM from Syft, a package found in two lock files.
+In SPDX, the product itself is one of the packages and counts as a component. In CycloneDX it counts only if `components` lists it too. The parts of a CycloneDX product (`metadata.component.components`) count as components too, except those with the product's own package URL and version, as cargo-cyclonedx writes for binaries and libraries. A component listed twice counts twice: for example in both `metadata.component.components` and `components`, or, in an SBOM from Syft, a package found in two lock files.
 
 Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If there is no subject, or the subject is a directory and declares no dependencies, as in SBOMs that Syft creates for a directory, hullmark infers them from the dependency graph between the components. A directory is a CycloneDX component of type `file`, or in SPDX a described package with `primaryPackagePurpose` `FILE` or a described element that is not a package. The inference works like this:
 
@@ -196,26 +197,30 @@ $ hullmark --format json sbom inspect app.spdx.json
   "schema_version": 1,
   "format": "SPDX",
   "format_version": "2.2",
-  "components": 3,
+  "components": 4,
   "ecosystems": [
     {
       "ecosystem": "pypi",
       "components": 3
+    },
+    {
+      "ecosystem": null,
+      "components": 1
     }
   ],
   "without_purl": {
-    "count": 0,
-    "names": []
+    "count": 1,
+    "names": [
+      "demo-app"
+    ]
   },
   "without_version": {
     "count": 0,
     "names": []
   },
-  "without_license": 1,
+  "without_license": 2,
   "direct_dependencies": 2,
-  "warnings": [
-    "the described package `demo-app` is treated as the product and not checked"
-  ]
+  "warnings": []
 }
 ```
 

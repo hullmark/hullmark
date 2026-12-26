@@ -15,6 +15,7 @@ use crate::error::{CliError, Exit};
 use crate::generate::{check_output, write_atomic};
 use crate::sbom::emit;
 use crate::settings::{Settings, Verbosity};
+use crate::stderr;
 
 /// Longest line read as an answer in the questionnaire.
 const MAX_ANSWER_LINE: u64 = 1024;
@@ -70,7 +71,7 @@ pub fn run(args: &CheckArgs, settings: &Settings) -> Result<Exit, CliError> {
             args.force,
         )?;
         if !quiet {
-            eprintln!("wrote {}", shown(path));
+            stderr::line(format!("wrote {}", shown(path)));
         }
         return Ok(Exit::Ok);
     }
@@ -108,7 +109,7 @@ pub fn run(args: &CheckArgs, settings: &Settings) -> Result<Exit, CliError> {
     }
     emit(render(&rules, &report).as_bytes())?;
     if let Some(path) = output.filter(|_| !quiet) {
-        eprintln!("wrote {}", shown(path));
+        stderr::line(format!("wrote {}", shown(path)));
     }
     Ok(match args.fail_under {
         Some(n) if report.percent() < n => Exit::Findings,

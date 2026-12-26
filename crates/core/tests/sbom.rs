@@ -74,9 +74,8 @@ fn warnings_shorten_names_that_are_paths() {
         {{"group": "org.slf4j", "name": "slf4j-api", "version": "2", "purl": "pkg:maven/org.slf4j/slf4j-api@1.0.0"}}]}}"#
     );
     let (_, warnings) = parse(doc.as_bytes()).unwrap();
-    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
     assert_eq!(
-        messages,
+        messages(&warnings),
         [
             "component `lib`: version `2` differs from the package URL version `1.0.0`",
             "component `lib2`: version `2` differs from the package URL version `1.0.0`",
@@ -85,23 +84,26 @@ fn warnings_shorten_names_that_are_paths() {
         ]
     );
 
-    for (name, refs) in [
-        ("Users/someone/lib", String::new()),
+    for (name, purl, expected) in [
+        (
+            "Users/someone/lib",
+            "bad",
+            "component `lib`: invalid package URL: it must start with `pkg:`",
+        ),
         (
             "work/someone/lib",
-            r#"{"referenceType": "purl", "referenceLocator": "pkg:swift/work/someone/lib@1"}"#
-                .to_owned(),
+            "pkg:swift/work/someone/lib@1",
+            "component `lib`: version `2` differs from the package URL version `1`",
         ),
     ] {
         let doc = format!(
             r#"{{"spdxVersion": "SPDX-2.3", "documentDescribes": ["SPDXRef-a"],
-            "packages": [{{"SPDXID": "SPDXRef-a", "name": "{name}", "externalRefs": [{refs}]}}]}}"#
+            "packages": [{{"SPDXID": "SPDXRef-a", "name": "{name}", "versionInfo": "2",
+            "externalRefs": [{{"referenceType": "purl", "referenceLocator": "{purl}"}}]}}]}}"#
         );
-        let (_, warnings) = parse(doc.as_bytes()).unwrap();
-        assert_eq!(
-            warnings[0].message(),
-            "the described package `lib` is treated as the product and not checked"
-        );
+        let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+        assert!(sbom.components[0].is_product);
+        assert_eq!(messages(&warnings), [expected]);
     }
 }
 
@@ -130,7 +132,7 @@ fn warnings_hold_no_address_or_path() {
             "component `a`: invalid package URL: it must start with `pkg:`",
             "component `a`: using its first valid package URL; ignored 1 other package URL(s)",
             "component `a`: the version differs from the package URL version",
-            "skipped a component without a name",
+            "a component without a name is listed as `a`, the name in its package URL",
         ]
     );
 }
@@ -1097,6 +1099,7 @@ fn spdx_direct_flags_follow_the_described_package() {
         direct,
         [
             ("Jinja2", Some(true)),
+            ("demo-app", Some(false)),
             ("requests", Some(true)),
             ("urllib3", Some(false)),
         ]
@@ -1134,9 +1137,9 @@ fn spdx_only_a_directory_root_or_none_turns_the_graph_on() {
     // none is direct (CycloneDX has no such statement).
     let none = r#", {"spdxElementId": "app", "relationshipType": "DEPENDS_ON",
         "relatedSpdxElement": "NONE"}"#;
-    assert_eq!(direct(&relationships(none)), [Some(false), Some(false)]);
+    assert_eq!(direct(&relationships(none)), [Some(false); 3]);
     // Nothing declared for the product package: unknown.
-    assert_eq!(direct(&relationships("")), [None, None]);
+    assert_eq!(direct(&relationships("")), [None; 3]);
     // The described element is a FILE package, or not a package at all.
     let file = packages.replace(
         r#""name": "app"}"#,
@@ -1212,16 +1215,18 @@ fn spdx_relationships_may_come_first() {
                      {"SPDXID": "SPDXRef-other", "name": "other"}],
         "spdxVersion": "SPDX-2.3"}"#;
     let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
-    let direct: Vec<(&str, Option<bool>)> = sbom
-        .components
-        .iter()
-        .map(|c| (c.name.as_str(), c.direct))
+    let packages: Vec<(&str, bool, Option<bool>)> = (sbom.components.iter())
+        .map(|c| (c.name.as_str(), c.is_product, c.direct))
         .collect();
-    assert_eq!(direct, [("lib", Some(true)), ("other", Some(false))]);
     assert_eq!(
-        warnings[0].message(),
-        "the described package `app` is treated as the product and not checked"
+        packages,
+        [
+            ("app", true, Some(false)),
+            ("lib", false, Some(true)),
+            ("other", false, Some(false)),
+        ]
     );
+    assert!(warnings.is_empty(), "{warnings:?}");
 }
 
 #[test]
@@ -1253,14 +1258,17 @@ fn spdx_single_described_package_is_the_product() {
         "relationships": [{"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBED_BY",
                            "relatedSpdxElement": "SPDXRef-DOCUMENT"}]}"#;
     let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
-    assert!(sbom.components.is_empty());
-    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
+    assert_eq!(sbom.components.len(), 1);
+    assert!(sbom.components[0].is_product);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // Without a name it is named like any other package.
+    let nameless = doc.replace(r#""name": "app\u001b[2J","#, "");
+    let (sbom, warnings) = parse(nameless.as_bytes()).unwrap();
+    assert_eq!(sbom.components[0].name, "app");
+    assert!(sbom.components[0].is_product);
     assert_eq!(
-        messages,
-        [
-            "the described package `app\\u{1b}[2J` is treated as the product and not checked",
-            "the SBOM lists no components"
-        ]
+        messages(&warnings),
+        ["a component without a name is listed as `app`, the name in its package URL"]
     );
 }
 
@@ -1276,7 +1284,9 @@ fn spdx_dependencies_in_any_scope_are_direct() {
         {"spdxElementId": "app", "relationshipType": "CONTAINS", "relatedSpdxElement": "d"}]"#;
     let (sbom, _) = parse(spdx(packages, relationships).as_bytes()).unwrap();
     let direct: Vec<Option<bool>> = sbom.components.iter().map(|c| c.direct).collect();
-    assert_eq!(direct, [Some(true), Some(true), Some(true), Some(false)]);
+    // a, app, b, c, d
+    let expected = [true, false, true, true, false].map(Some);
+    assert_eq!(direct, expected);
 }
 
 #[test]
@@ -1539,7 +1549,7 @@ fn spdx_messages_are_escaped() {
 }
 
 #[test]
-fn spdx_only_the_first_package_with_the_product_id_is_left_out() {
+fn spdx_only_the_first_package_with_the_product_id_is_the_product() {
     let packages: Vec<String> = (0..150)
         .map(|i| format!(r#"{{"SPDXID": "SPDXRef-app", "name": "p{i}"}}"#))
         .collect();
@@ -1548,14 +1558,15 @@ fn spdx_only_the_first_package_with_the_product_id_is_left_out() {
         packages.join(",")
     );
     let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
-    assert_eq!(sbom.components.len(), 149);
-    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
+    assert_eq!(sbom.components.len(), 150);
+    let products: Vec<&str> = (sbom.components.iter())
+        .filter(|c| c.is_product)
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(products, ["p0"]);
     assert_eq!(
-        messages,
-        [
-            "the described package `p0` is treated as the product and not checked",
-            "149 packages share the SPDXID of the product and are checked"
-        ]
+        messages(&warnings),
+        ["149 other packages share the SPDXID of the product; they are not treated as the product"]
     );
 }
 
@@ -1575,18 +1586,94 @@ fn spdx_purl_references_beyond_the_limit_give_a_warning() {
 
 #[test]
 fn spdx_package_without_a_name_gives_one_warning() {
-    let packages = r#"[{"name": "", "externalRefs": [
-        {"referenceType": "purl", "referenceLocator": "broken"},
-        {"referenceType": "purl", "referenceLocator": "pkg:npm/b@1"}]}]"#;
-    let (_, warnings) = parse(spdx(packages, "[]").as_bytes()).unwrap();
-    let messages: Vec<&str> = warnings.iter().map(Warning::message).collect();
+    let packages = |refs: &str| format!(r#"[{{"name": "", "externalRefs": [{refs}]}}]"#);
+    let broken = r#"{"referenceType": "purl", "referenceLocator": "broken"}"#;
+    let (_, warnings) = parse(spdx(&packages(broken), "[]").as_bytes()).unwrap();
     assert_eq!(
-        messages,
+        messages(&warnings),
         [
-            "skipped a component without a name",
+            "skipped a component without a name and without a valid package URL",
             "the SBOM lists no components"
         ]
     );
+    let refs =
+        format!(r#"{broken}, {{"referenceType": "purl", "referenceLocator": "pkg:npm/b@1"}}"#);
+    let (sbom, warnings) = parse(spdx(&packages(&refs), "[]").as_bytes()).unwrap();
+    assert_eq!(sbom.components[0].name, "b");
+    assert_eq!(
+        messages(&warnings),
+        ["a component without a name is listed as `b`, the name in its package URL"]
+    );
+}
+
+fn messages(warnings: &[Warning]) -> Vec<&str> {
+    warnings.iter().map(Warning::message).collect()
+}
+
+#[test]
+fn components_without_a_usable_name_are_named_after_their_package_url() {
+    let long = "n".repeat(MAX_FIELD_LEN + 1);
+    let long_named = format!(r#"{{"name": "{long}", "purl": "pkg:cargo/c@1.0.0"}}"#);
+    let doc = cdx(&[
+        r#"{"purl": "pkg:npm/%40scope/a@1.0.0"}"#,
+        r#"{"name": " ", "purl": "pkg:swift/Users/someone/b@2.0.0"}"#,
+        &long_named,
+    ]);
+    let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+    let names: Vec<_> = (sbom.components.iter())
+        .map(|c| (c.name.as_str(), c.version.as_deref(), c.purl.is_some()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("a", Some("1.0.0"), true),
+            ("b", Some("2.0.0"), true),
+            ("c", Some("1.0.0"), true),
+        ]
+    );
+    assert_eq!(
+        messages(&warnings),
+        [
+            "a component without a name is listed as `a`, the name in its package URL",
+            "a component without a name is listed as `b`, the name in its package URL",
+            "a component with a name longer than 4096 bytes is listed as `c`, the name in its package URL",
+        ]
+    );
+}
+
+/// Skipped components are not hidden by a flood of other warnings.
+#[test]
+fn skipped_components_are_counted_beyond_the_warning_limit() {
+    let long = format!(r#"{{"name": "{}"}}"#, "n".repeat(MAX_FIELD_LEN + 1));
+    let bad = r#"{"name": "a", "purl": "bad"}"#;
+    let mut components = vec![bad; MAX_WARNINGS];
+    components.extend([r#"{"version": "1"}"#, &long, bad]);
+    let (sbom, warnings) = parse(cdx(&components).as_bytes()).unwrap();
+    assert_eq!(sbom.components.len(), MAX_WARNINGS + 1);
+    assert_eq!(warnings.len(), MAX_WARNINGS + 1);
+    assert_eq!(
+        warnings[MAX_WARNINGS].message(),
+        "3 more warnings not shown; components skipped in total (no usable name or package URL): 2"
+    );
+    // Lines that sum up are neither hidden nor counted.
+    let skipped = vec!["{}"; MAX_WARNINGS + 1];
+    let (_, warnings) = parse(cdx(&skipped).as_bytes()).unwrap();
+    assert_eq!(
+        messages(&warnings[MAX_WARNINGS..]),
+        [
+            "the SBOM lists no components",
+            "1 more warning not shown; components skipped in total (no usable name or package URL): 101"
+        ]
+    );
+}
+
+#[test]
+fn a_blank_name_with_a_group_is_no_name() {
+    let doc =
+        cdx(&[r#"{"group": "org.example", "name": " ", "purl": "pkg:maven/org.example/a@1"}"#]);
+    let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+    assert_eq!(sbom.components[0].name, "a");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
 }
 
 #[test]
@@ -1909,4 +1996,62 @@ fn an_unknown_version_does_not_differ_from_the_package_url() {
     assert_eq!(warnings("UNKNOWN"), 0);
     assert_eq!(warnings("1.0.0"), 0);
     assert_eq!(warnings("2.0.0"), 1);
+}
+
+/// Otherwise a second package with the identifier of the product would not
+/// be checked.
+#[test]
+fn no_component_replaces_a_skipped_product() {
+    let spdx = |first: &str| {
+        format!(
+            r#"{{"spdxVersion": "SPDX-2.3", "documentDescribes": ["app"], "packages": [
+            {{"SPDXID": "app"{first}}}, {{"SPDXID": "app", "name": "lib"}}]}}"#
+        )
+    };
+    let cyclonedx = |first: &str| {
+        with_root(
+            r#"{"name": "app", "bom-ref": "app"}"#,
+            &format!(r#"{{"bom-ref": "app"{first}}}, {{"bom-ref": "app", "name": "lib"}}"#),
+        )
+    };
+    for (doc, warning) in [
+        (
+            spdx(""),
+            "1 other package shares the SPDXID of the product; it is not treated as the product",
+        ),
+        (
+            spdx(r#", "name": "app", "primaryPackagePurpose": "FILE""#),
+            "1 other package shares the SPDXID of the product; it is not treated as the product",
+        ),
+        (
+            cyclonedx(""),
+            "1 component shares the bom-ref of the product; this does not exclude it from checks",
+        ),
+    ] {
+        let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+        assert_eq!(sbom.components.len(), 1, "{doc}");
+        assert!(!sbom.components[0].is_product, "{doc}");
+        assert_eq!(messages(&warnings).last(), Some(&warning), "{doc}");
+    }
+    // A skipped part of the product says nothing about the product.
+    let doc = with_root(
+        r#"{"name": "app", "bom-ref": "app", "components": [{"bom-ref": "app"}]}"#,
+        r#"{"bom-ref": "app", "name": "app"}"#,
+    );
+    let (sbom, _) = parse(doc.as_bytes()).unwrap();
+    assert!(sbom.components[0].is_product);
+}
+
+#[test]
+fn the_product_is_not_its_own_direct_dependency() {
+    let packages = r#"[{"SPDXID": "app", "name": "app"}, {"SPDXID": "a", "name": "a"}]"#;
+    let relationships = r#"[
+        {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "app"},
+        {"spdxElementId": "app", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "app"},
+        {"spdxElementId": "app", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "a"}]"#;
+    let (sbom, _) = parse(spdx(packages, relationships).as_bytes()).unwrap();
+    let direct: Vec<_> = (sbom.components.iter())
+        .map(|c| (c.name.as_str(), c.direct))
+        .collect();
+    assert_eq!(direct, [("a", Some(true)), ("app", Some(false))]);
 }

@@ -454,12 +454,13 @@ pub struct VulnReport {
     pub findings: Vec<Match>,
     /// Components not looked up, in the order of the SBOM.
     pub not_checked: Vec<NotChecked>,
-    /// Warnings from the lookup, escaped for the terminal.
+    /// Warnings about the SBOM and from the lookup, escaped for the
+    /// terminal.
     pub warnings: Vec<String>,
-    /// The first of `warnings`, about dependencies that the SBOM lacks: see
-    /// [`VulnReport::add_sbom_gaps`].
+    /// The first of `warnings`, about the SBOM: see
+    /// [`VulnReport::add_sbom_warnings`].
     #[serde(skip)]
-    pub sbom_gaps: Vec<String>,
+    pub sbom_warnings: Vec<String>,
 }
 
 impl VulnReport {
@@ -575,17 +576,17 @@ impl VulnReport {
             findings,
             not_checked,
             warnings: report.warnings.clone(),
-            sbom_gaps: Vec::new(),
+            sbom_warnings: Vec::new(),
         })
     }
 
-    /// Adds warnings about dependencies that the SBOM lacks, escaped for the
-    /// terminal, before the other `warnings`. The Markdown and SARIF reports
-    /// show them too: without them, a report on an incomplete SBOM looks
-    /// clean.
-    pub fn add_sbom_gaps(&mut self, gaps: &[String]) {
-        self.warnings.splice(0..0, gaps.iter().cloned());
-        self.sbom_gaps.extend_from_slice(gaps);
+    /// Adds warnings about the SBOM, escaped for the terminal, before the
+    /// other `warnings`: components skipped while reading it, dependencies
+    /// that it lacks. The Markdown and SARIF reports show them too: without
+    /// them, a report on an incomplete SBOM looks clean.
+    pub fn add_sbom_warnings(&mut self, warnings: &[String]) {
+        self.warnings.splice(0..0, warnings.iter().cloned());
+        self.sbom_warnings.extend_from_slice(warnings);
     }
 
     /// Whether any of `fail_on` is reached by a record that is not

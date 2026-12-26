@@ -54,7 +54,9 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 
   Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.
 
-  Components with the same package URL (or name and version) share a line, such as `(12 components)`. The product is always listed; for each other reason at most 5 lines are shown, then the number of components left out. Parts of the product with its package URL and version, such as the binaries of a crate, are not listed separately. `--format json` lists every component.
+  Components with the same package URL (or name and version) share a line, such as `(12 components)`. The product is listed if it is one of the components: in SPDX if the document describes exactly one package, in CycloneDX only if `components` lists it too. For each other reason at most 5 lines are shown, then the number of components left out. `--format json` lists every one of them. Parts of the product with its package URL and version, such as the binaries of a crate, count as the product: no format lists them, JSON included.
+
+  A component that has neither a usable name nor a valid package URL cannot be listed. It is skipped, is not in any count, and gives a [warning](#warnings).
 
   Names, versions and package URLs can hold local paths, or addresses with a password. The table, Markdown, SARIF and all warnings leave out what looks like one: the name is shown up to where the address starts, or only the last part of a path, and package URLs without qualifiers and subpath. This cannot recognise every form, such as the relative path `work/name/lib`. JSON keeps the names, versions and package URLs of the SBOM, except in `warnings`. Check a report before you publish it, above all JSON.
 
@@ -72,7 +74,7 @@ If standard error is a terminal, a line such as `looking up 5554 components in O
 - `tool.driver` is `hullmark` with its version and the project page;
 - one rule per OSV ID, with the summary, a link to `osv.dev`, the aliases and the CVSS vector, and GitHub's `security-severity` property set to the CVSS v3 score when there is one, and to `10.0` for a malicious package, which has no score;
 - one result per row, except withdrawn records. The level is `error` for critical, high and known exploited records, `warning` for medium and `unknown`, and `note` for low and none;
-- `invocations[0]` has `executionSuccessful` and, as `toolExecutionNotifications` of level `warning`, how many components were checked and how many were not checked for each reason (the product alone gives no warning), an unavailable KEV catalog, and, for a directory, projects whose dependencies Syft cannot see.
+- `invocations[0]` has `executionSuccessful` and, as `toolExecutionNotifications` of level `warning`, how many components were checked and how many were not checked for each reason (the product alone gives no warning), an unavailable KEV catalog, problems found while reading the SBOM, and, for a directory, projects whose dependencies Syft cannot see;
 - every result points to the SBOM file as you passed it, if that is a relative path without `..`; of an absolute path or a path with `..` only the file name is kept, so the log contains no paths of your machine. For a directory, the location is the directory. The line is always 1, because a finding is about the whole file;
 - `partialFingerprints` is derived from the ID and the package URL, so a finding keeps its identity between runs and one record that affects two packages stays two alerts;
 
@@ -115,7 +117,9 @@ Without `--fail-on`, `vulns` exits with 0 when the lookup finished, whatever it 
 | `unknown` | a record with an unknown [severity](#severity), such as those for the Go standard library |
 | `kev` | a record in the KEV catalog |
 
-The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails. Records with the level `unknown` reach only the threshold `unknown`. If there are such records and you set `critical`, `high` or `medium` without `unknown`, a note on standard error gives their number, so that you can review them (not with `--quiet`).
+With `--fail-on`, components that were skipped or not checked do not change the exit code, unless no component could be checked (exit code 2). Read the warnings in the log or the report too: exit code 0 covers only the checked components.
+
+The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails. Records with the level `unknown` reach only the threshold `unknown`. If there are such records and you set `critical`, `high` or `medium` without `unknown`, a line on standard error gives their number, so that you can review them. It is a warning if no threshold is reached, and otherwise a note, which `--quiet` hides.
 
 `--fail-on kev` needs the catalog. If it is unavailable and another threshold is reached, `vulns` exits with 1 and a warning says that KEV could not be checked. If no other threshold is reached and there are records that are not withdrawn, hullmark cannot say that no record is known to be exploited, so it prints the results and then exits with 3 (network or I/O error).
 
@@ -125,4 +129,12 @@ The report is limited to 64 MiB of data in memory. It lists every vulnerability 
 
 ## Warnings
 
-Warnings go to standard error, also with `--quiet`: for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file); components that were not checked (with the count per reason; the product alone gives no warning), values OSV sent that were dropped, the age of cached data in offline mode, the first problem with the cache, problems in the KEV catalog, and an unavailable catalog. Except the components that were not checked, which JSON lists in `not_checked`, they are also in the `warnings` of the JSON output. The ones about projects whose dependencies Syft cannot see are also in the Markdown and SARIF output. Problems found while reading the SBOM are printed unless `--quiet`.
+Warnings go to standard error, also with `--quiet`: problems found while reading the SBOM; for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file); components that were not checked (with the count per reason; the product alone gives no warning), values OSV sent that were dropped, the age of cached data in offline mode, the first problem with the cache, problems in the KEV catalog, and an unavailable catalog. With `--fail-on`, also records of unknown severity that no threshold counts, and a KEV threshold that could not be checked. Except those about `--fail-on` and about components that were not checked (JSON lists these in `not_checked`), they are also in the `warnings` of the JSON output. The ones about the SBOM (problems found while reading it, and projects whose dependencies Syft cannot see) are also in the Markdown and SARIF output. The table does not contain warnings: `hullmark vulns sbom.json > report.txt` leaves them out of the file.
+
+Problems found while reading the SBOM include:
+
+- a component whose name is missing or longer than 4096 bytes. If it has a valid package URL, it is listed and checked under the name in that URL. If not, it is skipped;
+- an invalid package URL: the component is listed as not checked, without a package URL;
+- a version that differs from the one in the package URL.
+
+At most 100 of these are shown. If there are more, a last line gives the number of the others and, if components were skipped, how many in total.

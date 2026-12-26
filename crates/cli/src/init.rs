@@ -15,6 +15,7 @@ use crate::error::CliError;
 use crate::generate::{check_output, write_atomic};
 use crate::sbom::emit;
 use crate::settings::{Settings, Verbosity};
+use crate::stderr;
 
 /// Existing files larger than this are not shown in a diff.
 const MAX_DIFF_INPUT: u64 = 1024 * 1024;
@@ -102,10 +103,9 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
     let quiet = settings.verbosity == Verbosity::Quiet;
     if let (Some(month), Some(text)) = (options.support_until, &args.support_until)
         && month.ended_before(now)
-        && !quiet
     {
         // The text passed YearMonth::parse, so it is only digits and `-`.
-        eprintln!("warning: --support-until {text} is in the past");
+        stderr::line(format!("warning: --support-until {text} is in the past"));
     }
     let drafts = policy::draft(&options, now);
     let well_known = args.dir.join(".well-known");
@@ -132,15 +132,17 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
             existing.push(*name);
         }
     }
-    if !quiet {
-        let policies = OTHER_POLICY_DIRS.map(|dir| format!("{dir}/SECURITY.md"));
-        for name in policies.iter().filter(|name| is_file(&args.dir, name)) {
-            eprintln!("warning: there is already a security policy in {name}; keep only one");
-        }
-        for name in OTHER_SECURITY_TXT {
-            if is_file(&args.dir, name) {
-                eprintln!("warning: there is already another security.txt: {name}; keep only one");
-            }
+    let policies = OTHER_POLICY_DIRS.map(|dir| format!("{dir}/SECURITY.md"));
+    for name in policies.iter().filter(|name| is_file(&args.dir, name)) {
+        stderr::line(format!(
+            "warning: there is already a security policy in {name}; keep only one"
+        ));
+    }
+    for name in OTHER_SECURITY_TXT {
+        if is_file(&args.dir, name) {
+            stderr::line(format!(
+                "warning: there is already another security.txt: {name}; keep only one"
+            ));
         }
     }
     if args.dry_run {
@@ -155,9 +157,9 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
         emit(out.as_bytes())?;
         if !quiet {
             for name in existing.iter().filter(|_| !args.force) {
-                eprintln!("note: {name} exists; pass --force to replace it");
+                stderr::line(format!("note: {name} exists; pass --force to replace it"));
             }
-            eprintln!("note: dry run, nothing was written");
+            stderr::line("note: dry run, nothing was written");
         }
     } else {
         if !has_well_known {
@@ -184,7 +186,7 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
         result.map_err(draft_error)?;
         if !quiet {
             for (name, _, _) in &files {
-                eprintln!("wrote {name}");
+                stderr::line(format!("wrote {name}"));
             }
         }
     }
@@ -195,9 +197,11 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
             .sum::<usize>()
             + drafts.support_period.matches(policy::PLACEHOLDER).count();
         if left > 0 {
-            eprintln!("{left} placeholders to fill in: search for \"[REPLACE:\"");
+            stderr::line(format!(
+                "{left} placeholders to fill in: search for \"[REPLACE:\""
+            ));
         }
-        eprintln!("A \"Support period\" section for your README:");
+        stderr::line("A \"Support period\" section for your README:");
     }
     // The empty line keeps the heading on a line of its own when the output
     // is appended to a README that does not end with a line break.
@@ -260,10 +264,10 @@ fn read_for_diff(path: &Path, quiet: bool) -> Result<Option<String>, CliError> {
         ) => None,
     };
     if text.is_none() && !quiet {
-        eprintln!(
+        stderr::line(format!(
             "note: the content of {} is not shown (a symbolic link, larger than 1 MiB or not UTF-8)",
             escape_for_terminal(&path.display().to_string())
-        );
+        ));
     }
     Ok(Some(text.unwrap_or_default()))
 }

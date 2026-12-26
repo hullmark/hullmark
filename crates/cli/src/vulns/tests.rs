@@ -298,8 +298,9 @@ fn check_argv(fake: Fake, argv: &[&str], sbom: &Path) -> Output {
     };
     let settings = resolve(&cli.global, &Config::default()).unwrap();
     let client = Client::with_transport(Box::new(fake), settings.offline).with_sleep(|_| {});
-    let (sbom, _) = Sbom::read_file(sbom, &Limits::default()).unwrap();
-    check(&client, &sbom, &[], vulns, &settings).unwrap()
+    let (sbom, warnings) = Sbom::read_file(sbom, &Limits::default()).unwrap();
+    let warnings: Vec<String> = warnings.iter().map(ToString::to_string).collect();
+    check(&client, &sbom, &warnings, vulns, &settings).unwrap()
 }
 
 #[test]
@@ -595,14 +596,24 @@ fn unknown_severity_is_noted_or_fails() {
     // A v3 vector, but not a valid one.
     let id = "X-1";
     let record = r#"{"id":"X-1","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:Q/AC:L"}]}"#;
-    let out = check_record(id, record, &["--fail-on", "medium"]);
-    assert_eq!(exit(&out), Exit::Ok);
-    assert_eq!(
-        out.stderr,
-        [
-            "note: 1 OSV record with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
-        ]
-    );
+    // No other threshold is reached: a warning, also with --quiet.
+    for flags in [&["--fail-on", "medium"][..], &["--fail-on", "medium", "-q"]] {
+        let out = check_record(id, record, flags);
+        assert_eq!(exit(&out), Exit::Ok);
+        assert_eq!(
+            out.stderr,
+            [
+                "warning: 1 OSV record with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
+            ]
+        );
+    }
+    for flags in [&[][..], &["--fail-on", "kev"]] {
+        let out = check_record(id, record, flags);
+        assert!(out.stderr.is_empty(), "{:?}", out.stderr);
+    }
+    // Another threshold is reached: `fail_on_thresholds` has the note.
+    let out = run(&Fake::new(), &["-q"]);
+    assert!(out.stderr.iter().all(|l| l.starts_with("warning: ")));
     let flags = ["--fail-on", "medium", "--fail-on", "unknown"];
     let out = check_record(id, record, &flags);
     assert_eq!(exit(&out), Exit::Findings);
@@ -612,7 +623,7 @@ fn unknown_severity_is_noted_or_fails() {
 /// A record with a severity for one package only: the other row is unknown,
 /// although the summary counts the record as high.
 #[test]
-fn the_note_counts_records_with_an_unknown_row() {
+fn records_with_an_unknown_row_are_counted() {
     let fake = Fake::new();
     let record = r#"{"id":"X-1","affected":[{"package":{"ecosystem":"npm","name":"a"},
         "severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"}]}]}"#;
@@ -639,7 +650,7 @@ fn the_note_counts_records_with_an_unknown_row() {
             .contains("1 high, 0 medium, 0 low, 0 none, 0 unknown")
     );
     assert!(
-        (out.stderr.iter()).any(|l| l.starts_with("note: 1 OSV record with unknown severity")),
+        (out.stderr.iter()).any(|l| l.starts_with("warning: 1 OSV record with unknown severity")),
         "{:?}",
         out.stderr
     );
@@ -1023,7 +1034,7 @@ fn golden_projects_match_the_lookup() {
 
 #[test]
 #[allow(clippy::panic)]
-fn sbom_gaps_add_no_links_or_mentions_to_markdown() {
+fn sbom_warnings_add_no_links_or_mentions_to_markdown() {
     let args = ["hullmark", "--format", "markdown", "vulns", "x.json"];
     let cli = Cli::try_parse_from(args).unwrap();
     let Command::Vulns(vulns) = &cli.command else {
@@ -1043,4 +1054,107 @@ fn sbom_gaps_add_no_links_or_mentions_to_markdown() {
         line,
         "> **Warning:** lacks `@someone/'x'/build.gradle` and `www.example.org/<b>`, see `https://example.org/a#b`"
     );
+}
+
+#[test]
+fn problems_in_the_sbom_are_in_every_report() {
+    let components = [
+        from_purl("app", "pkg:deb/debian/app@1.0"),
+        r#"{"type":"library","name":"","version":"3"}"#.to_owned(),
+        r#"{"type":"library","purl":"pkg:deb/debian/nameless@2.0"}"#.to_owned(),
+    ];
+    let skipped = "skipped a component without a name and without a valid package URL";
+    let renamed = "a component without a name is listed as `nameless`, the name in its package URL";
+    for (format, before) in [
+        ("json", "\"warnings\": [\n    \""),
+        ("markdown", "\n> **Warning:** "),
+        ("sarif", "\"text\": \""),
+    ] {
+        let out = check_components(&components, &["--format", format, "-q"]);
+        let stdout = out.stdout.replace("\\`", "`");
+        assert!(stdout.contains(&format!("{before}{skipped}")), "{stdout}");
+        assert!(stdout.contains(renamed), "{stdout}");
+    }
+    let out = check_components(&components, &[]);
+    let line = "not checked: pkg:deb/debian/nameless@2.0 - distribution packages";
+    assert!(out.stdout.contains(line), "{}", out.stdout);
+}
+
+/// The warnings from reading the SBOM quote no address from a name, a
+/// version or a package URL in any report.
+#[test]
+fn problems_in_the_sbom_show_no_address() {
+    let long = "x".repeat(5000);
+    let components = [
+        // Another version than in the package URL, an invalid package
+        // URL, a name that is too long, and none.
+        r#"{"type":"library","name":"b@https://user:pw@host/x.tgz","version":"https://user:pw@host/x.tgz","purl":"pkg:deb/debian/b@1.0"}"#.to_owned(),
+        r#"{"type":"library","name":"b@https://user:pw@host/x.tgz","version":"1","purl":"https://user:pw@host/x.tgz"}"#.to_owned(),
+        format!(r#"{{"type":"library","name":"b@https://user:pw@host/{long}"}}"#),
+        format!(r#"{{"type":"library","name":"b@https://user:pw@host/{long}","purl":"pkg:deb/user:pw/c@1.0"}}"#),
+        r#"{"type":"library","purl":"pkg:deb/debian/d%40user%3Apw@1.0"}"#.to_owned(),
+        r#"{"type":"library","purl":"https://user:pw@host/x.tgz"}"#.to_owned(),
+    ];
+    let expected = [
+        "component `b`: the version differs from the package URL version",
+        "component `b`: invalid package URL: it must start with `pkg:`",
+        "skipped a component with a name longer than 4096 bytes and without a valid package URL",
+        "a component with a name longer than 4096 bytes is listed as `c`, the name in its package URL",
+        "a component without a name is listed as `d`, the name in its package URL",
+        "skipped a component without a name and without a valid package URL",
+    ];
+    for format in ["json", "markdown", "sarif"] {
+        let out = check_components(&components, &["--format", format]);
+        let stdout = out.stdout.replace("\\`", "`");
+        // The components in JSON are those of the SBOM.
+        let shown = match format {
+            "json" => stdout.split("\"warnings\"").nth(1).unwrap(),
+            _ => &stdout,
+        };
+        for warning in expected {
+            assert!(shown.contains(warning), "{format}: {warning}: {shown}");
+        }
+        for secret in ["user", "pw", "host"] {
+            assert!(!shown.contains(secret), "{format}: {shown}");
+        }
+    }
+}
+
+/// The product of an SPDX document is listed like that of CycloneDX, which
+/// is no reason for a warning.
+#[test]
+fn a_spdx_sbom_without_problems_gives_no_warning() {
+    let dir = TempDir::new();
+    let file = dir.0.join("app.spdx.json");
+    let package = |id: &str, name: &str| {
+        format!(
+            r#"{{"SPDXID":"SPDXRef-{id}","name":"{name}","versionInfo":"1.0.0","externalRefs":[{{
+            "referenceType":"purl","referenceLocator":"pkg:npm/{name}@1.0.0"}}]}}"#
+        )
+    };
+    let doc = format!(
+        r#"{{"spdxVersion":"SPDX-2.3","documentDescribes":["SPDXRef-a"],"packages":[{},{}]}}"#,
+        package("a", "app"),
+        package("b", "lib")
+    );
+    std::fs::write(&file, doc).unwrap();
+    for format in ["table", "json", "markdown", "sarif"] {
+        let fake = Fake::new();
+        (fake.replies.lock().unwrap()).insert(
+            QUERYBATCH_URL.to_owned(),
+            (200, br#"{"results":[{}]}"#.to_vec()),
+        );
+        let argv = ["hullmark", "vulns", "x.json", "-q", "--format", format];
+        let out = check_argv(fake, &argv, &file);
+        assert!(out.stderr.is_empty(), "{format}: {:?}", out.stderr);
+        let shown = match format {
+            "json" => out.stdout.contains("\"warnings\": []"),
+            "sarif" => out.stdout.contains("\"toolExecutionNotifications\": []"),
+            "markdown" => !out.stdout.contains("Warning"),
+            _ => out
+                .stdout
+                .contains("not checked: pkg:npm/app@1.0.0 - the product"),
+        };
+        assert!(shown, "{format}: {}", out.stdout);
+    }
 }

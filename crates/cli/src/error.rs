@@ -67,7 +67,9 @@ pub enum CliError {
     /// The private working directory for an external program could not be
     /// created in the system temporary directory.
     ToolWorkdir(std::io::Error),
-    /// The directory to scan does not exist or is not a directory.
+    /// The directory to scan does not exist.
+    NoSuchDirectory(PathBuf),
+    /// The path to scan is not a directory.
     NotADirectory(PathBuf),
     /// The output file exists and `--force` was not given.
     OutputExists(PathBuf),
@@ -135,6 +137,7 @@ impl fmt::Display for CliError {
                 "cannot create a working directory for syft in {}: {source}",
                 std::env::temp_dir().display()
             ),
+            Self::NoSuchDirectory(path) => write!(f, "{} does not exist", path.display()),
             Self::NotADirectory(path) => write!(f, "{} is not a directory", path.display()),
             Self::OutputExists(path) | Self::DraftExists(path) => {
                 write!(f, "{} already exists", path.display())
@@ -173,6 +176,7 @@ impl CliError {
             | Self::NoAnswers
             | Self::ReportOverAnswers(_)
             | Self::ToolNotFound(_)
+            | Self::NoSuchDirectory(_)
             | Self::NotADirectory(_)
             | Self::OutputExists(_)
             | Self::DraftExists(_)
@@ -221,7 +225,12 @@ impl CliError {
             Self::UnsafeArgument { .. } => {
                 "remove the character or marker (shown escaped above); for a file whose name contains one, rename the file or pass a link to it with a plain name"
             }
-            Self::FormatNotSupported("check", _) => "use --format table or --format markdown",
+            Self::FormatNotSupported("check", _) => {
+                "pass --format table or --format markdown; this also overrides a `format` set in hullmark.toml"
+            }
+            Self::FormatNotSupported("init" | "sbom generate", _) => {
+                "the output of this command is the same for every format: leave out --format, or, if `format` is set in hullmark.toml, pass --format table"
+            }
             Self::FormatNotSupported(..) => {
                 "use --format table, json or markdown (SARIF is available for `vulns`), or set another `format` in hullmark.toml"
             }
@@ -255,7 +264,9 @@ impl CliError {
             Self::ToolOutput(_) => {
                 "run `syft scan dir:<PATH> -o cyclonedx-json` yourself to see the output, or create the SBOM with another tool and pass that file to `hullmark sbom inspect` or `hullmark vulns`"
             }
-            Self::NotADirectory(_) => "pass the path of an existing directory",
+            Self::NoSuchDirectory(_) | Self::NotADirectory(_) => {
+                "pass the path of an existing directory"
+            }
             Self::OutputExists(_) => "pass --force to replace it, or choose another file",
             Self::DraftExists(_) => {
                 "pass --dry-run to see the changes, --force to replace the files, or --dir to use another directory"
@@ -270,7 +281,9 @@ impl CliError {
             }
             Self::Core(E::InvalidValue { .. }) => "check the value against the command's --help",
             Self::Write { .. } => "check the path, the permissions and the free disk space",
-            Self::Core(E::SbomFile { .. }) => "pass the path of a CycloneDX or SPDX JSON file",
+            Self::Core(E::SbomFile { .. }) => {
+                "pass the path of a CycloneDX or SPDX JSON file; `hullmark vulns` also takes a directory, which it scans with Syft"
+            }
             Self::Core(E::ConfigNotFound { .. }) => "check the path passed to --config",
             Self::Core(E::ConfigTooLarge { .. }) => {
                 "configuration files are limited to 1 MiB; check that this is the right file"
@@ -431,8 +444,22 @@ mod tests {
 
     #[test]
     fn report_has_message_and_hint() {
-        let report = CliError::NotADirectory(PathBuf::from("missing")).report();
-        assert!(report.starts_with("error: missing is not a directory\nhint: "));
+        let report = CliError::NotADirectory(PathBuf::from("file")).report();
+        assert!(report.starts_with("error: file is not a directory\nhint: "));
+    }
+
+    #[test]
+    fn format_hints_fit_the_command() {
+        let hint = |command| CliError::FormatNotSupported(command, "sarif").hint();
+        assert!(hint("check").contains("--format markdown"));
+        assert!(hint("deadlines").contains("table, json or markdown"));
+        for command in ["init", "sbom generate"] {
+            assert!(hint(command).contains("leave out --format"), "{command}");
+            assert!(!hint(command).contains("json"), "{command}");
+        }
+        for command in ["check", "init", "sbom generate", "sbom inspect"] {
+            assert!(hint(command).contains("hullmark.toml"), "{command}");
+        }
     }
 
     #[test]
@@ -443,6 +470,7 @@ mod tests {
             CliError::NoAnswers,
             CliError::ReportOverAnswers(path()),
             CliError::FormatNotSupported("check", "json"),
+            CliError::NoSuchDirectory(path()),
             CliError::NotADirectory(path()),
             CliError::OutputExists(path()),
             CliError::DraftExists(path()),

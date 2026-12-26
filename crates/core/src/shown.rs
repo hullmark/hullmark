@@ -93,11 +93,16 @@ pub fn component_name<'a>(name: &'a str, purl: Option<&Purl>) -> &'a str {
 }
 
 /// Whether `name` is the name and version of `purl`, with or without the
-/// namespace, and the version can be shown.
+/// namespace, and the version can be shown. The version starts with a number:
+/// `h.example` can be the host in `token@h.example`.
 fn repeats_purl(name: &str, purl: &Purl) -> bool {
     let Some(version) = purl.version().and_then(shown_version) else {
         return false;
     };
+    let number = version.strip_prefix('v').unwrap_or(version);
+    if !number.starts_with(|c: char| c.is_ascii_digit()) {
+        return false;
+    }
     let base = (name.strip_suffix(version)).and_then(|rest| rest.strip_suffix('@'));
     base.is_some_and(|base| match base.rsplit_once(['/', ':']) {
         Some((namespace, name)) => purl.namespace() == Some(namespace) && purl.name() == name,
@@ -408,6 +413,8 @@ mod tests {
                 "pkg:maven/io.jenkins.plugins/file-parameters@110.vbe06c86f5235",
                 "file-parameters@110.vbe06c86f5235",
             ),
+            ("s3cretpw@h.example", "pkg:npm/s3cretpw@h.example", HIDDEN),
+            ("s3cretpw@vh.example", "pkg:npm/s3cretpw@vh.example", HIDDEN),
             // Another name or version, or a package URL with an address.
             ("s3cretpw@10.0.0.5", "pkg:gem/rexml@10.0.0.5", HIDDEN),
             ("s3cretpw@10.0.0.5", "pkg:gem/s3cretpw@1.0.0", HIDDEN),

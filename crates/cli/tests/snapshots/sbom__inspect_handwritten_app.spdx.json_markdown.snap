@@ -7,18 +7,19 @@ expression: "inspect(&fixture(name), format)"
 | Item | Value |
 |---|---|
 | Format | SPDX 2.2 |
-| Components | 3 |
+| Components | 4 |
 | Direct dependencies | 2 |
-| Without a package URL | 0 |
+| Without a package URL | 1 |
 | Without a version | 0 |
-| Without a license | 1 |
+| Without a license | 2 |
 
 ### Ecosystems
 
 | Ecosystem | Components |
 |---|---:|
 | pypi | 3 |
+| \(no package URL\) | 1 |
 
-### Warnings
+### Components without a package URL
 
-- the described package \`demo\-app\` is treated as the product and not checked
+- demo\-app
