@@ -7,12 +7,11 @@
 //! logs, so these parts are left out. JSON reports keep the values of the SBOM,
 //! except in warnings. The results are not escaped.
 
-use crate::osv::names::{is_host, is_plain, is_published_name};
 use std::net::Ipv4Addr;
 
+use crate::osv::names::{is_host, is_plain, is_published_name};
 use crate::purl::Purl;
-use crate::sbom::MAX_FIELD_LEN;
-use crate::sbom::{Ecosystem, is_unknown_version};
+use crate::sbom::{Ecosystem, MAX_FIELD_LEN, is_unknown_version};
 use crate::text::snippet;
 
 /// Shown instead of a name of which nothing is left.
@@ -20,7 +19,7 @@ const HIDDEN: &str = "(name not shown: it is a path or an address)";
 
 /// Shown in warnings instead of a name over [`MAX_FIELD_LEN`], which no
 /// component keeps.
-const TOO_LONG: &str = "(name not shown: it is too long)";
+const TOO_LONG: &str = "(name not shown)";
 
 /// First parts of absolute paths, in lowercase. Some tools drop the leading
 /// `/` (Syft names a local Swift package `Users/name/lib`).
@@ -78,14 +77,32 @@ pub fn shown_version(version: &str) -> Option<&str> {
 
 /// [`shown_name`] of a component with the package URL `purl`. If that does
 /// not name a published package, the name can be the same local path: only
-/// its last part is shown.
-pub(crate) fn component_name<'a>(name: &'a str, purl: Option<&Purl>) -> &'a str {
+/// its last part is shown. If it does, a name that repeats it with the
+/// version is shown as it is (`rexml@3.1.7.3`): without the package URL, such
+/// a version could be a host.
+pub fn component_name<'a>(name: &'a str, purl: Option<&Purl>) -> &'a str {
     let shown = shown_name(name);
     let local = purl.is_some_and(|p| !is_published_name(p, &Ecosystem::from_purl_type(p.ty())));
+    if !local && purl.is_some_and(|purl| repeats_purl(name, purl)) {
+        return name;
+    }
     if local && shown == name && !is_scoped(name) {
         return last_part(shown);
     }
     shown
+}
+
+/// Whether `name` is the name and version of `purl`, with or without the
+/// namespace, and the version can be shown.
+fn repeats_purl(name: &str, purl: &Purl) -> bool {
+    let Some(version) = purl.version().and_then(shown_version) else {
+        return false;
+    };
+    let base = (name.strip_suffix(version)).and_then(|rest| rest.strip_suffix('@'));
+    base.is_some_and(|base| match base.rsplit_once(['/', ':']) {
+        Some((namespace, name)) => purl.namespace() == Some(namespace) && purl.name() == name,
+        None => purl.name() == base,
+    })
 }
 
 /// How to refer to a component: its package URL without qualifiers and
@@ -345,6 +362,9 @@ mod tests {
             ("acme/@s3cretpw", "acme"),
             ("debian@sha256:244fd4", "debian"),
             ("s3cretpw@163.example", HIDDEN),
+            // Known: a version of four numbers cannot be told from an IPv4
+            // address without the package URL.
+            ("Foo.Bar@1.2.3.4", HIDDEN),
             // Known: an e-mail address cannot be told from `token@host`.
             ("Foo: a library by a@b.example", "Foo: a library by"),
             ("someone%3As3cretpw%40h.example", "someone"),
@@ -370,6 +390,44 @@ mod tests {
             ("@someone:s3cretpw", HIDDEN),
             ("@s3cretpw", HIDDEN),
         ] {
+            assert_eq!(component_name(name, Some(&purl)), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_version_in_the_package_url_is_no_host() {
+        for (name, purl, expected) in [
+            ("rexml@3.1.7.3", "pkg:gem/rexml@3.1.7.3", "rexml@3.1.7.3"),
+            (
+                "org.apache.derby:derby@10.14.2.0",
+                "pkg:maven/org.apache.derby/derby@10.14.2.0",
+                "org.apache.derby:derby@10.14.2.0",
+            ),
+            (
+                "file-parameters@110.vbe06c86f5235",
+                "pkg:maven/io.jenkins.plugins/file-parameters@110.vbe06c86f5235",
+                "file-parameters@110.vbe06c86f5235",
+            ),
+            // Another name or version, or a package URL with an address.
+            ("s3cretpw@10.0.0.5", "pkg:gem/rexml@10.0.0.5", HIDDEN),
+            ("s3cretpw@10.0.0.5", "pkg:gem/s3cretpw@1.0.0", HIDDEN),
+            (
+                "someone:s3cretpw@10.0.0.5",
+                "pkg:gem/someone:s3cretpw@10.0.0.5",
+                HIDDEN,
+            ),
+            (
+                "someone:s3cretpw@10.0.0.5",
+                "pkg:gem/s3cretpw@10.0.0.5",
+                HIDDEN,
+            ),
+            (
+                "someone:s3cretpw@h.example",
+                "pkg:npm/someone:s3cretpw@h.example",
+                HIDDEN,
+            ),
+        ] {
+            let purl = Purl::parse(purl).unwrap();
             assert_eq!(component_name(name, Some(&purl)), expected, "{name}");
         }
     }

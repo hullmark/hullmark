@@ -36,7 +36,9 @@ impl VulnReport {
     /// 3.4.3 of the specification).
     /// The level is `error` for critical, high and known exploited
     /// records, `warning` for medium and unknown, `note` for low and none.
-    /// GitHub's `security-severity` property carries the CVSS v3 score.
+    /// GitHub's `security-severity` property carries the CVSS v3 score. A
+    /// malicious package has none and gets `10.0`, so that GitHub shows it as
+    /// critical too.
     /// `partialFingerprints` holds the ID and the package URL, so a result
     /// keeps its identity between runs. In message texts, control characters
     /// and `\`, `[` and `]` are escaped (section 3.11.5), so text from OSV
@@ -156,7 +158,8 @@ fn notifications(report: &VulnReport) -> Vec<Value> {
 fn rule(m: &Match) -> Value {
     let summary = m.summary.as_deref().unwrap_or(&m.id);
     let mut properties = json!({"tags": ["security", "vulnerability"]});
-    if let Some(score) = m.severity.score_text() {
+    let malicious = m.severity.is_malicious().then(|| "10.0".to_owned());
+    if let Some(score) = m.severity.score_text().or(malicious) {
         properties["security-severity"] = Value::String(score);
     }
     json!({
@@ -176,6 +179,9 @@ fn help(m: &Match) -> String {
     }
     match &m.severity.vector {
         Some(vector) => text.push_str(&format!(". Severity: {vector}.")),
+        None if m.severity.is_malicious() => {
+            text.push_str(". Severity: critical, because the package is malicious.");
+        }
         None => text.push_str(". Severity: unknown."),
     }
     text
@@ -189,6 +195,9 @@ fn result(m: &Match, rule_index: usize, artifact_uri: &str) -> Value {
             .as_deref()
             .map_or(m.id.clone(), |s| format!("{}: {s}", m.id))
     );
+    if m.severity.is_malicious() {
+        text.push_str(". Malicious package");
+    }
     if !m.fixed_versions.is_empty() {
         text.push_str(&format!(". Fixed in: {}", m.fixed_versions.join(", ")));
     }

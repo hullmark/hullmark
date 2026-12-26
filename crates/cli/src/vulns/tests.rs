@@ -522,6 +522,131 @@ fn very_long_cells_do_not_break_the_table() {
     assert!(out.contains("  4.17.20  GHSA-35jh-r3h4-6jhm  "));
 }
 
+/// `vulns` with `flags` on `pkg:npm/bad@1.0.0`, for which OSV has `record`
+/// with the ID `id`.
+fn check_record(id: &str, record: &str, flags: &[&str]) -> Output {
+    check_record_for(&from_purl("bad", "pkg:npm/bad@1.0.0"), id, record, flags)
+}
+
+/// [`check_record`] for another component.
+fn check_record_for(component: &str, id: &str, record: &str, flags: &[&str]) -> Output {
+    let fake = Fake::new();
+    {
+        let mut replies = fake.replies.lock().unwrap();
+        let batch = format!(r#"{{"results":[{{"vulns":[{{"id":"{id}"}}]}}]}}"#);
+        replies.insert(QUERYBATCH_URL.to_owned(), (200, batch.into_bytes()));
+        let body = record.as_bytes().to_vec();
+        replies.insert(format!("{VULNS_URL}{id}"), (200, body));
+    }
+    let dir = TempDir::new();
+    let file = dir.0.join("bom.cdx.json");
+    let doc =
+        format!(r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{component}]}}"#);
+    std::fs::write(&file, doc).unwrap();
+    let argv: Vec<&str> = ["hullmark", "vulns", "x.json"]
+        .into_iter()
+        .chain(flags.iter().copied())
+        .collect();
+    check_argv(fake, &argv, &file)
+}
+
+#[test]
+fn malicious_packages_fail_and_say_why() {
+    let id = "MAL-2024-1";
+    let record = r#"{"id":"MAL-2024-1","summary":"Malicious code in bad (npm)"}"#;
+    let out = check_record(id, record, &["--fail-on", "critical"]);
+    assert_eq!(exit(&out), Exit::Findings);
+    assert!(out.stdout.contains("critical (malicious package)"));
+    assert!(out.stderr.is_empty(), "{:?}", out.stderr);
+    let md = check_record(id, record, &["--format", "markdown"]);
+    let cell = "| critical \\(malicious package\\) |";
+    assert!(md.stdout.contains(cell), "{}", md.stdout);
+}
+
+/// Malicious packages can have look-alike letters in the name. OSV compares
+/// them exactly, so they must be looked up as they are.
+#[test]
+fn a_look_alike_nuget_name_is_found() {
+    let id = "MAL-2024-11508";
+    // The second `a` of the name is Cyrillic.
+    let record = r#"{"id":"MAL-2024-11508","summary":"Malicious code","affected":[
+        {"package":{"ecosystem":"NuGet","name":"Gun\u0430.Forms.Net"},"versions":["1.0.0"]}]}"#;
+    let component = from_purl(
+        "Gun\u{430}.Forms.Net",
+        "pkg:nuget/Gun%D0%B0.Forms.Net@1.0.0",
+    );
+    let out = check_record_for(&component, id, record, &["--fail-on", "critical"]);
+    assert_eq!(exit(&out), Exit::Findings);
+    assert!(out.stdout.contains("critical (malicious package)"));
+    assert!(out.stdout.contains(id), "{}", out.stdout);
+}
+
+/// A version of four numbers looks like an IPv4 address, but not next to a
+/// package URL with the same version.
+#[test]
+fn a_name_with_its_version_is_shown() {
+    let component = from_purl("rexml@3.1.7.3", "pkg:gem/rexml@3.1.7.3");
+    let out = check_record_for(&component, "X-1", r#"{"id":"X-1"}"#, &[]);
+    assert!(out.stdout.contains("\nrexml@3.1.7.3 "), "{}", out.stdout);
+}
+
+#[test]
+fn unknown_severity_is_noted_or_fails() {
+    // A v3 vector, but not a valid one.
+    let id = "X-1";
+    let record = r#"{"id":"X-1","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:Q/AC:L"}]}"#;
+    let out = check_record(id, record, &["--fail-on", "medium"]);
+    assert_eq!(exit(&out), Exit::Ok);
+    assert_eq!(
+        out.stderr,
+        [
+            "note: 1 OSV record with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
+        ]
+    );
+    let flags = ["--fail-on", "medium", "--fail-on", "unknown"];
+    let out = check_record(id, record, &flags);
+    assert_eq!(exit(&out), Exit::Findings);
+    assert!(out.stderr.is_empty(), "{:?}", out.stderr);
+}
+
+/// A record with a severity for one package only: the other row is unknown,
+/// although the summary counts the record as high.
+#[test]
+fn the_note_counts_records_with_an_unknown_row() {
+    let fake = Fake::new();
+    let record = r#"{"id":"X-1","affected":[{"package":{"ecosystem":"npm","name":"a"},
+        "severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"}]}]}"#;
+    {
+        let mut replies = fake.replies.lock().unwrap();
+        let batch = br#"{"results":[{"vulns":[{"id":"X-1"}]},{"vulns":[{"id":"X-1"}]}]}"#;
+        replies.insert(QUERYBATCH_URL.to_owned(), (200, batch.to_vec()));
+        let body = record.as_bytes().to_vec();
+        replies.insert(format!("{VULNS_URL}X-1"), (200, body));
+    }
+    let dir = TempDir::new();
+    let file = dir.0.join("bom.cdx.json");
+    // The version of the package URL was looked up, not the one next to it.
+    let doc = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{},
+        {{"type":"library","name":"b","version":"9.9.9","purl":"pkg:npm/b@1.0.0"}}]}}"#,
+        from_purl("a", "pkg:npm/a@2.0.0")
+    );
+    std::fs::write(&file, doc).unwrap();
+    let argv = ["hullmark", "vulns", "x.json", "--fail-on", "critical"];
+    let out = check_argv(fake, &argv, &file);
+    assert!(
+        out.stdout
+            .contains("1 high, 0 medium, 0 low, 0 none, 0 unknown")
+    );
+    assert!(
+        (out.stderr.iter()).any(|l| l.starts_with("note: 1 OSV record with unknown severity")),
+        "{:?}",
+        out.stderr
+    );
+    let row = out.stdout.lines().find(|l| l.starts_with("b ")).unwrap();
+    assert!(row.contains(" 1.0.0 ") && !row.contains("9.9.9"), "{row}");
+}
+
 /// The most rows with small records that fit in a report: run alone, in
 /// release, to measure memory:
 /// `cargo test --release -p hullmark memory_report -- --ignored --nocapture`.

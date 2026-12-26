@@ -237,7 +237,7 @@ fn invalid_records_are_errors() {
         (r#"{"id":"X-1","id":"X-1"}"#, "duplicate field `id`"),
         (r#"{"id":"X-2"}"#, "asked for `X-1` and got `X-2`"),
         (
-            r#"{"id":"X-1","aliases":null}"#,
+            r#"{"id":"X-1","aliases":"CVE-1"}"#,
             "invalid vulnerability record",
         ),
         (
@@ -265,6 +265,50 @@ fn invalid_records_are_errors() {
         assert!(message.contains(expected), "{json}: {message}");
         assert!(!message.contains('\u{1b}'), "{message}");
     }
+}
+
+#[test]
+fn null_is_an_empty_list() {
+    let json = br#"{"id":"X-1","aliases":null,"upstream":null,"severity":null,"references":null,
+        "affected":[{"ranges":null,"severity":null},{"ranges":[{"type":"SEMVER","events":null}]}]}"#;
+    let vuln = parse(json, "X-1");
+    assert!(vuln.aliases.is_empty() && vuln.upstream.is_empty() && vuln.severity.is_empty());
+    assert!(vuln.references.is_empty() && vuln.affected[0].ranges.is_empty());
+    assert!(vuln.affected[1].ranges[0].events.is_empty());
+    let vuln = parse(br#"{"id":"X-1","affected":null}"#, "X-1");
+    assert!(vuln.affected.is_empty());
+    let results = parse_batch(br#"{"results":[{"vulns":null}]}"#, 1).unwrap();
+    assert!(results[0].ids.is_empty());
+}
+
+#[test]
+fn an_empty_withdrawn_is_not_withdrawn() {
+    for (value, expected) in [
+        (r#""""#, None),
+        (r#"" ""#, None),
+        ("null", None),
+        (r#""2024-01-01T00:00:00Z""#, Some("2024-01-01T00:00:00Z")),
+    ] {
+        let json = format!(r#"{{"id":"X-1","withdrawn":{value}}}"#);
+        let vuln = parse(json.as_bytes(), "X-1");
+        assert_eq!(vuln.withdrawn.as_deref(), expected, "{value}");
+    }
+}
+
+#[test]
+fn severities_of_a_package_are_checked_too() {
+    let json = br#"{"id":"X-1","affected":[{"severity":[
+        {"type":"CVSS_V3","score":"<b>"},
+        {"type":"CVSS_V3","score":"CVSS:3.1/AV:N"}]}]}"#;
+    let parsed = parse_vulnerability(json, "X-1").unwrap();
+    assert_eq!(parsed.vulnerability.affected[0].severity.len(), 1);
+    assert_eq!(
+        parsed.warnings,
+        ["X-1: dropped invalid `CVSS_V3` vector `<b>`"]
+    );
+    let items = vec![r#"{"type":"Ubuntu","score":"low"}"#; MAX_SEVERITIES + 1].join(",");
+    let json = format!(r#"{{"id":"X-1","affected":[{{"severity":[{items}]}}]}}"#);
+    assert!(vuln_error(&json, "X-1").contains(&format!("more than {MAX_SEVERITIES} items")));
 }
 
 /// `{"id":"X-1","<field>":[<item>,<item>,...]}` with `n` items.

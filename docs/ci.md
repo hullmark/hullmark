@@ -123,7 +123,7 @@ hint: pass the path of a CycloneDX or SPDX JSON file
 
 These options control the lookups:
 
-- **`--offline`** (or `offline = true` in `hullmark.toml`): no requests at all, only cached data of any age, with a warning that gives its age and where offline mode and the cache directory came from. If OSV data is not in the cache, the command stops with an error (exit code 3) instead of silently reporting fewer results. If only the KEV catalog is missing, `vulns` shows the results without KEV flags, with a warning; with `--fail-on kev` it then exits with 3, unless another threshold is reached. `offline = true` in the file cannot be switched off with a flag.
+- **`--offline`** (or `offline = true` in `hullmark.toml`): no requests at all, only cached data of any age, with a warning that gives its age and where offline mode and the cache directory came from. If OSV data is not in the cache, the command stops with an error (exit code 3) instead of silently reporting fewer results. If only the KEV catalog is missing, `vulns` shows the results without KEV flags, with a warning; with `--fail-on kev` it then exits with 3 if OSV has records for the SBOM and no other threshold is reached. `offline = true` in the file cannot be switched off with a flag.
 - **`--cache-dir PATH`**: where cached responses are kept. Without it, the system cache directory of the user running Hullmark is used. The cache directory cannot be set in `hullmark.toml`, because that file usually comes from the repository being checked.
 - **`--no-cache`**: neither read nor write the cache, so every run asks the services. It cannot be combined with `--cache-dir` or offline mode (exit code 2).
 
@@ -139,7 +139,7 @@ The [workflow below](#github-actions-with-code-scanning) keeps the cache with `a
 
 ## Check for known vulnerabilities
 
-[`vulns`](commands/vulns.md) looks up the components of an SBOM in OSV and flags records in the CISA KEV catalog. Without `--fail-on` it exits with 0 whatever it finds. With `--fail-on` it exits with 1 when a record reaches a threshold: `critical`, `high`, `medium` or `kev` (known to be exploited). Repeat the option to combine thresholds:
+[`vulns`](commands/vulns.md) looks up the components of an SBOM in OSV and flags records in the CISA KEV catalog. Without `--fail-on` it exits with 0 whatever it finds. With `--fail-on` it exits with 1 when a record reaches a threshold: `critical`, `high`, `medium`, `unknown` (no known severity) or `kev` (known to be exploited). Repeat the option to combine thresholds:
 
 ```sh
 hullmark vulns sbom.cdx.json --fail-on high --fail-on kev
@@ -151,11 +151,13 @@ For a small npm project with old dependencies, the output ends with this line an
 Summary: 36 OSV records (aliases not merged) affect 5 of 6 checked components: 2 critical, 13 high, 15 medium, 1 low, 0 none, 5 unknown severity; 0 known exploited (CISA KEV).
 ```
 
-A note on standard error reports records that no severity threshold can catch:
+A note on standard error reports records that `critical`, `high` and `medium` cannot catch:
 
 ```text
-note: 5 OSV records with unknown severity (no CVSS v3 vector) not counted for --fail-on; review them
+note: 5 OSV records with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown
 ```
+
+These are, for example, records for the Go standard library and records with only a CVSS v4 vector. For a Go project, add `--fail-on unknown`; otherwise a vulnerable standard library does not fail the job. Records of malicious packages (`MAL-*`) count as critical.
 
 New vulnerabilities are published for code that has not changed, so run the check on a schedule as well as on every push.
 

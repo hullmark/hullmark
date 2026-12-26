@@ -28,7 +28,7 @@ pub use config::{Config, OutputFormat};
 pub use error::{Error, Result};
 pub use purl::{Purl, PurlError};
 pub use rules::{Rule, RuleSet};
-pub use shown::{shown_name, shown_version};
+pub use shown::{component_name, shown_name, shown_version};
 pub use text::{
     escape_for_log_line, escape_for_markdown, escape_for_markdown_prose, escape_for_terminal,
     escape_json_for_terminal, markdown_code_span,
