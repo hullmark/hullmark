@@ -277,7 +277,7 @@ impl CliError {
             Self::OutputDirMissing(_) => "create the directory first, or choose another path",
             Self::FileInTheWay(_) => "rename or remove it, so that the directory can be created",
             Self::LinkedDirectory(_) => {
-                "hullmark does not write through links; replace the link with a directory, or run the command elsewhere and copy the files"
+                "Hullmark does not write through links; replace the link with a directory, or run the command elsewhere and copy the files"
             }
             Self::Core(E::InvalidValue { .. }) => "check the value against the command's --help",
             Self::Write { .. } => "check the path, the permissions and the free disk space",
@@ -347,7 +347,7 @@ impl CliError {
             Self::Core(E::HttpStatus {
                 retry_after: Some(_),
                 ..
-            }) => "the service asked to wait longer than hullmark waits; try again after that time",
+            }) => "the service asked to wait longer than Hullmark waits; try again after that time",
             Self::Core(E::HttpStatus { status, .. }) if *status == 429 || *status >= 500 => {
                 "the service may be unavailable or rate-limiting requests; try again later, or use data cached by an earlier run with --offline"
             }
@@ -356,7 +356,7 @@ impl CliError {
                 status: 400,
                 ..
             }) => {
-                "OSV rejected a request, probably because of a package URL in the SBOM. hullmark leaves out up to 25 of these, but only if OSV says which ones; look for unusual package URLs in the SBOM, and please report it with the message above (https://github.com/hullmark/hullmark/issues)"
+                "OSV rejected a request, probably because of a package URL in the SBOM. Hullmark leaves out up to 25 of these, but only if OSV says which ones; look for unusual package URLs in the SBOM, and please report it with the message above (https://github.com/hullmark/hullmark/issues)"
             }
             Self::Core(E::HttpStatus { .. }) => {
                 "unexpected response from the service; please report it with the message above (https://github.com/hullmark/hullmark/issues)"
@@ -371,7 +371,7 @@ impl CliError {
                 "the SBOM is too large for one lookup; remove components that repeat the same package URL, split it into smaller SBOMs, or report it if it is not large (https://github.com/hullmark/hullmark/issues)"
             }
             Self::Core(E::OsvResponse { .. }) => {
-                "OSV sent data hullmark does not accept; try again later, and report it with the message above if it persists (https://github.com/hullmark/hullmark/issues)"
+                "OSV sent data Hullmark does not accept; try again later, and report it with the message above if it persists (https://github.com/hullmark/hullmark/issues)"
             }
         }
     }
@@ -601,7 +601,7 @@ mod tests {
         for status in [301, 400, 404] {
             assert!(hint(status, None).contains("please report it"), "{status}");
         }
-        assert!(hint(400, None).contains("hullmark leaves out up to 25 of these"));
+        assert!(hint(400, None).contains("Hullmark leaves out up to 25 of these"));
         assert!(hint(429, Some(3600)).contains("try again after that time"));
         let network = CliError::from(E::Network {
             host: "api.osv.dev",
