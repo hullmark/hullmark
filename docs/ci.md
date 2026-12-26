@@ -123,8 +123,8 @@ hint: pass the path of a CycloneDX or SPDX JSON file
 
 These options control the lookups:
 
-- **`--offline`**: no requests, only cached data of any age. Missing OSV data is an error (exit code 3). A missing KEV catalog is a warning. With `--fail-on kev` it is exit code 3 if OSV has records for the SBOM and no other threshold is reached.
-- **`--cache-dir PATH`**: where responses are cached, for 24 hours.
+- **`--offline`**: no requests, only cached data of any age. Missing OSV data is an error (exit code 3). A missing KEV catalog is only a warning, except with `--fail-on kev`: then the exit code is 3 if OSV has records for the SBOM and no other threshold is reached.
+- **`--cache-dir PATH`**: where responses are cached (default: the system cache directory). Without `--offline`, they are fetched again after 24 hours.
 - **`--no-cache`**: ask the services on every run. It cannot be combined with `--cache-dir` or `--offline`.
 
 See [Cache](privacy.md#cache) and [Configuration](configuration.md) for the details.

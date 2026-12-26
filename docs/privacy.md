@@ -6,7 +6,7 @@ Hullmark runs on your machine. It has no telemetry, analytics, crash reporting o
 
 ## Where requests go
 
-Hullmark checks every URL before it sends anything. This does not cover requests that Syft makes (see [External tools](#external-tools)). Only these hosts are allowed, only over HTTPS on port 443:
+Hullmark checks every URL before it sends anything. Requests that Syft makes are not limited in this way (see [External tools](#external-tools)). Hullmark itself sends requests only to these hosts, only over HTTPS on port 443:
 
 | Host | Service | What is sent |
 |---|---|---|

@@ -336,7 +336,7 @@ impl CliError {
                 "check the permissions of the cache directory and the free disk space, or pass another directory with --cache-dir"
             }
             Self::Core(E::HostNotAllowed { .. }) => {
-                "this is a bug in hullmark; please report it (https://github.com/hullmark/hullmark/issues)"
+                "this is a bug in Hullmark; please report it (https://github.com/hullmark/hullmark/issues)"
             }
             Self::Core(E::OfflineCacheMiss { .. }) => {
                 "run once without --offline (and without `offline = true` in hullmark.toml) to download the data"

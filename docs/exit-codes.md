@@ -40,7 +40,7 @@ Output files:
 
 - an invalid or missing answers file, or no `--answers` while standard input is not a terminal;
 - a project directory that does not exist;
-- a `--rules-dir` that does not exist or has an invalid rule;
+- a `--rules-dir` that does not exist, or has an invalid rule or rule file;
 - a report path that is the answers file.
 
 [`deadlines`](commands/deadlines.md):

@@ -83,7 +83,7 @@ If standard error is a terminal, a line such as `looking up 5554 components in O
 | `summary` | The counts: `components`, `checked`, `not_checked`, `records`, `affected_components`, the records per level (`critical`, `high`, `medium`, `low`, `none`, `unknown`), `known_exploited` (`null` if the KEV catalog is unavailable) and `withdrawn`. |
 | `kev` | `available`, and the `catalog_version` or the `error`. |
 | `findings` | One entry per row; see the next table. |
-| `not_checked` | Every component that was not looked up: `name`, `version`, `purl`, `reason` and `message` (the reason in words). `reason` is `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`. |
+| `not_checked` | The components that were not looked up, without the exceptions [above](#output): `name`, `version`, `purl`, `reason` and `message` (the reason in words). `reason` is `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`. |
 | `warnings` | Texts; see [Warnings](#warnings) for the ones it leaves out. |
 
 Each entry of `findings` has:
@@ -92,7 +92,7 @@ Each entry of `findings` has:
 |---|---|
 | `id`, `aliases`, `summary` | The OSV ID, the other IDs and the summary of the record. |
 | `severity` | `level`, `source` (`cvss_v3`, `malicious_package`, or `null` for an unknown level), `score`, `cvss_version` and `vector`. |
-| `known_exploited` | `status` (`listed`, `not_listed` or `unknown`), the matching `cve_ids`, `date_added` and `ransomware` (known use in ransomware campaigns). |
+| `known_exploited` | `status` (`listed`, `not_listed` or `unknown`), the matching `cve_ids`, `date_added` and `ransomware` (use in ransomware campaigns: `known`, `unknown` or `unrecognized`; `null` if the record is not listed). |
 | `fixed_versions` | The versions that OSV names as fixed. |
 | `purl`, `components` | The package URL that was found, and the `name` and `version` of each component that has it. |
 | `withdrawn` | When the record was withdrawn, or `null`. |
