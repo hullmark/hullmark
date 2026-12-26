@@ -250,7 +250,7 @@ impl CliError {
                 "pass --answers FILE; `hullmark check --init-answers FILE` writes a template with every question"
             }
             Self::ReportOverAnswers(_) => {
-                "choose another file for the report with -o, or pass --no-output"
+                "choose another file for the report with --report, or pass --no-report"
             }
             Self::ToolNotFound(_) => {
                 "install Syft (https://github.com/anchore/syft#installation) and make sure it is in PATH, or create the SBOM with another tool and pass that file to `hullmark sbom inspect` or `hullmark vulns`"

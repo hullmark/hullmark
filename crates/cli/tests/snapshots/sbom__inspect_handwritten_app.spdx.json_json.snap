@@ -27,7 +27,13 @@ expression: "inspect(&fixture(name), format)"
     "count": 0,
     "names": []
   },
-  "without_license": 2,
+  "without_license": {
+    "count": 2,
+    "names": [
+      "Jinja2",
+      "demo-app"
+    ]
+  },
   "direct_dependencies": 2,
   "warnings": []
 }
