@@ -1,18 +1,19 @@
 //! `hullmark sbom generate`: an SBOM from Syft, written atomically.
 
-use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use hullmark_core::sbom::Sbom;
+use hullmark_core::file::random;
+use hullmark_core::sbom::count_components_with_login;
 use hullmark_core::{escape_for_terminal, escape_json_for_terminal};
 
 use crate::error::CliError;
 use crate::gaps;
 use crate::sbom::{SizeArg, emit};
 use crate::settings::{Settings, Verbosity};
+use crate::stderr;
 use crate::syft;
 
 #[derive(Debug, Args)]
@@ -38,7 +39,16 @@ pub struct GenerateArgs {
 pub fn generate(args: &GenerateArgs, settings: &Settings) -> Result<(), CliError> {
     match fs::metadata(&args.path) {
         Ok(meta) if meta.is_dir() => {}
-        _ => return Err(CliError::NotADirectory(args.path.clone())),
+        Ok(_) => return Err(CliError::NotADirectory(args.path.clone())),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Err(CliError::NoSuchDirectory(args.path.clone()));
+        }
+        Err(source) => {
+            return Err(CliError::Core(hullmark_core::Error::Io {
+                path: args.path.clone(),
+                source,
+            }));
+        }
     }
     // Checked before Syft runs, which can take minutes.
     if let Some(output) = &args.output {
@@ -54,15 +64,29 @@ pub fn generate(args: &GenerateArgs, settings: &Settings) -> Result<(), CliError
         syft::timeout(),
     )?;
     // Check that the result is an SBOM we can read before writing it.
-    let (sbom, warnings) = Sbom::from_json_bytes_with_limits(&bytes, &limits)?;
+    let (sbom, warnings) = syft::read(&bytes, &limits)?;
     let quiet = settings.verbosity == Verbosity::Quiet;
-    if !quiet {
-        // Warning texts are escaped by the reader and start with fixed text.
-        for warning in &warnings {
-            eprintln!("warning: {warning}");
-        }
+    // Warning texts are escaped by the reader and start with fixed text.
+    for warning in &warnings {
+        stderr::line(format!("warning: {warning}"));
     }
     gaps::report(&args.path, &sbom, quiet);
+    // The SBOM stays as Syft made it: a changed address could name another
+    // package.
+    match count_components_with_login(&bytes) {
+        Ok(0) => {}
+        Ok(n) => {
+            let have = if n == 1 { " has" } else { "s have" };
+            stderr::line(format!(
+                "warning: {n} component{have} an address with a user name, password or token; remove these from the SBOM before you publish it"
+            ));
+        }
+        // It reads fields that the SBOM reader skips, such as a number that
+        // is out of range. That is no reason to withhold the SBOM.
+        Err(_) => stderr::line(
+            "warning: the SBOM could not be searched for passwords in addresses; look for them before you publish it",
+        ),
+    }
     let Some(output) = &args.output else {
         // The bytes parsed as JSON above. The reader checks that strings
         // are UTF-8 and everything else in JSON is ASCII, so the lossy
@@ -75,10 +99,10 @@ pub fn generate(args: &GenerateArgs, settings: &Settings) -> Result<(), CliError
     if !quiet {
         let n = sbom.components.len();
         let s = if n == 1 { "" } else { "s" };
-        eprintln!(
+        stderr::line(format!(
             "wrote {n} component{s} to {}",
             escape_for_terminal(&output.display().to_string())
-        );
+        ));
     }
     Ok(())
 }
@@ -91,13 +115,19 @@ fn parent(path: &Path) -> &Path {
     }
 }
 
-/// Checks that `path` can be written: its directory exists, and it does not
-/// exist yet (or, with `force`, is a file or a symbolic link, which is
-/// replaced itself and not followed).
+/// Checks that `path` can be written: its directory exists, it ends in a
+/// file name (not `out/` or `out/.`), and it does not exist yet (or, with
+/// `force`, is a file or a symbolic link, which is replaced itself and not
+/// followed).
 pub(crate) fn check_output(path: &Path, force: bool) -> Result<(), CliError> {
     let dir = parent(path);
     if !fs::metadata(dir).is_ok_and(|m| m.is_dir()) {
         return Err(CliError::OutputDirMissing(dir.to_path_buf()));
+    }
+    // `file_name` ignores a separator at the end.
+    let text = path.as_os_str().as_encoded_bytes();
+    if !(path.file_name()).is_some_and(|name| text.ends_with(name.as_encoded_bytes())) {
+        return Err(CliError::OutputNotAFile(path.to_path_buf()));
     }
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
@@ -128,10 +158,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8], force: bool) -> Result<(),
         path: Some(path.to_path_buf()),
         source,
     };
-    let Some(name) = path.file_name() else {
-        return Err(CliError::OutputNotAFile(path.to_path_buf()));
-    };
-    let (temp, mut file) = create_temp(parent(path), name).map_err(write_err)?;
+    let (temp, mut file) = create_temp(parent(path)).map_err(write_err)?;
     let result = file
         .write_all(bytes)
         .and_then(|()| file.sync_all())
@@ -188,15 +215,14 @@ fn file_mode(meta: &fs::Metadata) -> fs::Permissions {
     meta.permissions()
 }
 
-/// Creates `.<name>.<pid>-<n>.tmp` in `dir` with `create_new`, trying a
-/// few names.
-fn create_temp(dir: &Path, name: &std::ffi::OsStr) -> std::io::Result<(PathBuf, File)> {
+/// Creates `.hullmark.<pid>-<random>.tmp` in `dir` with `create_new`, trying
+/// a few names. The name of the target is not part of it: it can be as long
+/// as the file system allows.
+fn create_temp(dir: &Path) -> std::io::Result<(PathBuf, File)> {
     let mut last = None;
     for n in 0..100 {
-        let mut temp = OsString::from(".");
-        temp.push(name);
-        temp.push(format!(".{}-{n}.tmp", std::process::id()));
-        let temp = dir.join(temp);
+        let pid = std::process::id();
+        let temp = dir.join(format!(".hullmark.{pid}-{:016x}.tmp", random(n)));
         match OpenOptions::new().write(true).create_new(true).open(&temp) {
             Ok(file) => return Ok((temp, file)),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => last = Some(e),
@@ -251,6 +277,24 @@ mod tests {
         assert!(matches!(err, CliError::OutputDirMissing(_)), "{err}");
         let err = check_output(&dir, true).unwrap_err();
         assert!(matches!(err, CliError::OutputNotAFile(_)), "{err}");
+        fs::write(dir.join("file"), "").unwrap();
+        for name in ["new/", "new/.", "file/", ".."] {
+            for force in [false, true] {
+                let err = check_output(&dir.join(name), force).unwrap_err();
+                assert!(matches!(err, CliError::OutputNotAFile(_)), "{name}: {err}");
+            }
+        }
+        check_output(&dir.join("new"), false).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_longest_file_name_can_be_written() {
+        let dir = temp_dir("long");
+        let name = "n".repeat(255);
+        write_atomic(&dir.join(&name), b"one", false).unwrap();
+        write_atomic(&dir.join(&name), b"two", true).unwrap();
+        assert_eq!(entries(&dir), [name]);
         let _ = fs::remove_dir_all(&dir);
     }
 

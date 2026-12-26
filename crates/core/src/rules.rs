@@ -42,8 +42,7 @@ pub struct Rule {
     pub answers: Vec<AnswerOption>,
     /// For questions about an obligation: the answers that count as met
     /// in the readiness score. Questions without it (scope and category
-    /// questions) only decide which rules apply and are not scored. Not
-    /// allowed for checks.
+    /// questions) are not scored. Not allowed for checks.
     #[serde(default)]
     pub met_by: Vec<String>,
     /// Answers from `met_by` that count as met only if a condition on
@@ -88,6 +87,9 @@ pub struct AnswerOption {
     pub id: String,
     /// The text shown to the user.
     pub label: String,
+    /// What the user should know after giving this answer, one paragraph.
+    /// Reports show it next to the score.
+    pub note: Option<String>,
 }
 
 /// Conditions on the answers to other questions. Exactly one of `all` and

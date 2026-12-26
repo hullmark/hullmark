@@ -39,4 +39,4 @@ Components without a version:
   ... and 1 more
 
 Warnings:
-  component `w ##\[error title=t]spoof`: invalid package URL `pkg:##\[x]`: invalid type
+  component `w ##\[error title=t]spoof`: invalid package URL: invalid type

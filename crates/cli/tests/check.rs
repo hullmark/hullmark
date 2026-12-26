@@ -181,6 +181,55 @@ fn web_only_service_is_outside_the_checklist() {
     insta::assert_snapshot!("saas-report", report);
 }
 
+/// "None of the rules apply" is not the whole answer for an importer.
+#[test]
+fn an_importer_is_told_about_other_duties() {
+    let project = Project::new();
+    let paid = std::fs::read_to_string(answers("paid-eu-partial.toml")).unwrap_or_default();
+    project.write(
+        "importer.toml",
+        &paid.replace("role = \"manufacturer\"", "role = \"importer\""),
+    );
+    let output = project.run(&["--answers", "importer.toml"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    insta::assert_snapshot!("importer-terminal", stdout(&output));
+    insta::assert_snapshot!("importer-report", project.read("CRA-READINESS.md"));
+}
+
+#[test]
+fn empty_files_are_gaps_with_a_fitting_hint() {
+    let project = Project::new();
+    for name in ["SECURITY.md", "README.md", ".well-known/security.txt"] {
+        project.write(name, "\n");
+    }
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
+    let terminal = stdout(&output);
+    for text in [
+        "      SECURITY.md: the file is empty\n      hullmark init drafts SECURITY.md",
+        "      README.md: the file is empty; it should have a Markdown heading that starts with \"Support period\"",
+        "      .well-known/security.txt: the file is empty; it should contain \"Contact:\"\n      hullmark init drafts",
+    ] {
+        assert!(terminal.contains(text), "{text}: {terminal}");
+    }
+    // Only for the missing SBOM itself.
+    assert_eq!(terminal.matches("hullmark sbom generate").count(), 1);
+}
+
+#[test]
+fn a_problem_names_its_file_once() {
+    let project = Project::new();
+    project.write(
+        ".well-known/security.txt",
+        "Contact: mailto:security@example.com\nExpires: 2020-01-01T00:00:00Z\n",
+    );
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
+    let terminal = stdout(&output);
+    assert!(
+        terminal.contains("      .well-known/security.txt: line 2: "),
+        "{terminal}"
+    );
+}
+
 #[test]
 fn fail_under_sets_the_exit_code() {
     let project = Project::new();
@@ -476,12 +525,10 @@ fn overrides_are_shown_and_escaped() {
         project.path("local-rules/local.toml"),
     )
     .unwrap_or_default();
-    let output = project.run(&[
-        "--answers",
-        &answers("paid-eu-partial.toml"),
-        "--rules-dir",
-        "local-rules",
-    ]);
+    // With an answer whose note is hostile too.
+    let paid = std::fs::read_to_string(answers("paid-eu-partial.toml")).unwrap_or_default();
+    project.write("answers.toml", &format!("{paid}\nlocal.markup = \"no\"\n"));
+    let output = project.run(&["--answers", "answers.toml", "--rules-dir", "local-rules"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let terminal = stdout(&output);
     assert!(terminal.contains("Rules from --rules-dir, not part of hullmark (2):"));
@@ -493,6 +540,7 @@ fn overrides_are_shown_and_escaped() {
     assert!(report.contains("- `vuln.sbom` replaced by `local.toml`"));
     let active = active_markdown(&report);
     assert!(active.contains("Title with"), "{active}");
+    assert!(active.contains("A note with"), "{active}");
     for raw in [
         "<b", "<script", "<img", "[a", "](", "|", "*this", "&lt", "$", "@", "#123", "www.", "- #",
         "- - ", "- ::",

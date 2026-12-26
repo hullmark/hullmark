@@ -90,7 +90,7 @@ Free and open-source software that its manufacturer does not monetise is not sup
 - **Open core:** the guidance treats a paid edition as placed on the market and a free community edition as not placed on the market (point 52). Answer the questions for the edition you assess.
 - **Paid support:** support offered as a separate, optional service next to software that anyone can download freely does not by itself make the software commercial; a paid edition, or support bundled with access at a price above cost recovery, does (Guidance points 52 and 55 to 58).
 - **Open-source software stewards:** a legal person, such as a foundation, that is not the manufacturer but systematically supports, on a sustained basis, the development of free and open-source software intended for commercial activities, and ensures its viability, has a lighter set of duties (Article 3(14), Article 24) and is not subject to administrative fines (Article 64(10)(b)).
-- **Components you use:** if you are a manufacturer and integrate open-source components, you exercise due diligence and report vulnerabilities you find to whoever makes or maintains the component (Article 13(5) and 13(6)).
+- **Components you use:** if you are a manufacturer and integrate open-source components, you exercise due diligence (Article 13(5)). If you find a vulnerability in a component, you report it to whoever makes or maintains the component, address and remediate it, and share the fix if you developed one (Article 13(6)).
 
 Sources: CRA Articles 3(14), 13(5), 13(6), 24, 64(10)(b), recitals 18 to 20; Guidance points 52 and 55 to 58.
 
@@ -140,7 +140,7 @@ Sources: CRA Articles 3(42), 14(1) to 14(8), 64(10)(a), 69(3), 71(2); Guidance p
 
 ## Where do notifications go?
 
-Through ENISA's single reporting platform, at the same time to the CSIRT designated as coordinator and to ENISA (Article 14(1) and 14(3), Article 16). ENISA announced the launch of the platform on 11 September 2026.
+Through ENISA's single reporting platform, at the same time to the CSIRT (computer security incident response team) designated as coordinator and to ENISA (Article 14(1) and 14(3), Article 16). ENISA announced the launch of the platform on 11 September 2026.
 
 The coordinator is the CSIRT of the Member State where you have your main establishment in the EU. If you have none, Article 14(7) sets an order of other Member States to use instead. ENISA's FAQ warns that a notification sent to the wrong CSIRT may be invalidated (FAQ 18). Work out in advance which CSIRT is yours, and create an EU Login account with multi-factor authentication. ENISA advises registering on the platform itself only when you need to submit a notification (FAQ 9).
 
@@ -152,11 +152,11 @@ Yes, if the CRA applies to your product, from 11 December 2027 (Article 71(2)). 
 
 - The SBOM is part of the technical documentation and is given to a market surveillance authority on reasoned request, where the authority needs it to check the requirements of Annex I (Annex VII, point 8).
 - You do not have to publish it (Annex II, point 9; recital 77).
-- If your product relies on your own backend (remote data processing), the SBOM should cover it too.
+- If your product relies on your own backend (remote data processing), that backend is part of the product (Article 3(1) and 3(2)), so the SBOM should cover it too.
 - Hullmark reads CycloneDX and SPDX JSON SBOMs and generates CycloneDX with Syft.
 - The Commission may set the format and elements of the SBOM by implementing act (Article 13(24)). We found no such act in the EU Publications Office database on 23 December 2026.
 
-Sources: CRA Articles 13(24), 71(2), Annex I Part II point 1, Annex II point 9, Annex VII point 8, recital 77.
+Sources: CRA Articles 3(1), 3(2), 13(24), 71(2), Annex I Part II point 1, Annex II point 9, Annex VII point 8, recital 77.
 
 ## How long do I have to provide security updates?
 
@@ -164,7 +164,7 @@ For the support period you set. It reflects how long the product is expected to 
 
 - **Tell buyers:** the end date, at least month and year, is stated clearly at the time of purchase, and, where applicable, on the product, its packaging or by digital means. Where technically feasible, users are told when support ends (Article 13(19)).
 - **Document the reasoning:** the information used to determine the support period goes into the technical documentation (Article 13(8), Annex VII point 4).
-- **Free of charge:** security updates are disseminated without delay and free of charge, with advisory messages, unless otherwise agreed with a business user for a tailor-made product (Annex I Part II, point 8).
+- **Free of charge:** security updates are disseminated without delay, with advisory messages, and free of charge. Only the price can be agreed otherwise, with a business user for a tailor-made product (Annex I Part II, point 8).
 - **Keep them available:** each security update stays available for at least 10 years after it is issued, or for the rest of the support period if that is longer (Article 13(9)).
 - **Only the latest version:** for software with later substantially modified versions, fixes may be provided in the latest version only, if users of earlier versions can move to it free of charge and without additional costs (Article 13(10)).
 
@@ -180,7 +180,7 @@ Products whose core functionality falls into a category of Annex III (important,
 
 Classification follows the core functionality (Article 7(1)). Integrating such a product as a component does not by itself subject the host product to the conformity assessment procedures for important or critical products: an app that embeds a web view is not, for that reason alone, a browser. Commission Implementing Regulation [(EU) 2025/2392](https://eur-lex.europa.eu/eli/reg_impl/2025/2392/oj/eng) gives the binding technical description of each category; read it before you decide.
 
-A class I product may use internal control (module A) only where harmonised standards, common specifications or a European cybersecurity certification scheme at level "substantial" or higher have been applied in full; otherwise it uses module B with module C, or module H (Article 32(2)). Class II products need third-party assessment or certification (Article 32(3)). Free and open-source software in Annex III may use any route if its technical documentation is public (Article 32(5)).
+A class I product may use internal control (module A, a self-assessment) only where harmonised standards, common specifications or a European cybersecurity certification scheme at level "substantial" or higher have been applied in full; otherwise it uses module B (EU-type examination) with module C (conformity to type), or module H (full quality assurance), under Article 32(2). Class II products need third-party assessment or certification (Article 32(3)). Free and open-source software in Annex III may use any route if its technical documentation is public when it is placed on the market (Article 32(5)).
 
 Sources: CRA Articles 7(1), 32, Annexes III and IV; Implementing Regulation (EU) 2025/2392.
 
@@ -192,9 +192,10 @@ Beyond reporting, the SBOM and the support period, from 11 December 2027 (Articl
 - **Security requirements:** for example, no known exploitable vulnerabilities when the product is made available, a secure by default configuration, security updates, protection of data and access, and a limited attack surface (Annex I Part I, point 2).
 - **Vulnerability handling:** fix vulnerabilities without delay, test regularly, publish information about fixed vulnerabilities, have a coordinated vulnerability disclosure policy, give a contact address for reporting vulnerabilities, and distribute updates securely (Annex I Part II).
 - **User information:** the information and instructions of Annex II, including where to report vulnerabilities (point 2) and the end of the support period (point 7), kept available for at least 10 years or for the support period if that is longer (Article 13(18)).
+- **Conformity assessment:** before you place the product on the market, carry out a conformity assessment procedure of Article 32, or have it carried out (Article 13(12)). Which procedures you can use depends on whether the product is [important or critical](#what-are-important-and-critical-products); for other products, internal control (module A, a self-assessment) is one of them (Article 32(1)).
 - **Technical documentation, declaration and CE marking:** technical documentation with the content of Annex VII, an EU declaration of conformity (Article 28, Annex V) and the CE marking (Article 30). Keep the documentation and the declaration for at least 10 years after placing on the market, or for the support period if that is longer (Article 13(13)).
 
-Sources: CRA Articles 13(2) to 13(4), 13(12), 13(13), 13(18), 28, 30, 31, 71(2), Annexes I, II, V and VII.
+Sources: CRA Articles 13(2) to 13(4), 13(12), 13(13), 13(18), 28, 30, 31, 32, 71(2), Annexes I, II, V and VII.
 
 ## What should I do now?
 
@@ -203,11 +204,13 @@ Reporting already applies, and the other obligations follow on 11 December 2027.
 - [ ] Decide whether the CRA can apply to each product, and your role (Articles 2, 3, 22).
 - [ ] Write a procedure for reporting actively exploited vulnerabilities and severe incidents: who decides, who is reachable, templates (Article 14).
 - [ ] Find out which CSIRT coordinates your notifications (Article 14(7)) and create an EU Login account; register on the single reporting platform when you need to notify (ENISA FAQ 9).
-- [ ] Generate an SBOM for each release and keep it with your documentation (Annex I Part II, point 1).
-- [ ] Publish a vulnerability disclosure policy and a contact address (Annex I Part II, points 5 and 6).
+- [ ] Generate an SBOM for each release (`hullmark sbom generate`) and keep it with your documentation (Annex I Part II, point 1).
+- [ ] Publish a vulnerability disclosure policy and a contact address; `hullmark init` drafts the files for both (Annex I Part II, points 5 and 6).
 - [ ] Decide the support period, state its end date where you sell the product, and write down why (Article 13(8) and 13(19)).
 - [ ] Check whether your product falls into Annex III or IV (Articles 7, 8, 32).
 - [ ] Start the risk assessment and the technical documentation (Article 13(2) to 13(4), Annex VII).
+
+[`hullmark check`](commands/check.md) runs a readiness checklist and lists your gaps.
 
 Sources: those named in each item.
 
@@ -232,4 +235,4 @@ It has no telemetry, and what it sends over the network is described in [privacy
 
 ---
 
-Last updated: 24 December 2026. The Regulation text was checked on 24 December 2026 against the version published in the Official Journal. The Commission guidance and the ENISA FAQ were checked on 8 December 2026. Delegated Regulation (EU) 2025/1535, guidance example 14 and points 61, 62 and 241 to 246, and ENISA FAQ 9 were checked on 23 December 2026.
+Last updated: 25 December 2026. We checked the Regulation text on 24 December 2026, and the guidance, the ENISA FAQ and Delegated Regulation (EU) 2025/1535 between 8 and 23 December 2026.

@@ -40,7 +40,9 @@ Without Syft, skip the first command and pass an SBOM you already have to `hullm
 
 Syft reads most dependencies from lock files. An Android project without `gradle.lockfile`, for example, gives an SBOM without the app's libraries; Hullmark warns about this. See [What the SBOM may miss](docs/commands/sbom.md#what-the-sbom-may-miss).
 
-`init` never replaces existing files unless you pass `--force`. Its drafts contain `[REPLACE: ...]` placeholders: fill them in and review every line before you publish. `check` asks its questions in the terminal.
+`init` never replaces existing files unless you pass `--force`. Its drafts contain `[REPLACE: ...]` placeholders: fill them in and review every line before you publish.
+
+`check` asks its questions in the terminal and does not save your answers for the next run. To keep them, run `hullmark check --init-answers answers.toml`, edit the file and pass it with `--answers answers.toml`. To replace an earlier `CRA-READINESS.md`, add `--force`.
 
 ## Example output
 

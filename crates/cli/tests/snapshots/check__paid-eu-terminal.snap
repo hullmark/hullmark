@@ -43,7 +43,7 @@ Gaps (25), high severity first:
       Your answer: No. Question: Is there a written cybersecurity risk assessment for this product, kept up to date, that covers its intended purpose and reasonably foreseeable use, conditions of use such as the operating environment and the assets to protect, and expected time in use, and states whether and how each Annex I Part I requirement applies and how the vulnerability handling requirements of Annex I Part II are applied?
       See Regulation (EU) 2024/2847: Article 13(1), Article 13(2), Article 13(3), Article 13(4), Annex I, Part I(1), Annex VII(3).
   [high] vuln.free-updates: Security updates free of charge, with advisory messages
-      Not answered. Question: Are security updates provided to all users without delay and free of charge (unless agreed otherwise with a business user for a tailor-made product), with a message that explains the issue and what users should do?
+      Not answered. Question: Are security updates provided to all users without delay, with a message that explains the issue and what users should do, and free of charge (unless a price is agreed with a business user for a tailor-made product)?
       See Regulation (EU) 2024/2847: Article 13(10), Annex I, Part II(8).
   [high] vuln.remediation: Vulnerabilities fixed without delay
       Your answer: Partly. Question: Is there a process to fix vulnerabilities without delay, and are security fixes shipped separately from feature updates where technically feasible?
@@ -80,7 +80,7 @@ Gaps (25), high severity first:
       Not answered. Question: Are updates delivered through a channel that protects their authenticity and integrity, and do they reach users in a timely manner and, where applicable for security updates, automatically?
       See Regulation (EU) 2024/2847: Annex I, Part II(7), Annex VII(2)(b).
   [medium] vuln.third-party-components: Due diligence on components and reports upstream
-      Not answered. Question: Are third-party and open-source components assessed before they are integrated, and are vulnerabilities found in them reported, together with any fixes developed, to their manufacturers or maintainers?
+      Not answered. Question: Are third-party and open-source components assessed before they are integrated, and are vulnerabilities found in them remediated in the product and reported, together with any fixes developed, to their manufacturers or maintainers?
       See Regulation (EU) 2024/2847: Article 13(5), Article 13(6), Article 13(7).
   [low] docs.retention: Documentation kept for 10 years
       Not answered. Question: Is there a plan to keep the technical documentation and the EU declaration of conformity of each version for at least 10 years after placing on the market, or until the end of the support period if that is later?
@@ -93,7 +93,7 @@ Met (5):
   vuln.cvd-policy: Coordinated vulnerability disclosure policy (found SECURITY.md)
   vuln.testing: Regular security tests and reviews (answer: Yes)
 
-Answers that decide which rules apply:
+Answers about your product (not scored):
   scope.digital-element: Yes
   scope.commercial-activity: For a price: sold, licensed for a fee, or a paid edition
   scope.data-connection: Yes

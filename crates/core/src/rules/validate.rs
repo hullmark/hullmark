@@ -34,6 +34,9 @@ pub(super) fn rule(r: &Rule, user_file: bool) -> Result<(), String> {
             for answer in &r.answers {
                 ident("answers.id", &answer.id)?;
                 text("answers.label", &answer.label, MAX_LINE)?;
+                if let Some(note) = &answer.note {
+                    text("answers.note", note, MAX_TEXT)?;
+                }
                 if !seen.insert(answer.id.as_str()) {
                     return Err(format!("answer `{}` is listed twice", answer.id));
                 }

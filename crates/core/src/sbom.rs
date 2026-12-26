@@ -8,11 +8,13 @@
 
 mod cyclonedx;
 mod graph;
+mod mentions;
 mod read;
 mod spdx;
 mod stream;
 mod summary;
 
+pub use mentions::count_components_with_login;
 pub(crate) use read::names_spdx3;
 pub use read::{
     Limits, MAX_COMPONENTS, MAX_FIELD_LEN, MAX_LIST_ITEMS, MAX_NESTING, MAX_RETAINED_BYTES,
@@ -31,8 +33,8 @@ pub struct Sbom {
     /// Components listed in the SBOM.
     pub components: Vec<Component>,
     /// The product the SBOM is about, if the SBOM names it outside the
-    /// component list (CycloneDX `metadata.component`). SPDX readers leave
-    /// the described package out of `components` instead.
+    /// component list (CycloneDX `metadata.component`). In SPDX it is one of
+    /// `components` instead: see [`Component::is_product`].
     pub product: Option<Product>,
 }
 
@@ -70,22 +72,30 @@ impl Product {
         if component.is_product {
             return true;
         }
-        if let Some(product) = &self.purl {
-            let Some(version) = product.version().or(self.version.as_deref()) else {
-                return false;
-            };
-            return component.purl.as_ref().is_some_and(|c| {
-                c.ty() == product.ty()
-                    && c.namespace() == product.namespace()
-                    && c.name() == product.name()
-                    && c.same_version(version)
-            });
+        if self.purl.is_some() {
+            return (component.purl.as_ref()).is_some_and(|purl| self.is_package(purl));
         }
         !self.invalid_purl
             && component.purl.is_none()
             && self.version.is_some()
             && self.name.as_deref() == Some(component.name.as_str())
             && self.version == component.version
+    }
+
+    /// Whether `purl` has the type, namespace, name and version of the
+    /// product. `false` if the product has no valid package URL or no
+    /// version.
+    fn is_package(&self, purl: &Purl) -> bool {
+        let Some(product) = &self.purl else {
+            return false;
+        };
+        let Some(version) = product.version().or(self.version.as_deref()) else {
+            return false;
+        };
+        purl.ty() == product.ty()
+            && purl.namespace() == product.namespace()
+            && purl.name() == product.name()
+            && purl.same_version(version)
     }
 }
 
@@ -156,9 +166,10 @@ pub struct Component {
     pub direct: Option<bool>,
     /// Whether the SBOM marks this component as the product itself: the
     /// first CycloneDX component, in document order, with the `bom-ref` of
-    /// `metadata.component`. Further components with that `bom-ref` are
-    /// not marked, and a reading warning counts them (as SPDX packages that
-    /// reuse the product's SPDXID).
+    /// `metadata.component`, except the parts listed inside
+    /// `metadata.component`, or the only package an SPDX document
+    /// describes. Further components with that `bom-ref` or SPDXID are not
+    /// marked, and a reading warning counts them.
     pub is_product: bool,
 }
 

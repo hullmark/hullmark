@@ -10,7 +10,7 @@ Arguments:
   <PATH>  SBOM file (CycloneDX or SPDX JSON), or a directory to scan with Syft
 
 Options:
-      --fail-on <LEVEL>  Exit with 1 if a vulnerability is at least this severe, or is known to be exploited (CISA KEV); may be repeated [possible values: critical, high, medium, kev]
+      --fail-on <LEVEL>  Exit with 1 if a vulnerability is at least this severe, has an unknown severity (unknown), or is known to be exploited (kev); may be repeated [possible values: critical, high, medium, unknown, kev]
       --max-size <MIB>   Largest SBOM to read, in MiB [default: 50]
   -h, --help             Print help
 
@@ -21,4 +21,4 @@ Global options:
       --no-cache          Neither read nor write cached vulnerability data
       --config <PATH>     Configuration file [default: ./hullmark.toml if it exists]
       --no-color          Disable colored output (also when NO_COLOR is set)
-  -q, --quiet             Print only results and errors
+  -q, --quiet             Print only results, warnings and errors

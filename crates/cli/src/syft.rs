@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 
 use hullmark_core::escape_for_terminal;
 use hullmark_core::file::random;
+use hullmark_core::sbom::{Limits, Sbom, Warning};
 
 use crate::error::CliError;
 
@@ -264,6 +265,16 @@ pub fn scan(
         }
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Reads the SBOM that [`scan`] returned. If it cannot be read, the error
+/// says that it came from Syft, not from a file of the user; an exceeded
+/// limit is reported as for a file.
+pub fn read(bytes: &[u8], limits: &Limits) -> Result<(Sbom, Vec<Warning>), CliError> {
+    Sbom::from_json_bytes_with_limits(bytes, limits).map_err(|err| match err {
+        hullmark_core::Error::SbomTooLarge { .. } => CliError::Core(err),
+        _ => CliError::ToolOutput(err),
+    })
 }
 
 /// `10 minutes`, `2 seconds` (rounded up) or `500 ms`.

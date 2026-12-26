@@ -15,6 +15,7 @@ use crate::error::{CliError, Exit};
 use crate::generate::{check_output, write_atomic};
 use crate::sbom::emit;
 use crate::settings::{Settings, Verbosity};
+use crate::stderr;
 
 /// Longest line read as an answer in the questionnaire.
 const MAX_ANSWER_LINE: u64 = 1024;
@@ -70,7 +71,7 @@ pub fn run(args: &CheckArgs, settings: &Settings) -> Result<Exit, CliError> {
             args.force,
         )?;
         if !quiet {
-            eprintln!("wrote {}", shown(path));
+            stderr::line(format!("wrote {}", shown(path)));
         }
         return Ok(Exit::Ok);
     }
@@ -108,7 +109,7 @@ pub fn run(args: &CheckArgs, settings: &Settings) -> Result<Exit, CliError> {
     }
     emit(render(&rules, &report).as_bytes())?;
     if let Some(path) = output.filter(|_| !quiet) {
-        eprintln!("wrote {}", shown(path));
+        stderr::line(format!("wrote {}", shown(path)));
     }
     Ok(match args.fail_under {
         Some(n) if report.percent() < n => Exit::Findings,
@@ -175,7 +176,13 @@ fn ask(rules: &RuleSet, mut input: impl BufRead, mut err: impl Write) -> Result<
                 answers.insert(rule.id.clone(), answer.id.clone());
                 break;
             }
-            write_prompt(&mut err, "Please type the number of an answer.\n")?;
+            let ids: Vec<&str> = rule.answers.iter().map(|a| a.id.as_str()).collect();
+            let help = format!(
+                "Please type the number (1-{}) or the id ({}) of an answer.\n",
+                ids.len(),
+                escape_for_terminal(&ids.join(", "))
+            );
+            write_prompt(&mut err, &help)?;
         }
     }
     Ok(answers)
@@ -251,7 +258,8 @@ mod tests {
         );
         assert!(prompts.starts_with("\n[1/"), "{prompts}");
         assert!(prompts.ends_with("(Enter to skip): \n"), "{prompts}");
-        assert!(prompts.contains("Please type the number of an answer."));
+        let help = "Please type the number (1-3) or the id (yes, no, unsure) of an answer.\n";
+        assert_eq!(prompts.matches(help).count(), 1, "{prompts}");
         assert!(prompts.contains("  3) Not sure yet\n"));
     }
 

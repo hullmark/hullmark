@@ -6,24 +6,28 @@ expression: "inspect(&fixture(name), format)"
   "schema_version": 1,
   "format": "SPDX",
   "format_version": "2.2",
-  "components": 3,
+  "components": 4,
   "ecosystems": [
     {
       "ecosystem": "pypi",
       "components": 3
+    },
+    {
+      "ecosystem": null,
+      "components": 1
     }
   ],
   "without_purl": {
-    "count": 0,
-    "names": []
+    "count": 1,
+    "names": [
+      "demo-app"
+    ]
   },
   "without_version": {
     "count": 0,
     "names": []
   },
-  "without_license": 1,
+  "without_license": 2,
   "direct_dependencies": 2,
-  "warnings": [
-    "the described package `demo-app` is treated as the product and not checked"
-  ]
+  "warnings": []
 }

@@ -9,7 +9,7 @@ summary = "A product whose core functionality falls within a class I category of
 kind = "question"
 question = "Is the core functionality of the product one of these: identity management or privileged access management (including authentication and access control readers, also biometric); standalone or embedded browser; password manager; software that searches for, removes or quarantines malware; product with VPN function; network management system; security information and event management (SIEM); boot manager; public key infrastructure or digital certificate issuance software; physical or virtual network interface; operating system; router, internet-connected modem or switch; microprocessor, microcontroller, ASIC or FPGA with security functions; smart home general purpose virtual assistant; smart home product with security functions (such as smart door locks, security cameras, baby monitoring systems and alarm systems); internet-connected toy covered by Directive 2009/48/EC with social interaction features (such as speaking or filming) or location tracking features; personal wearable for health monitoring that is not a medical device, or wearable intended for children?"
 answers = [
-    { id = "yes", label = "Yes" },
+    { id = "yes", label = "Yes", note = "Class I products follow Article 32(2): internal control (module A) only where harmonised standards, common specifications or a European cybersecurity certification scheme at level 'substantial' or higher have been applied in full; otherwise module B with module C, or module H. Under Article 32(5), free and open-source software in Annex III may use any procedure of Article 32(1) if its technical documentation is public when it is placed on the market. This answer does not change the score." },
     { id = "no", label = "No" },
     { id = "unsure", label = "Not sure yet" },
 ]
@@ -28,7 +28,7 @@ evidence = ["Product description stating its core functionality."]
 severity = "high"
 cra_ref = [{ article = 7, paragraph = 1 }, { annex = "III" }, { article = 32, paragraph = 2 }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "Classification follows the core functionality (Article 7(1)). Integrating such a product as a component does not by itself subject the host product to these procedures, so an app that only embeds a web view is not, for that reason alone, a browser. Commission Implementing Regulation (EU) 2025/2392 (https://eur-lex.europa.eu/eli/reg_impl/2025/2392/oj/eng) gives the binding technical descriptions of each category; read them before answering. Its description of smart home security products also covers software that centrally controls such products. Conformity routes (Article 32(1) and 32(2)): a class I product may use internal control (module A) only where harmonised standards, common specifications or a European cybersecurity certification scheme at level 'substantial' or higher have been applied in full; otherwise module B with module C, or module H. Article 32(5): free and open-source software in Annex III may use any route of Article 32(1) if its technical documentation is public. Harmonised standards for the CRA and their citation in the Official Journal were not checked."
+notes = "Classification follows the core functionality (Article 7(1)). Integrating such a product as a component does not by itself subject the host product to these procedures, so an app that only embeds a web view is not, for that reason alone, a browser. Commission Implementing Regulation (EU) 2025/2392 (https://eur-lex.europa.eu/eli/reg_impl/2025/2392/oj/eng) gives the binding technical descriptions of each category; read them before answering. Its description of smart home security products also covers software that centrally controls such products. Conformity routes (Article 32(1) and 32(2)): a class I product may use internal control (module A) only where harmonised standards, common specifications or a European cybersecurity certification scheme at level 'substantial' or higher have been applied in full; otherwise module B with module C, or module H. Article 32(5): free and open-source software in Annex III may use any route of Article 32(1) if its technical documentation is public when it is placed on the market. Harmonised standards for the CRA and their citation in the Official Journal were not checked."
 
 [[rule]]
 id = "category.important-class-ii"
@@ -37,7 +37,7 @@ summary = "A product whose core functionality falls within a class II category o
 kind = "question"
 question = "Is the core functionality of the product a hypervisor or container runtime system that supports virtualised execution of operating systems and similar environments, a firewall or intrusion detection or prevention system, or a tamper-resistant microprocessor or microcontroller?"
 answers = [
-    { id = "yes", label = "Yes" },
+    { id = "yes", label = "Yes", note = "Class II products follow Article 32(3): module B with module C, module H or, where available and applicable, a European cybersecurity certification scheme at level 'substantial' or higher. Under Article 32(5), free and open-source software in Annex III may use any procedure of Article 32(1) if its technical documentation is public when it is placed on the market. This answer does not change the score." },
     { id = "no", label = "No" },
     { id = "unsure", label = "Not sure yet" },
 ]
@@ -56,7 +56,7 @@ evidence = ["Product description stating its core functionality."]
 severity = "high"
 cra_ref = [{ article = 7, paragraph = 1 }, { annex = "III" }, { article = 32, paragraph = 3 }]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "Article 32(3) routes: module B with module C, module H, or a European cybersecurity certification scheme at level 'substantial' or higher where available and applicable. Article 32(5): free and open-source software in Annex III, class II included, may use any route of Article 32(1) if its technical documentation is public; the Commission guidance C/2026/6013 (not binding, point 148) reads it the same way. The technical descriptions are in Implementing Regulation (EU) 2025/2392."
+notes = "Article 32(3) routes: module B with module C, module H, or a European cybersecurity certification scheme at level 'substantial' or higher where available and applicable. Article 32(5): free and open-source software in Annex III, class II included, may use any route of Article 32(1) if its technical documentation is public when it is placed on the market; the Commission guidance C/2026/6013 (not binding, point 148) reads it the same way. The technical descriptions are in Implementing Regulation (EU) 2025/2392."
 
 [[rule]]
 id = "category.critical"
@@ -65,7 +65,7 @@ summary = "Critical products are hardware devices with security boxes, smart met
 kind = "question"
 question = "Is the core functionality of the product a hardware device with a security box, a smart meter gateway or other device for advanced security purposes (including secure cryptoprocessing), or a smartcard or similar device (including secure elements)?"
 answers = [
-    { id = "yes", label = "Yes" },
+    { id = "yes", label = "Yes", note = "Critical products follow Article 32(4): a European cybersecurity certification scheme in accordance with Article 8(1) or, where the conditions of Article 8(1) are not met, one of the procedures of Article 32(3). The exception for free and open-source software in Article 32(5) covers Annex III, not Annex IV. This answer does not change the score." },
     { id = "no", label = "No" },
     { id = "unsure", label = "Not sure yet" },
 ]

@@ -22,13 +22,14 @@
 
 #[cfg(feature = "net")]
 mod client;
+pub(crate) mod names;
 #[cfg(test)]
 mod tests;
 
 #[cfg(feature = "net")]
 pub use client::{
-    DEFAULT_DEADLINE, MAX_PAGES, MAX_PARALLEL, Options, QUERYBATCH_URL, VULNS_URL, count_lookups,
-    query,
+    DEFAULT_DEADLINE, MAX_PAGES, MAX_PARALLEL, MAX_REJECTED, Options, QUERYBATCH_URL, VULNS_URL,
+    count_lookups, query,
 };
 
 use std::fmt;
@@ -76,6 +77,9 @@ pub const MAX_RANGES: usize = 64;
 /// Most events of a range.
 pub const MAX_EVENTS: usize = 1024;
 
+/// Most warnings about dropped values of one record; more are counted.
+pub const MAX_RECORD_WARNINGS: usize = 20;
+
 /// Most references of a vulnerability.
 pub const MAX_REFERENCES: usize = 1024;
 
@@ -114,7 +118,8 @@ const QUOTED_CHARS: usize = 120;
 /// [`Vulnerability::withdrawn`]); callers mark or drop them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
-    /// The package URLs sent to OSV, sorted, each with its components.
+    /// The package URLs that were looked up, sorted, each with its components,
+    /// including those that OSV rejected ([`SkipReason::Rejected`]).
     pub packages: Vec<LookedUp>,
     /// Vulnerabilities, sorted by ID.
     pub findings: Vec<Finding>,
@@ -131,8 +136,12 @@ pub struct Report {
 /// A package URL that was looked up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LookedUp {
-    /// The purl sent to OSV: canonical, without qualifiers and subpath.
+    /// The purl from the SBOM: canonical, without qualifiers and subpath. If
+    /// its version can hold a path, the purl that was sent.
     pub purl: String,
+    /// What OSV was asked about: usually only [`LookedUp::purl`], but OSV
+    /// names the Go standard library and some Swift packages differently.
+    pub queries: Vec<String>,
     /// Indices of the components with this purl, sorted.
     pub components: Vec<usize>,
 }
@@ -172,6 +181,15 @@ pub enum SkipReason {
     /// package (workspace or link) whose real version is not known. OSV
     /// would treat it as a very old published version.
     LocalPackage,
+    /// Its name or version is not one of a published package but, for
+    /// example, a local path or a URL. It is not sent, so that OSV does not
+    /// learn paths, user names or passwords.
+    NotPublished,
+    /// A Swift package URL without a namespace, as Syft writes it for
+    /// packages from a registry. OSV identifies Swift packages by repository.
+    NoNamespace,
+    /// OSV rejected the package URL.
+    Rejected,
     /// A Linux distribution package (`deb`, `rpm`, `apk`): OSV needs the
     /// distribution release, which hullmark does not derive yet.
     DistroNotSupportedYet,
@@ -245,6 +263,11 @@ pub struct Affected {
     /// The package, if the record names one.
     #[serde(default)]
     pub package: Option<Package>,
+    /// Severity scores for this package, given instead of
+    /// [`Vulnerability::severity`] if they differ between packages; checked
+    /// the same way.
+    #[serde(default, deserialize_with = "bounded::<_, _, MAX_SEVERITIES>")]
+    pub severity: Vec<Severity>,
     /// Affected version ranges.
     #[serde(default, deserialize_with = "bounded::<_, _, MAX_RANGES>")]
     pub ranges: Vec<Range>,
@@ -303,7 +326,8 @@ pub struct Reference {
 pub struct Parsed {
     /// The record.
     pub vulnerability: Vulnerability,
-    /// What was dropped, escaped for the terminal.
+    /// What was dropped, escaped for the terminal: up to
+    /// [`MAX_RECORD_WARNINGS`] and the number of the others.
     pub warnings: Vec<String>,
 }
 
@@ -314,14 +338,7 @@ impl Vulnerability {
     /// `CVSS:3.0/` or `CVSS:3.1/` prefix, which must match; see
     /// [`cvss_version`].
     pub fn cvss(&self) -> Option<Cvss<'_>> {
-        (self.severity.iter())
-            .filter_map(|s| {
-                cvss_version(&s.kind, &s.score).map(|version| Cvss {
-                    version,
-                    vector: &s.score,
-                })
-            })
-            .max_by_key(|c| c.version)
+        highest_cvss(self.severity.iter())
     }
 
     /// An estimate of the memory this record holds, in bytes: the length of
@@ -337,8 +354,15 @@ impl Vulnerability {
             }
         };
         let range = |r: &Range| s(&r.kind) + r.events.iter().map(event).sum::<usize>();
+        let severity = |list: &[Severity]| {
+            (list.iter())
+                .map(|v| s(&v.kind) + s(&v.score))
+                .sum::<usize>()
+        };
         let affected = |a: &Affected| {
-            32 + a.package.as_ref().map_or(0, package) + a.ranges.iter().map(range).sum::<usize>()
+            32 + a.package.as_ref().map_or(0, package)
+                + severity(&a.severity)
+                + a.ranges.iter().map(range).sum::<usize>()
         };
         s(&self.id)
             + o(&self.summary)
@@ -346,14 +370,24 @@ impl Vulnerability {
             + o(&self.withdrawn)
             + ids(&self.aliases)
             + ids(&self.upstream)
-            + (self.severity.iter())
-                .map(|v| s(&v.kind) + s(&v.score))
-                .sum::<usize>()
+            + severity(&self.severity)
             + self.affected.iter().map(affected).sum::<usize>()
             + (self.references.iter())
                 .map(|r| s(&r.kind) + s(&r.url))
                 .sum::<usize>()
     }
+}
+
+/// The CVSS vector of the highest CVSS version in `entries`.
+pub(crate) fn highest_cvss<'a>(entries: impl Iterator<Item = &'a Severity>) -> Option<Cvss<'a>> {
+    entries
+        .filter_map(|s| {
+            cvss_version(&s.kind, &s.score).map(|version| Cvss {
+                version,
+                vector: &s.score,
+            })
+        })
+        .max_by_key(|c| c.version)
 }
 
 /// The CVSS version of a severity entry, or `None` if `kind` is not a CVSS
@@ -470,7 +504,8 @@ pub fn parse_batch(body: &[u8], queries: usize) -> Result<Vec<BatchResult>> {
 ///
 /// Aliases and upstream IDs are sorted and deduplicated; invalid ones
 /// (see [`is_valid_id`]) are dropped with a warning, and so are CVSS
-/// entries that do not follow the CVSS grammar (see [`cvss_version`]).
+/// entries that do not follow the CVSS grammar (see [`cvss_version`]). An
+/// empty [`Vulnerability::withdrawn`] counts as none.
 /// References other than `https://` and `http://` URLs, and URLs with
 /// whitespace, control or invisible characters, `<`, `>` or `"`, are
 /// dropped without a warning.
@@ -489,6 +524,15 @@ pub fn parse_vulnerability(body: &[u8], id: &str) -> Result<Parsed> {
         )));
     }
     let mut warnings = Vec::new();
+    let mut more = 0usize;
+    // The text is made only if it is kept.
+    let mut dropped = |text: &dyn Fn() -> String| {
+        if warnings.len() < MAX_RECORD_WARNINGS {
+            warnings.push(format!("{id}: dropped invalid {}", text()));
+        } else {
+            more += 1;
+        }
+    };
     for (what, list) in [
         ("alias", &mut vuln.aliases),
         ("upstream ID", &mut vuln.upstream),
@@ -496,24 +540,26 @@ pub fn parse_vulnerability(body: &[u8], id: &str) -> Result<Parsed> {
         list.retain(|alias| {
             let valid = is_valid_id(alias);
             if !valid {
-                warnings.push(format!("{id}: dropped invalid {what} {}", quote(alias)));
+                dropped(&|| format!("{what} {}", quote(alias)));
             }
             valid
         });
         list.sort_unstable();
         list.dedup();
     }
-    vuln.severity.retain(|s| {
+    let mut check_cvss = |s: &Severity| {
         let valid = !s.kind.starts_with("CVSS_") || cvss_version(&s.kind, &s.score).is_some();
         if !valid {
-            warnings.push(format!(
-                "{id}: dropped invalid {} vector {}",
-                quote(&s.kind),
-                quote(&s.score)
-            ));
+            dropped(&|| format!("{} vector {}", quote(&s.kind), quote(&s.score)));
         }
         valid
-    });
+    };
+    vuln.severity.retain(&mut check_cvss);
+    for affected in &mut vuln.affected {
+        affected.severity.retain(&mut check_cvss);
+    }
+    // Set but empty is not a time: the record is not withdrawn.
+    vuln.withdrawn.take_if(|w| w.trim().is_empty());
     vuln.references.retain(|r| {
         let lower = r.url.get(..8).unwrap_or_default().to_ascii_lowercase();
         (lower.starts_with("https://") || lower.starts_with("http://"))
@@ -521,6 +567,9 @@ pub fn parse_vulnerability(body: &[u8], id: &str) -> Result<Parsed> {
                 c.is_whitespace() || is_invisible_or_control(c) || matches!(c, '<' | '>' | '"')
             })
     });
+    if more > 0 {
+        warnings.push(format!("{id}: dropped {more} more invalid values"));
+    }
     Ok(Parsed {
         vulnerability: vuln,
         warnings,
@@ -544,7 +593,7 @@ fn quote(text: &str) -> String {
 }
 
 /// Deserializes a list of at most `N` items; the limit is checked while
-/// reading, before more memory is used.
+/// reading, before more memory is used. `null` is an empty list.
 fn bounded<'de, D, T, const N: usize>(deserializer: D) -> std::result::Result<Vec<T>, D::Error>
 where
     D: Deserializer<'de>,
@@ -558,6 +607,18 @@ where
             write!(f, "a list of at most {N} items")
         }
 
+        fn visit_unit<E: de::Error>(self) -> std::result::Result<Vec<T>, E> {
+            Ok(Vec::new())
+        }
+
+        fn visit_none<E: de::Error>(self) -> std::result::Result<Vec<T>, E> {
+            Ok(Vec::new())
+        }
+
+        fn visit_some<D: Deserializer<'de>>(self, d: D) -> std::result::Result<Vec<T>, D::Error> {
+            d.deserialize_seq(self)
+        }
+
         fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<Vec<T>, A::Error> {
             let mut items = Vec::new();
             while let Some(item) = seq.next_element()? {
@@ -569,5 +630,5 @@ where
             Ok(items)
         }
     }
-    deserializer.deserialize_seq(Bounded::<T, N>(PhantomData))
+    deserializer.deserialize_option(Bounded::<T, N>(PhantomData))
 }

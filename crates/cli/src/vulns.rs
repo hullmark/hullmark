@@ -1,26 +1,30 @@
 //! `hullmark vulns`: known vulnerabilities of the components of an SBOM,
 //! from OSV, with CISA KEV flags.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::IsTerminal;
 use std::path::{Component, Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use hullmark_core::kev;
-use hullmark_core::net::{Client, cache_warnings};
+use hullmark_core::net::{CACHE_PROBLEM, Client, cache_warnings};
 use hullmark_core::osv::{self, Options, SkipReason};
+use hullmark_core::purl::Purl;
 use hullmark_core::sbom::Sbom;
 use hullmark_core::vulns::{
     FailOn, Kev, KevState, Level, Match, REASONS, Verdict, VulnReport, reason_text,
 };
-use hullmark_core::{OutputFormat, escape_for_log_line, escape_for_terminal};
+use hullmark_core::{
+    OutputFormat, component_name, escape_for_log_line, escape_for_terminal, shown_version,
+};
 
 use crate::error::{CliError, Exit};
 use crate::gaps;
 use crate::net;
 use crate::sbom::{SizeArg, emit};
 use crate::settings::{Settings, Verbosity};
+use crate::stderr;
 use crate::syft;
 
 /// Lines per reason in the list of components that were not checked; the
@@ -38,8 +42,9 @@ pub struct VulnsArgs {
     #[arg(value_name = "PATH")]
     target: PathBuf,
 
-    /// Exit with 1 if a vulnerability is at least this severe, or is known
-    /// to be exploited (CISA KEV); may be repeated
+    /// Exit with 1 if a vulnerability is at least this severe, has an
+    /// unknown severity (unknown), or is known to be exploited (kev); may
+    /// be repeated
     #[arg(long, value_enum, value_name = "LEVEL")]
     fail_on: Vec<FailOnArg>,
 
@@ -52,6 +57,7 @@ enum FailOnArg {
     Critical,
     High,
     Medium,
+    Unknown,
     Kev,
 }
 
@@ -61,6 +67,7 @@ impl From<FailOnArg> for FailOn {
             FailOnArg::Critical => Self::Critical,
             FailOnArg::High => Self::High,
             FailOnArg::Medium => Self::Medium,
+            FailOnArg::Unknown => Self::Unknown,
             FailOnArg::Kev => Self::Kev,
         }
     }
@@ -76,21 +83,22 @@ struct Output {
 
 /// Runs `hullmark vulns`.
 pub fn run(args: &VulnsArgs, settings: &Settings) -> Result<Exit, CliError> {
-    let (sbom, gaps) = load(args, settings)?;
+    let (sbom, warnings) = load(args, settings)?;
     if let Some(line) = progress(&sbom, settings, std::io::stderr().is_terminal()) {
-        eprintln!("{line}");
+        stderr::line(line);
     }
-    let output = check(&net::client(settings), &sbom, &gaps, args, settings)?;
+    let output = check(&net::client(settings), &sbom, &warnings, args, settings)?;
     for line in &output.stderr {
-        eprintln!("{line}");
+        stderr::line(line);
     }
     emit(output.stdout.as_bytes())?;
     output.exit
 }
 
 /// Reads the SBOM file, or generates an SBOM for a directory with Syft.
-/// Also returns the warnings about dependencies that the SBOM of the
-/// directory lacks; they are printed here, before the lookup can fail.
+/// Also returns the warnings from reading it and about dependencies that the
+/// SBOM of the directory lacks; they are printed here, also with `--quiet`,
+/// before the lookup can fail.
 fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), CliError> {
     let limits = args.size.limits();
     let (sbom, warnings) = if args.target.is_dir() {
@@ -102,22 +110,20 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), Cl
             limits.max_bytes,
             syft::timeout(),
         )?;
-        Sbom::from_json_bytes_with_limits(&bytes, &limits)?
+        syft::read(&bytes, &limits)?
     } else {
         Sbom::read_file(&args.target, &limits)?
     };
-    if settings.verbosity != Verbosity::Quiet {
-        // Escaped by the reader; they start with fixed text.
-        for warning in &warnings {
-            eprintln!("warning: {warning}");
-        }
+    // Escaped by the reader; they start with fixed text.
+    let mut warnings: Vec<String> = warnings.iter().map(ToString::to_string).collect();
+    for warning in &warnings {
+        stderr::line(format!("warning: {warning}"));
     }
-    let gaps = if args.target.is_dir() {
-        gaps::report(&args.target, &sbom, settings.verbosity == Verbosity::Quiet)
-    } else {
-        Vec::new()
-    };
-    Ok((sbom, gaps))
+    if args.target.is_dir() {
+        let quiet = settings.verbosity == Verbosity::Quiet;
+        warnings.extend(gaps::report(&args.target, &sbom, quiet));
+    }
+    Ok((sbom, warnings))
 }
 
 /// A line to print before the lookup, which can take many seconds: only
@@ -133,12 +139,12 @@ fn progress(sbom: &Sbom, settings: &Settings, terminal: bool) -> Option<String> 
 
 /// Looks up `sbom` in OSV and KEV through `client` and renders the result.
 /// A KEV catalog that cannot be fetched or read only turns the KEV flags
-/// off, with a warning. `gaps` are already printed and only go into the
-/// report.
+/// off, with a warning. `sbom_warnings` are already printed and only go
+/// into the report.
 fn check(
     client: &Client,
     sbom: &Sbom,
-    gaps: &[String],
+    sbom_warnings: &[String],
     args: &VulnsArgs,
     settings: &Settings,
 ) -> Result<Output, CliError> {
@@ -152,11 +158,12 @@ fn check(
     let error;
     let kev = match &fetched {
         Ok((catalog, fetched)) => {
-            warnings.extend(cache_warnings(
-                "www.cisa.gov",
-                fetched,
-                settings.offline_source,
-            ));
+            // The same cache has the same problem for both services.
+            let known = (report.warnings.iter()).any(|w| w.starts_with(CACHE_PROBLEM));
+            warnings.extend(
+                (cache_warnings("www.cisa.gov", fetched, settings.offline_source).into_iter())
+                    .filter(|w| !(known && w.starts_with(CACHE_PROBLEM))),
+            );
             warnings.extend(catalog.warnings.iter().cloned());
             Kev::Catalog(catalog)
         }
@@ -177,7 +184,7 @@ fn check(
     let mut stderr: Vec<String> = (result.warnings.iter())
         .map(|w| format!("warning: {}", escape_for_log_line(w)))
         .collect();
-    result.add_sbom_gaps(gaps);
+    result.add_sbom_warnings(sbom_warnings);
     let t = &result.summary;
     // The product itself is expected not to be checked: it is listed in
     // the output, but alone it is no reason for a warning.
@@ -197,21 +204,30 @@ fn check(
         OutputFormat::Sarif => result.to_sarif(&artifact_uri(&args.target)),
     };
     let fail_on: Vec<FailOn> = args.fail_on.iter().map(|f| FailOn::from(*f)).collect();
-    if settings.verbosity != Verbosity::Quiet {
-        if matches!(settings.format, OutputFormat::Json | OutputFormat::Sarif) {
-            stderr.push(format!("summary: {}", result.summary_line()));
-        }
-        let levels = fail_on.iter().any(|f| *f != FailOn::Kev);
-        let unknown = result.summary.unknown;
-        if levels && unknown > 0 {
-            let s = if unknown == 1 { "" } else { "s" };
-            stderr.push(format!(
-                "note: {unknown} OSV record{s} with unknown severity (no CVSS v3 vector) not counted for --fail-on; review them"
-            ));
-        }
+    let quiet = settings.verbosity == Verbosity::Quiet;
+    if !quiet && matches!(settings.format, OutputFormat::Json | OutputFormat::Sarif) {
+        stderr.push(format!("summary: {}", result.summary_line()));
     }
     let verdict = result.verdict(&fail_on);
-    if verdict == Verdict::Fail && fail_on.contains(&FailOn::Kev) && !result.kev.available {
+    let levels = fail_on.iter().any(|f| *f != FailOn::Kev);
+    let counted = fail_on.contains(&FailOn::Unknown);
+    // Also records that have a severity for another package.
+    let unknown: BTreeSet<&str> = (result.findings.iter())
+        .filter(|m| m.withdrawn.is_none() && m.severity.level == Level::Unknown)
+        .map(|m| m.id.as_str())
+        .collect();
+    let unknown = unknown.len();
+    // A run that does not fail can hide a severe vulnerability here; one
+    // that fails gets attention anyway.
+    let failed = verdict == Verdict::Fail;
+    if levels && !counted && unknown > 0 && !(failed && quiet) {
+        let kind = if failed { "note" } else { "warning" };
+        let s = if unknown == 1 { "" } else { "s" };
+        stderr.push(format!(
+            "{kind}: {unknown} OSV record{s} with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown"
+        ));
+    }
+    if failed && fail_on.contains(&FailOn::Kev) && !result.kev.available {
         stderr.push(
             "warning: --fail-on kev could not be checked (CISA KEV unavailable); exiting with 1 because another threshold is reached".to_owned(),
         );
@@ -300,23 +316,36 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>, escape: fn(&str) -> String
     }
 }
 
-/// The distinct names and versions of the components of `m`.
-pub(crate) fn names_and_versions(m: &Match) -> (Vec<&str>, Vec<&str>) {
-    let mut names: Vec<&str> = m.components.iter().map(|c| c.name.as_str()).collect();
-    let mut versions: Vec<&str> = (m.components.iter())
-        .filter_map(|c| c.version.as_deref())
+/// The distinct names and versions of the components of `m`, without local
+/// paths and addresses. A version that differs from the package URL was not
+/// the one looked up: the one in the package URL is shown instead.
+pub(crate) fn names_and_versions(m: &Match) -> (Vec<&str>, Vec<String>) {
+    let purl = Purl::parse(&m.purl).ok();
+    let looked_up = |version: &str| match &purl {
+        Some(purl) if !purl.same_version(version) => purl.version().map(str::to_owned),
+        _ => shown_version(version).map(str::to_owned),
+    };
+    let mut names: Vec<&str> = (m.components.iter())
+        .map(|c| component_name(&c.name, purl.as_ref()))
         .collect();
-    for list in [&mut names, &mut versions] {
-        list.sort_unstable();
-        list.dedup();
-    }
+    let mut versions: Vec<String> = (m.components.iter())
+        .filter_map(|c| c.version.as_deref().and_then(looked_up))
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    versions.sort_unstable();
+    versions.dedup();
     (names, versions)
 }
 
-/// The severity cell: `high 7.2`, `unknown (CVSS 4.0)` or `unknown`.
+/// The severity cell: `high 7.2`, `critical (malicious package)`, `unknown
+/// (CVSS 4.0)` or `unknown`.
 /// Only fixed text and checked CVSS versions.
 pub(crate) fn severity_cell(m: &Match) -> String {
     let s = &m.severity;
+    if s.is_malicious() {
+        return format!("{} (malicious package)", s.level.name());
+    }
     match (s.score_text(), s.cvss_version) {
         (Some(score), _) => format!("{} {score}", s.level.name()),
         (None, Some(version)) => format!("{} (CVSS {version})", Level::Unknown.name()),
@@ -425,7 +454,7 @@ fn table(report: &VulnReport) -> String {
         let (names, versions) = names_and_versions(m);
         rows.push([
             list(names, escape_for_log_line),
-            list(versions, escape_for_log_line),
+            list(versions.iter().map(String::as_str), escape_for_log_line),
             id_cell(m),
             list(m.aliases.iter().map(String::as_str), str::to_owned),
             severity_cell(m),

@@ -139,6 +139,25 @@ fn no_cache_conflicts_with_offline_mode() {
     assert!(stderr(&output).contains("--offline"));
     let output = dir.run(&["vulns", "sbom.json", "--no-cache", "--cache-dir", "c"]);
     assert_eq!(output.status.code(), Some(2));
+    // One flag before the subcommand and one after it.
+    for (args, needle) in [
+        (
+            ["--no-cache", "vulns", "sbom.json", "--cache-dir=c"],
+            "together with --cache-dir",
+        ),
+        (
+            ["--cache-dir=c", "vulns", "sbom.json", "--no-cache"],
+            "together with --cache-dir",
+        ),
+        (
+            ["--offline", "vulns", "sbom.json", "--no-cache"],
+            "remove --offline",
+        ),
+    ] {
+        let output = dir.run(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(stderr(&output).contains(needle), "{}", stderr(&output));
+    }
     let dir = TestDir::with_config("offline = true\n");
     let output = dir.run(&["vulns", "sbom.json", "--no-cache"]);
     assert_eq!(output.status.code(), Some(2));
@@ -337,6 +356,42 @@ fn vulns_without_an_sbom_exits_with_2() {
     let output = dir.run(&["vulns", "missing.json", "--offline", "--cache-dir", "c"]);
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
     assert!(stderr(&output).contains("missing.json"));
+    assert!(stderr(&output).contains("also takes a directory"));
+}
+
+/// A closed pipe or a full disk behind standard error does not change the
+/// exit code.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn an_unusable_stderr_keeps_the_exit_code() {
+    let dir = TestDir::new();
+    let run = |args: &[&str], stderr: std::process::Stdio| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_hullmark"))
+            .current_dir(&dir.0)
+            .args(args)
+            .stderr(stderr)
+            .output()
+            .unwrap()
+    };
+    let cases = [
+        (&["vulns", "missing.json"][..], 2),
+        (&["--no-such-option"], 2),
+        (&["init", "--dry-run", "--support-until", "2001-01"], 0),
+        (&["check", "--init-answers", "a.toml", "--force"], 0),
+    ];
+    for (args, code) in cases {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = run(args, writer.into());
+        assert_eq!(output.status.code(), Some(code), "{args:?}");
+        // The result is still complete.
+        assert_eq!(output.stdout.is_empty(), args[0] != "init", "{args:?}");
+        if cfg!(target_os = "linux") {
+            let full = std::fs::File::options().write(true).open("/dev/full");
+            let output = run(args, full.unwrap().into());
+            assert_eq!(output.status.code(), Some(code), "{args:?}");
+        }
+    }
 }
 
 #[test]
@@ -382,6 +437,104 @@ fn vulns_with_nothing_to_check_says_so() {
     let output = dir.run(&["vulns", "sbom.json", "--offline", "--cache-dir", "c", "-q"]);
     assert_eq!(output.status.code(), Some(0));
     assert!(stderr(&output).contains("warning: 0 of 1 components checked"));
+}
+
+/// Skipped components are not in the counts, so the warning is printed even
+/// with `--quiet`; the exit code stays the same.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn vulns_reports_skipped_components_with_quiet() {
+    let dir = TestDir::new();
+    let sbom = r#"{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [
+        {"type": "library", "version": "1.0"},
+        {"type": "library", "name": "vendored", "version": "1.0"}]}"#;
+    std::fs::write(dir.0.join("sbom.json"), sbom).unwrap();
+    let args = ["vulns", "sbom.json", "--offline", "--cache-dir", "c", "-q"];
+    let output = dir.run(&[&args[..], &["--format", "json"]].concat());
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let warning = "skipped a component without a name and without a valid package URL";
+    let line = format!("warning: {warning}\n");
+    assert_eq!(stderr(&output).matches(&line).count(), 1);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let json = format!("\"warnings\": [\n    \"{warning}\"");
+    assert!(stdout.contains(&json), "{stdout}");
+}
+
+/// Reports and CI logs are published. The same names, versions and package
+/// URLs in both formats; none is looked up, so no network is needed.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn vulns_warnings_show_no_address_or_local_path() {
+    let dir = TestDir::new();
+    let cyclonedx = r#"{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [
+        {"name": "Users/alice/lib", "version": "2", "purl": "pkg:swift/Users/alice/lib@1"},
+        {"group": "Users/alice", "name": "lib", "purl": "bad"},
+        {"purl": "pkg:swift/Users/alice/lib@1"},
+        {"name": "b@https://user:pw@host/x.tgz", "purl": "https://user:pw@host/x.tgz"},
+        {"name": "c", "version": "https://user:pw@host/x.tgz", "purl": "pkg:generic/c@1"},
+        {"name": "@someone:s3cretpw@npm.example.com/x", "purl": "bad"}]}"#;
+    let reference = |purl: &str| {
+        format!(r#""externalRefs": [{{"referenceType": "purl", "referenceLocator": "{purl}"}}]"#)
+    };
+    let spdx = format!(
+        r#"{{"spdxVersion": "SPDX-2.3", "documentDescribes": ["a"], "packages": [
+        {{"SPDXID": "a", "name": "Users/alice/lib", "versionInfo": "2", {}}},
+        {{"name": "Users/alice/lib", {bad}}}, {{{}}},
+        {{"name": "b@https://user:pw@host/x.tgz", {}}},
+        {{"name": "c", "versionInfo": "https://user:pw@host/x.tgz", {}}},
+        {{"name": "@someone:s3cretpw@npm.example.com/x", {bad}}}]}}"#,
+        reference("pkg:swift/Users/alice/lib@1"),
+        reference("pkg:swift/Users/alice/lib@1"),
+        reference("https://user:pw@host/x.tgz"),
+        reference("pkg:generic/c@1"),
+        bad = reference("bad"),
+    );
+    let expected = [
+        "component `lib`: version `2` differs from the package URL version `1`",
+        "component `lib`: invalid package URL: it must start with `pkg:`",
+        "a component without a name is listed as `lib`, the name in its package URL",
+        "component `b`: invalid package URL: it must start with `pkg:`",
+        "component `c`: the version differs from the package URL version",
+        "component `(name not shown: it is a path or an address)`: invalid package URL",
+    ];
+    for (file, text) in [("a.cdx.json", cyclonedx), ("a.spdx.json", &spdx)] {
+        std::fs::write(dir.0.join(file), text).unwrap();
+        for format in ["table", "json", "markdown", "sarif"] {
+            let args = ["vulns", file, "--offline", "--cache-dir", "c", "-q"];
+            let output = dir.run(&[&args[..], &["--format", format]].concat());
+            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+            let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+            // The components in JSON are those of the SBOM.
+            let shown = match format {
+                "json" => stdout.split("\"warnings\"").nth(1).unwrap(),
+                _ => &stdout,
+            };
+            // Without the escapes of Markdown.
+            let (shown, err) = (shown.replace('\\', ""), stderr(&output));
+            for warning in expected {
+                assert!(err.contains(warning), "{file}: {warning}: {err}");
+                // The table has no warnings.
+                assert_eq!(
+                    shown.contains(warning),
+                    format != "table",
+                    "{warning}: {shown}"
+                );
+            }
+            for secret in [
+                "alice",
+                "Users",
+                "user",
+                "pw",
+                "x.tgz",
+                "someone",
+                "s3cret",
+                "npm.example",
+            ] {
+                assert!(!shown.contains(secret), "{file} {format} {secret}: {shown}");
+                assert!(!err.contains(secret), "{file} {format} {secret}: {err}");
+            }
+        }
+    }
 }
 
 #[test]

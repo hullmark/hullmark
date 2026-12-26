@@ -19,6 +19,6 @@ TEST-WITHDRAWN-0001: A synthetic withdrawn record
 
 not checked: pkg:npm/app@1.0.0 - the product this SBOM describes
 not checked: vendored-lib 0.3 - no package URL
-not checked: pkg:deb/debian/curl@7.88.1?distro=debian-12 - distribution packages are not checked yet
+not checked: pkg:deb/debian/curl@7.88.1 - distribution packages are not checked yet
 
 Summary: 5 OSV records (aliases not merged) affect 4 of 5 checked components: 1 critical, 1 high, 2 medium, 0 low, 0 none, 1 unknown severity; 2 known exploited (CISA KEV). 3 components not checked. 1 withdrawn record shown but not counted.

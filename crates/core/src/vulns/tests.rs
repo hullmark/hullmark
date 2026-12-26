@@ -78,14 +78,17 @@ fn report() -> osv::Report {
         packages: vec![
             LookedUp {
                 purl: "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1".to_owned(),
+                queries: vec!["pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1".to_owned()],
                 components: vec![0],
             },
             LookedUp {
                 purl: "pkg:npm/lodash@4.17.20".to_owned(),
+                queries: vec!["pkg:npm/lodash@4.17.20".to_owned()],
                 components: vec![1, 2],
             },
             LookedUp {
                 purl: "pkg:pypi/jinja2@2.11.2".to_owned(),
+                queries: vec!["pkg:pypi/jinja2@2.11.2".to_owned()],
                 components: vec![6],
             },
         ],
@@ -273,6 +276,158 @@ fn several_v3_vectors_take_the_highest_score() {
     );
 }
 
+/// The report on `record`s that each affect all `purls`.
+fn report_on(records: &[&str], purls: &[&str], kev: Kev<'_>) -> VulnReport {
+    let sbom = Sbom {
+        components: purls.iter().map(|p| component(p)).collect(),
+        ..Sbom::default()
+    };
+    let osv = osv::Report {
+        packages: (purls.iter().enumerate())
+            .map(|(i, purl)| LookedUp {
+                purl: (*purl).to_owned(),
+                queries: vec![(*purl).to_owned()],
+                components: vec![i],
+            })
+            .collect(),
+        findings: (records.iter())
+            .map(|json| Finding {
+                vulnerability: record(json),
+                packages: (0..purls.len()).collect(),
+            })
+            .collect(),
+        checked: purls.len(),
+        ..osv::Report::default()
+    };
+    VulnReport::build(&sbom, &osv, kev).unwrap()
+}
+
+#[test]
+fn malicious_packages_are_critical() {
+    let catalog = catalog();
+    for json in [
+        r#"{"id":"MAL-2024-1"}"#,
+        r#"{"id":"GHSA-aaaa-bbbb-cccc","aliases":["MAL-2024-1"],"severity":[
+            {"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"}]}"#,
+    ] {
+        let r = report_on(&[json], &["pkg:npm/bad@1.0.0"], Kev::Catalog(&catalog));
+        let severity = &r.findings[0].severity;
+        assert_eq!(severity.level, Level::Critical);
+        assert_eq!(severity.source, Some(SeveritySource::MaliciousPackage));
+        assert_eq!((severity.score, &severity.vector), (None, &None));
+        assert_eq!(r.summary.critical, 1);
+        assert_eq!(r.verdict(&[FailOn::Critical]), Verdict::Fail);
+        assert_eq!(r.verdict(&[FailOn::Unknown]), Verdict::Pass);
+        assert!(r.to_json().contains(r#""source": "malicious_package""#));
+        let log: serde_json::Value = serde_json::from_str(&r.to_sarif("a.json")).unwrap();
+        let rule = &log["runs"][0]["tool"]["driver"]["rules"][0];
+        assert_eq!(rule["properties"]["security-severity"], "10.0");
+        let help = rule["help"]["text"].as_str().unwrap();
+        assert!(help.ends_with("critical, because the package is malicious."));
+        let result = &log["runs"][0]["results"][0];
+        assert_eq!(result["level"], "error");
+        let text = result["message"]["text"].as_str().unwrap();
+        assert!(text.ends_with(". Malicious package"), "{text}");
+    }
+    // A withdrawn report is not counted, and `MAL` alone is no such ID.
+    let withdrawn = r#"{"id":"MAL-2024-1","withdrawn":"2024-02-01T00:00:00Z"}"#;
+    let other = r#"{"id":"MALWARE-1"}"#;
+    let purls = ["pkg:npm/bad@1.0.0"];
+    let r = report_on(&[withdrawn, other], &purls, Kev::Catalog(&catalog));
+    assert_eq!((r.summary.critical, r.summary.unknown), (0, 1));
+}
+
+#[test]
+fn fail_on_unknown() {
+    let catalog = catalog();
+    let v4 = r#"{"id":"X-4","severity":[{"type":"CVSS_V4","score":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}]}"#;
+    let high = r#"{"id":"X-3","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H"}]}"#;
+    let withdrawn = r#"{"id":"X-0","withdrawn":"2024-01-01T00:00:00Z"}"#;
+    let verdict = |records: &[&str], fail_on: &[FailOn]| {
+        report_on(records, &["pkg:npm/a@1.0.0"], Kev::Catalog(&catalog)).verdict(fail_on)
+    };
+    assert_eq!(
+        verdict(&[r#"{"id":"GO-1"}"#], &[FailOn::Unknown]),
+        Verdict::Fail
+    );
+    assert_eq!(verdict(&[v4], &[FailOn::Unknown]), Verdict::Fail);
+    assert_eq!(verdict(&[v4], &[FailOn::Medium]), Verdict::Pass);
+    assert_eq!(
+        verdict(&[v4], &[FailOn::High, FailOn::Unknown]),
+        Verdict::Fail
+    );
+    assert_eq!(
+        verdict(&[high, withdrawn], &[FailOn::Unknown]),
+        Verdict::Pass
+    );
+}
+
+#[test]
+fn kev_unavailable_matters_only_with_records() {
+    let purls = ["pkg:npm/a@1.0.0"];
+    let withdrawn = r#"{"id":"X-0","withdrawn":"2024-01-01T00:00:00Z"}"#;
+    for (records, verdict) in [
+        (&[][..], Verdict::Pass),
+        (&[withdrawn], Verdict::Pass),
+        (&[r#"{"id":"X-1"}"#], Verdict::KevUnavailable),
+    ] {
+        let r = report_on(records, &purls, Kev::Unavailable("x"));
+        assert_eq!(r.verdict(&[FailOn::Kev]), verdict, "{records:?}");
+    }
+}
+
+#[test]
+fn the_severity_of_the_affected_package_is_used() {
+    let entry = |name: &str, vector: &str| {
+        format!(
+            r#"{{"package":{{"ecosystem":"npm","name":"{name}"}},
+            "severity":[{{"type":"CVSS_V3","score":"{vector}"}}]}}"#
+        )
+    };
+    let affected = [
+        entry("a", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"),
+        entry("b", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"),
+    ]
+    .join(",");
+    let purls = ["pkg:npm/a@1.0.0", "pkg:npm/b@1.0.0", "pkg:npm/c@1.0.0"];
+    let levels = |json: &str| -> Vec<(String, Option<u8>)> {
+        let r = report_on(&[json], &purls, Kev::Unavailable("x"));
+        // One record, counted once with its highest level.
+        assert_eq!((r.summary.records, r.summary.critical), (1, 1));
+        (r.findings.iter())
+            .map(|m| (m.purl.clone(), m.severity.score))
+            .collect()
+    };
+    let row = |purl: &str, score| (purl.to_owned(), score);
+    assert_eq!(
+        levels(&format!(r#"{{"id":"X-1","affected":[{affected}]}}"#)),
+        [
+            row(purls[1], Some(98)),
+            row(purls[0], Some(53)),
+            row(purls[2], None)
+        ]
+    );
+    // A score for the whole record comes first.
+    let whole = r#"[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"}]"#;
+    assert_eq!(
+        levels(&format!(
+            r#"{{"id":"X-1","severity":{whole},"affected":[{affected}]}}"#
+        )),
+        purls.map(|p| row(p, Some(100)))
+    );
+}
+
+#[test]
+fn nuget_names_match_without_case() {
+    let json = r#"{"id":"X-1","affected":[{"package":{"ecosystem":"NuGet","name":"Newtonsoft.Json",
+        "purl":"pkg:nuget/Newtonsoft.Json"},
+        "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"13.0.1"}]}]}]}"#;
+    let purls = ["pkg:nuget/newtonsoft.json@12.0.1", "pkg:nuget/other@1.0.0"];
+    let r = report_on(&[json], &purls, Kev::Unavailable("x"));
+    assert_eq!(r.findings[0].fixed_versions, ["13.0.1"]);
+    assert!(r.findings[1].fixed_versions.is_empty());
+}
+
 /// The fields SARIF 2.1.0 requires, and those GitHub code scanning uses,
 /// with their types (sections 3.13 to 3.27 of the specification).
 #[test]
@@ -404,14 +559,14 @@ fn sarif_invocation_reports_what_was_not_checked() {
 }
 
 #[test]
-fn sbom_gaps_come_first_in_the_warnings_and_in_sarif() {
+fn sbom_warnings_come_first_in_the_warnings_and_in_sarif() {
     let mut r = VulnReport::build(&sbom(), &report(), Kev::Catalog(&catalog())).unwrap();
     r.warnings = vec!["other".to_owned()];
-    r.add_sbom_gaps(&["the SBOM lacks [x]".to_owned()]);
+    r.add_sbom_warnings(&["the SBOM lacks [x]".to_owned()]);
     let json: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
     assert_eq!(json["warnings"][0], "the SBOM lacks [x]");
     assert_eq!(json["warnings"][1], "other");
-    assert!(json.get("sbom_gaps").is_none());
+    assert!(json.get("sbom_warnings").is_none());
     let log: serde_json::Value = serde_json::from_str(&r.to_sarif("a.json")).unwrap();
     let first = &log["runs"][0]["invocations"][0]["toolExecutionNotifications"][0];
     assert_eq!(first["message"]["text"], "the SBOM lacks \\[x\\]");
@@ -482,6 +637,7 @@ fn large(records: usize, purls: usize, components: usize) -> (Sbom, osv::Report)
         let start = sbom.components.len();
         (sbom.components).extend(std::iter::repeat_n(component(&purl), components));
         packages.push(LookedUp {
+            queries: vec![purl.clone()],
             purl,
             components: (start..start + components).collect(),
         });
@@ -539,6 +695,7 @@ fn findings_and_skipped_components_are_counted() {
     let report = osv::Report {
         packages: vec![LookedUp {
             purl: "pkg:npm/ab@1.0.0".to_owned(),
+            queries: vec!["pkg:npm/ab@1.0.0".to_owned()],
             components: vec![0],
         }],
         findings: vec![Finding {

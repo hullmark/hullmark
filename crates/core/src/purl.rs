@@ -24,7 +24,7 @@
 //! | `vscode-extension` | lowercase | lowercase | lowercase |
 //! | `bitnami`, `chrome-extension`, `oci`, `otp` | as is | lowercase | as is |
 //! | `pypi` | as is | lowercase, runs of `-_.` -> `-` | lowercase |
-//! | `pub` | as is | lowercase, other than `[a-z0-9_]` -> `_` | as is |
+//! | `pub` | as is | lowercase, other than `[a-z0-9_]` -> `_`; `:`, `\`, `@`, `%` and non-ASCII are errors | as is |
 //! | `qpkg`, `rpm`, `yocto` | lowercase | as is | as is |
 //! | `huggingface` | as is | as is | lowercase |
 //! | others (`npm`, `golang`, `maven`, `cargo`, `nuget`, `gem`, `swift`, ...) | as is | as is | as is |
@@ -127,7 +127,8 @@ pub enum PurlErrorKind {
     #[error("invalid percent-encoding")]
     InvalidEncoding,
     /// A namespace segment, the name or a subpath segment contains `/`
-    /// after decoding, or the name or a namespace segment is `.` or `..`.
+    /// after decoding, the name or a namespace segment is `.` or `..`, or a
+    /// `pub` name contains `:`, `\`, `@`, `%` or a non-ASCII character.
     #[error("invalid path segment")]
     InvalidSegment,
     /// A qualifier has no `=` or its key is not made of ASCII letters,
@@ -393,6 +394,11 @@ impl Purl {
         if ty == "pypi" {
             name = pypi_name(&name);
         } else if ty == "pub" {
+            // A local path or an address: as `c__users_name`, it could no
+            // longer be told from a package name.
+            if !name.is_ascii() || name.contains([':', '\\', '@', '%']) {
+                return Err(PurlErrorKind::InvalidSegment);
+            }
             name = name
                 .chars()
                 .map(|c| match c {
@@ -487,10 +493,19 @@ impl Purl {
     /// Whether `version` (from another field, such as an SBOM component's
     /// version) is this package URL's version after the type's
     /// normalisation: pypi, huggingface and vscode-extension versions are
-    /// compared case-insensitively, others exactly. `false` if this package
-    /// URL has no version.
+    /// compared case-insensitively, others exactly. An rpm version may have
+    /// the epoch in front (`0:5.1-2.el9`), where the package URL has it as
+    /// the qualifier `epoch` (none means 0); the epochs must be the same.
+    /// `false` if this package URL has no version.
     pub fn same_version(&self, version: &str) -> bool {
         self.version.as_deref().is_some_and(|own| {
+            if self.ty == "rpm"
+                && own != version
+                && let Some((epoch, version)) = version.split_once(':')
+            {
+                let own_epoch = self.qualifiers.get("epoch").map_or("0", String::as_str);
+                return own == version && own_epoch == epoch;
+            }
             let (_, _, lower_version) = case_rules(&self.ty);
             if lower_version {
                 own.eq_ignore_ascii_case(version)
@@ -812,6 +827,11 @@ mod tests {
                 PurlErrorKind::MissingName,
             ),
             ("pkg:generic/a/..", PurlErrorKind::InvalidSegment),
+            (
+                "pkg:pub/C%3A%5CUsers%5Csomeone@1",
+                PurlErrorKind::InvalidSegment,
+            ),
+            ("pkg:pub/a%40b@1", PurlErrorKind::InvalidSegment),
             ("pkg:generic/%2E@1", PurlErrorKind::InvalidSegment),
             ("pkg:1npm/foo", PurlErrorKind::InvalidType),
             ("pkg:c++/foo", PurlErrorKind::InvalidType),
@@ -908,6 +928,25 @@ mod type_tests {
         assert!(!same(&pypi, "1.0rc2"));
         assert!(same(&npm, "1.0RC1") && !same(&npm, "1.0rc1"));
         assert!(!same(&none, "1.0"));
+    }
+
+    #[test]
+    fn rpm_versions_may_have_the_epoch_in_front() {
+        let same = |purl: &str, version: &str| {
+            Purl::parse(&format!("pkg:rpm/redhat/bash@{purl}"))
+                .is_ok_and(|p| p.same_version(version))
+        };
+        assert!(same("5.1-2.el9?epoch=0", "0:5.1-2.el9"));
+        assert!(same("5.1-2.el9?arch=x86_64&epoch=1", "1:5.1-2.el9"));
+        assert!(same("5.1-2.el9", "0:5.1-2.el9"));
+        assert!(same("5.1-2.el9?epoch=1", "5.1-2.el9"));
+        assert!(same("1:5.1-2.el9", "1:5.1-2.el9"));
+        assert!(!same("5.1-2.el9?epoch=1", "0:5.1-2.el9"));
+        assert!(!same("5.1-2.el9", "1:5.1-2.el9"));
+        assert!(!same("5.1-2.el9?epoch=0", "0:5.1-3.el9"));
+        // Only rpm has the epoch apart from the version.
+        let deb = Purl::parse("pkg:deb/debian/bash@5.1?epoch=1");
+        assert!(deb.is_ok_and(|p| !p.same_version("1:5.1")));
     }
 
     #[test]

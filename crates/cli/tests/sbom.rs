@@ -152,8 +152,11 @@ fn inspect_escapes_names() {
 #[test]
 fn inspect_rejects_bad_input_with_2() {
     let dir = TestDir::new();
-    let cases: [(&[&str], &str); 4] = [
+    std::fs::write(dir.path("file.json"), "{}").unwrap_or_else(|e| unreachable!("{e}"));
+    let cases: [(&[&str], &str); 6] = [
         (&["sbom", "inspect", "missing.json"], "file not found"),
+        (&["sbom", "inspect", "file.json/x"], "file not found"),
+        (&["vulns", "file.json/x"], "file not found"),
         (&["sbom", "inspect", "."], "not a regular file"),
         (
             &["sbom", "inspect", "--max-size", "0", "x.json"],
@@ -242,7 +245,43 @@ fn generate_rejects_a_missing_directory_with_2() {
     let dir = TestDir::new();
     let output = dir.run(&["sbom", "generate", "no-such-dir"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(text(&output.stderr).contains("no-such-dir is not a directory"));
+    assert!(text(&output.stderr).starts_with("error: no-such-dir does not exist\n"));
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn generate_rejects_a_file_with_2() {
+    let dir = TestDir::new();
+    std::fs::write(dir.path("file"), "").unwrap();
+    let output = dir.run(&["sbom", "generate", "file"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).starts_with("error: file is not a directory\n"));
+    let output = dir.run(&["sbom", "generate", "file/x"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("does not exist"));
+}
+
+#[cfg(unix)]
+#[test]
+#[allow(clippy::unwrap_used)]
+fn generate_reports_missing_permissions_with_3() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TestDir::new();
+    let locked = dir.path("locked");
+    std::fs::create_dir_all(locked.join("project")).unwrap();
+    let mode = |mode| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode));
+    mode(0o000).unwrap();
+    if std::fs::metadata(locked.join("project")).is_ok() {
+        eprintln!("running with permissions that ignore file modes; skipping");
+        mode(0o755).unwrap();
+        return;
+    }
+    let output = dir.run(&["sbom", "generate", "locked/project"]);
+    mode(0o755).unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    let err = text(&output.stderr);
+    assert!(err.contains("ermission denied"), "{err}");
+    assert!(err.contains("hint: check the file permissions"), "{err}");
 }
 
 #[cfg(unix)]
@@ -416,6 +455,9 @@ mod fake_syft {
         let output = fake.run(&["sbom", "generate", "project", "-o", "no/sbom.json"]);
         assert_eq!(output.status.code(), Some(2));
         assert!(text(&output.stderr).contains("directory no does not exist"));
+        let output = fake.run(&["sbom", "generate", "project", "-o", "no/"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(text(&output.stderr).contains("choose a file name"));
         assert!(!fake.dir.path("argv.txt").exists());
     }
 
@@ -561,6 +603,14 @@ mod fake_syft {
         assert_eq!(output.status.code(), Some(2));
         assert!(text(&output.stderr).contains("invalid SBOM"));
         assert!(!fake.dir.path("sbom.json").exists());
+        let fake = Fake::new("echo '{}'");
+        for args in [&["sbom", "generate", "project"][..], &["vulns", "project"]] {
+            let output = fake.run(args);
+            assert_eq!(output.status.code(), Some(2));
+            let err = text(&output.stderr);
+            let start = "error: the output of Syft cannot be used: unsupported SBOM: neither";
+            assert!(err.starts_with(start), "{err}");
+        }
     }
 
     const GRADLE_WARNING: &str = "the SBOM lacks Gradle dependencies of build.gradle.kts, so `hullmark vulns` cannot check them: Syft needs a gradle.lockfile";
@@ -593,6 +643,80 @@ mod fake_syft {
         std::fs::write(project.join("gradle.lockfile"), lock).unwrap();
         let output = fake.run(&["sbom", "generate", "project"]);
         assert_eq!(text(&output.stderr), "");
+    }
+
+    /// Problems found while reading Syft's SBOM are shown with `--quiet` too.
+    #[test]
+    fn generate_warns_about_skipped_components_with_quiet() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(&ONE_COMPONENT.replace("\"name\":\"a\"", "\"version\":\"1\""));
+        let output = fake.run(&["sbom", "generate", "project", "-o", "s.json", "-q"]);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(
+            text(&output.stderr),
+            "warning: skipped a component without a name and without a valid package URL\nwarning: the SBOM lists no components\n"
+        );
+    }
+
+    /// Lock files can hold a password in an address, and Syft copies it.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn generate_warns_about_passwords_in_the_sbom() {
+        let _serial = SERIAL.lock();
+        let sbom = |components: &str| {
+            let doc = format!(
+                r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{components}]}}"#
+            );
+            format!("echo '{doc}'")
+        };
+        let plain = r#"{"type":"library","name":"a","version":"1.0.0"}"#;
+        let name = r#"{"type":"library","name":"b@https://someone:s3cretpw@h.example/b.tgz"}"#;
+        let encoded = r#"{"type":"library","name":"c","purl":"pkg:npm/c@git%2Bhttps:%2F%2Fsomeone:s3cretpw%40h.example%2Fc.git"}"#;
+        let end = "an address with a user name, password or token; remove these from the SBOM before you publish it\n";
+        for (components, start) in [
+            (format!("{plain},{name}"), "warning: 1 component has"),
+            (format!("{name},{encoded}"), "warning: 2 components have"),
+        ] {
+            let fake = Fake::new(&sbom(&components));
+            let output = fake.run(&["sbom", "generate", "project", "-o", "s.json", "-q"]);
+            assert_eq!(output.status.code(), Some(0));
+            let err = text(&output.stderr);
+            assert!(err.contains(&format!("{start} {end}")), "{err}");
+            assert!(
+                !err.contains("s3cretpw") && !err.contains("someone"),
+                "{err}"
+            );
+            // The SBOM is not changed.
+            let written = std::fs::read_to_string(fake.dir.path("s.json")).unwrap();
+            assert!(written.contains(&components), "{written}");
+            let output = fake.run(&["sbom", "generate", "project"]);
+            assert!(text(&output.stderr).contains(end));
+        }
+        let output = Fake::new(&sbom(plain)).run(&["sbom", "generate", "project", "-q"]);
+        assert_eq!(text(&output.stderr), "");
+    }
+
+    /// The search reads more than the SBOM reader; it must not cost the
+    /// user the SBOM.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_failed_search_for_passwords_does_not_stop_generate() {
+        let _serial = SERIAL.lock();
+        let deep = format!("{}{}", "[".repeat(130), "]".repeat(130));
+        for value in ["1e999", &deep] {
+            let doc = format!(
+                r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{{"type":"library","name":"a","x":{value}}}]}}"#
+            );
+            let fake = Fake::new(&format!("echo '{doc}'"));
+            let output = fake.run(&["sbom", "generate", "project", "-o", "s.json", "-q"]);
+            assert_eq!(output.status.code(), Some(0), "{value}");
+            assert_eq!(
+                text(&output.stderr),
+                "warning: the SBOM could not be searched for passwords in addresses; look for them before you publish it\n"
+            );
+            let written = std::fs::read_to_string(fake.dir.path("s.json")).unwrap();
+            assert_eq!(written.trim_end(), doc);
+        }
     }
 
     /// A report of `vulns` on a directory must not look clean when the SBOM
@@ -833,5 +957,28 @@ fn inspect_does_not_support_sarif() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
-    assert!(text(&output.stderr).contains("`sbom` does not support --format sarif"));
+    assert!(text(&output.stderr).contains("`sbom inspect` does not support --format sarif"));
+}
+
+#[test]
+fn generate_does_not_support_sarif() {
+    let dir = TestDir::new();
+    let output = dir.run(&["sbom", "generate", ".", "--format", "sarif"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("leave out --format"));
+    assert!(text(&output.stderr).contains("`sbom generate` does not support --format sarif"));
+}
+
+/// Names of components without a package URL or version are examples in the
+/// summary, and warnings quote names: neither may hold a password or a path.
+#[test]
+fn inspect_shows_no_password_or_local_path() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures");
+    let file = std::path::Path::new(root).join("sbom/handwritten/addresses.cdx.json");
+    for format in ["table", "markdown", "json"] {
+        let out = inspect(&file, format);
+        assert!(out.contains("nopurl"), "{format}: {out}");
+        assert!(!out.contains("s3cretpw"), "{format}: {out}");
+        assert!(!out.contains("someone"), "{format}: {out}");
+    }
 }

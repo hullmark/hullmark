@@ -17,7 +17,7 @@ title = "Title with <b>HTML</b>, `code`, [a link](https://example.com) and | pip
 summary = "::error::injection and ##[group] markers, <img src=x onerror=alert(1)>, &lt; and $x$."
 kind = "question"
 question = "Is *this* a [question](javascript:alert(1))?"
-answers = [{ id = "yes", label = "Yes <script>" }, { id = "no", label = "No" }]
+answers = [{ id = "yes", label = "Yes <script>" }, { id = "no", label = "No", note = "A note with <b>HTML</b>, ::error::x, ##[group], [a link](https://example.com) and @someone." }]
 met_by = ["yes"]
 evidence = ["# A heading by @someone, see #123.", "| a | table |"]
 notes = "- A list with https://example.com/a_b, www.example.com and ![an image](https://example.com/x.png)."

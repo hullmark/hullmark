@@ -1,6 +1,6 @@
 # Rule schema
 
-Rules are the readiness checklist of `hullmark`: questions the user answers
+Rules are the readiness checklist of Hullmark: questions the user answers
 and automatic checks of a repository. They are data in TOML files, not code.
 Each rule names the parts of Regulation (EU) 2024/2847 (the Cyber Resilience
 Act, CRA) it is based on and the source its content comes from.
@@ -72,7 +72,7 @@ Unknown keys are errors, at every level.
 | `summary` | yes | What the rule is about, at most 4000 characters. |
 | `kind` | yes | `"question"` (the user answers) or `"check"` (the repository is checked). |
 | `question` | questions only | The question text, at most 4000 characters. |
-| `answers` | questions only | 2 to 16 answers, each `{ id = "...", label = "..." }`. The answer `id` follows the rules for rule ids and is unique within the question; the `label` is one line of at most 200 characters. |
+| `answers` | questions only | 2 to 16 answers, each `{ id = "...", label = "..." }`, optionally with a `note`; see below. The answer `id` follows the rules for rule ids and is unique within the question; the `label` is one line of at most 200 characters. |
 | `met_by` | no, questions only | 1 to 16 answer ids of the question that count as met in the readiness score; see below. |
 | `met_by_requires` | no, questions only | Answers from `met_by` that count as met only if a condition on another question holds; see below. |
 | `applies_if` | no | When the rule applies; see below. Without it the rule always applies. |
@@ -86,6 +86,19 @@ Unknown keys are errors, at every level.
 A question must not have `check`, and a check must not have `question`,
 `answers`, `met_by` or `met_by_requires`.
 
+### `note` of an answer
+
+What the user should know after giving this answer, at most 4000 characters:
+for example, that the user's role has duties the checklist does not cover.
+
+```toml
+{ id = "importer", label = "Importer", note = "Importers have duties of their own under Article 19, which are not checked here." }
+```
+
+`hullmark check` prints the notes of the given answers right after the score,
+for questions that apply or may apply. A note does not change the score or
+which rules apply.
+
 ### `met_by`
 
 Questions come in two kinds. A question about an obligation ("Is there a
@@ -94,8 +107,8 @@ for example `met_by = ["yes"]` or `met_by = ["yes", "not-applicable"]`.
 `hullmark check` scores such questions like checks: an applicable question
 is met if its answer is in `met_by`, and a gap otherwise, including when it
 is not answered. Questions without `met_by`, such as the scope and category
-questions, only decide which rules apply; they are listed with their
-answers but not scored.
+questions, are listed with their answers but not scored. Other rules can
+refer to their answers in `applies_if`.
 
 `met_by_requires` maps an answer from `met_by` to one condition in the form
 of `applies_if` (`{ question = "Q", in = ["A", ...] }`, up to 16 entries).
@@ -118,7 +131,7 @@ it is loaded, rather than escaped when it is shown: rule text ends up in
 terminals, CI logs, Markdown reports and generated documents, and a rejected
 file shows the problem at once instead of being rendered differently by each
 output format. Reports still escape rule text: override files are not part
-of hullmark and are treated as untrusted input.
+of Hullmark and are treated as untrusted input.
 
 ### `applies_if`
 
@@ -172,24 +185,32 @@ A declarative description of an automatic check of the repository, run by
 `file_contains` matches case-sensitively unless `ignore_case = true`, which
 matches ASCII letters in any case (`text = "Contact:"` then also finds the
 equally valid `contact:` in `security.txt`). With `heading = true` the text
-counts only at the start of a Markdown heading: a line that starts with `#`
-after leading spaces, whose text after the `#` marks, spaces and an optional
+counts only at the start of a Markdown heading: a line with at most three
+spaces, one to six `#` marks and a space or tab, whose text after an optional
 number such as `2.` begins with `text` (`## Support period` and
-`### 2. Support period` count, `## No support period yet` does not). Lines
-inside fenced code blocks (```` ``` ```` or `~~~`) are not headings. The
-check only finds the heading; it does not check what the section says, for
+`### 2. Support period` count; `## No support period yet` and
+`##Support period` do not). These lines are not headings:
+
+- lines inside fenced code blocks (```` ``` ```` or `~~~`);
+- lines indented by four or more spaces or a tab, which Markdown shows as
+  code (this also skips headings indented that far inside a list);
+- lines that start with a list marker (`- ## Support period`);
+- lines inside an HTML comment that starts at the beginning of a line
+  (`<!--`), up to the line with `-->`.
+
+The check only finds the heading; it does not check what the section says, for
 example whether it gives a month and year.
 
 For `file_exists` and `file_contains`, a file only counts if it has at most
-1 MiB and does not contain the placeholder `[REPLACE:` left by
-`hullmark init` (a draft that is not filled in yet). A file named
-`security.txt` must also pass the format checks of RFC 9116 (an `Expires`
-more than a year ahead and a signed file only give warnings).
+1 MiB, is not empty or only whitespace, and does not contain the placeholder
+`[REPLACE:` left by `hullmark init` (a draft that is not filled in yet). A
+file named `security.txt` must also pass the format checks of RFC 9116 (an
+`Expires` more than a year ahead and a signed file only give warnings).
 
 `sbom` reads a file of at most 50 MiB like `hullmark sbom inspect`
 (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3), and the file must list
 at least one component besides the product itself. An SBOM in a format that
-hullmark recognises but does not read also passes, and the report says that
+Hullmark recognises but does not read also passes, and the report says that
 its content was not checked: CycloneDX XML (by the root element `bom` and its
 namespace), CycloneDX JSON of other versions (by `bomFormat` and
 `specVersion`), SPDX tag-value, and SPDX 3 JSON-LD (by `@context`). If several
@@ -230,7 +251,6 @@ after a paragraph, a lettered `point` (`"a"` to `"z"`). For example,
 - `retrieved`: the date the source was read, as a TOML date
   (`retrieved = 2026-12-01`) or a string (`retrieved = "2026-12-01"`), from
   the year 2000 on. In override files it must not be later than tomorrow
-  (UTC, by the system clock; the browser build has no clock and does not
-  check this). Built-in rules are not checked against the clock when they
-  are loaded, so that a wrong system clock cannot stop `hullmark`; our
-  tests check their dates instead.
+  (UTC, by the system clock). Built-in rules are not checked against the
+  clock when they are loaded, so that a wrong system clock cannot stop
+  `hullmark`; our tests check their dates instead.

@@ -88,7 +88,7 @@ A warning appears in two cases:
 
 - Informing users (Article 14(8)) and intermediate reports requested by a CSIRT (Article 14(6)): the Regulation sets no number of hours or days for them.
 - Whether a later report is still needed. The notification and the final report are not required if the information was already provided (Article 14(2) and 14(4)).
-- The due dates on ENISA's reporting platform, which can differ. For the 72-hour notification, its [FAQ](https://www.enisa.europa.eu/node/19439) (question 26) describes 48 hours after the early warning was submitted and says this will change. Screenshots in the [user manual v1.6](https://www.enisa.europa.eu/sites/default/files/2026-12/SRP%20-%20User%20Manual%20-%20ARs%20v1.6.pdf) appear to show 48 hours (page 46) and 72 hours (page 49) after it. Both were read on 23 December 2026. For an incident, a screenshot (page 53) appears to show the final report due at the time of day the notification was submitted; aim to submit before that time.
+- The due dates on ENISA's reporting platform, which can differ from the ones here. For the 72-hour notification, its [FAQ](https://www.enisa.europa.eu/node/19439) (question 26, read on 23 December 2026) describes 48 hours after the early warning was submitted and says this will change. If the dates differ, aim for the earlier one.
 
 See the [CRA FAQ](../cra-faq.md#what-are-the-24-hour-72-hour-and-14-day-notifications) for what each report is about.
 

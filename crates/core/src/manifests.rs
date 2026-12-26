@@ -500,8 +500,7 @@ fn requirements(text: &str) -> Requirements {
             is_prose |= requirement.contains(char::is_whitespace);
             continue;
         }
-        // Syft skips `==1.*`.
-        if requirement.contains("==") && !requirement.contains(".*") {
+        if is_pinned(requirement) {
             return Requirements::Pinned;
         }
         found = Requirements::Unpinned;
@@ -519,6 +518,31 @@ fn is_requirement(line: &str) -> bool {
         || after.starts_with("--")
         || after.starts_with(['[', '(', '<', '>', '=', '!', '~', '@']);
     line.contains("://") || (rest.len() < line.len() && is_end)
+}
+
+/// Whether Syft takes a package from a line: `name[extras]==version`, also
+/// with `===`, spaces or options such as `--hash`. It skips `==1.*`, more
+/// than one version clause, URLs and variables.
+fn is_pinned(requirement: &str) -> bool {
+    let spec: String = (requirement.split_whitespace())
+        .take_while(|word| !word.starts_with("--"))
+        .collect();
+    let Some((name, version)) = spec.split_once("==") else {
+        return false;
+    };
+    let name = match name.split_once('[') {
+        Some((name, extras)) if extras.ends_with(']') => name,
+        _ => name,
+    };
+    let version = version.strip_prefix('=').unwrap_or(version);
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && version.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && !version.contains([',', '$', '*', '<', '>'])
+        // A single `!` is the epoch (`1!2.0`).
+        && !version.contains("!=")
 }
 
 fn parent(path: &Path) -> &Path {
@@ -789,6 +813,8 @@ fn python_dependencies(manifest: &toml::Table) -> bool {
         .any(|lists| lists.values().any(is_filled))
         || [
             table(manifest, &["tool", "poetry", "dependencies"]),
+            // The older form of `group.dev`.
+            table(manifest, &["tool", "poetry", "dev-dependencies"]),
             table(manifest, &["packages"]),
             table(manifest, &["dev-packages"]),
         ]

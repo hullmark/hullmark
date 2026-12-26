@@ -8,6 +8,8 @@ use hullmark_core::manifests::{
 };
 use hullmark_core::sbom::{Ecosystem, Sbom};
 
+use crate::stderr;
+
 /// Syft's setting for npm development dependencies (Syft 1.57).
 const NPM_DEV_ENV: &str = "SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES";
 
@@ -20,15 +22,15 @@ pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) -> Vec<String> {
     let search = find_unlocked(dir);
     let warnings = warnings(&search);
     for warning in &warnings {
-        eprintln!("warning: {warning}");
+        stderr::line(format!("warning: {warning}"));
     }
     // Whoever has set the variable, to any value, knows about it.
     let decided = std::env::var_os(NPM_DEV_ENV).is_some_and(|v| !v.is_empty());
     let npm = search.npm_lock || (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Npm);
     if !quiet && !decided && npm {
-        eprintln!(
+        stderr::line(format!(
             "note: Syft leaves out npm development dependencies (devDependencies) by default. If any of them end up in your product, or if you use Yarn workspaces, where Syft can then also miss run-time dependencies, set the environment variable {NPM_DEV_ENV}=true and run this again"
-        );
+        ));
     }
     warnings
 }
