@@ -49,23 +49,54 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
   - a package URL whose name or version looks like a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address, not a published package. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
   - a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
   - a package URL that OSV rejected. The other components are still checked;
-  - a package type that hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`) and others. OSV may have records for them;
+  - a package type that Hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`) and others. OSV may have records for them;
   - a package type OSV does not cover (CocoaPods).
 
   Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.
 
-  Components with the same package URL (or name and version) share a line, such as `(12 components)`. The product is listed if it is one of the components: in SPDX if the document describes exactly one package, in CycloneDX only if `components` lists it too. For each other reason at most 5 lines are shown, then the number of components left out. `--format json` lists every one of them. Parts of the product with its package URL and version, such as the binaries of a crate, count as the product: no format lists them, JSON included.
+  Components with the same package URL (or name and version) share a line, such as `(12 components)`. For each reason except the product, at most 5 lines are shown, then the number of components left out. `--format json` lists every one of them.
+
+  The product is listed if it is one of the components: in SPDX if the document describes exactly one package, in CycloneDX only if `components` lists it too.
+
+  Parts of the product with its package URL and version, such as the binaries of a crate, count as the product. No format lists them, JSON included.
 
   A component that has neither a usable name nor a valid package URL cannot be listed. It is skipped, is not in any count, and gives a [warning](#warnings).
 
-  Names, versions and package URLs can hold local paths, or addresses with a password. The table, Markdown, SARIF and all warnings leave out what looks like one: the name is shown up to where the address starts, or only the last part of a path, and package URLs without qualifiers and subpath. This cannot recognise every form, such as the relative path `work/name/lib`. JSON keeps the names, versions and package URLs of the SBOM, except in `warnings`. Check a report before you publish it, above all JSON.
+  Names, versions and package URLs can hold local paths, or addresses with a password. The table, Markdown, SARIF and all warnings leave out what looks like one:
+
+  - the name is shown up to where the address starts, or only the last part of a path;
+  - package URLs are shown without qualifiers and subpath.
+
+  This cannot recognise every form, such as the relative path `work/name/lib`.
+
+  JSON keeps the names, versions and package URLs of the SBOM, except in `warnings`. Check a report before you publish it, above all JSON.
 
   "0 checked" is not "no vulnerabilities": if nothing was looked up, the summary says so, and a warning on standard error (also with `--quiet`) gives the counts; with `--fail-on`, `vulns` then exits with 2, because no threshold can be decided.
 - **Summary**: the last line. Counts are per OSV record, not per row.
 
 If standard error is a terminal, a line such as `looking up 5554 components in OSV...` is printed before the lookup, which can take many seconds for a large SBOM. It is left out with `--quiet` and in offline mode.
 
-`--format json` prints the same data as one JSON object with `"schema_version": 1` (the version changes when fields are removed or change meaning; new fields and new `reason` values may be added). It has `summary` (the counts), `kev` (whether the catalog was available, its version, or the error), `findings` (one entry per row, with `severity` as `level`, `source` (`cvss_v3`, `malicious_package`, or `null` for an unknown level), `score`, `cvss_version` and `vector`, `known_exploited` as `status` `listed`, `not_listed` or `unknown` with the matching CVE IDs, date added and known ransomware use, `fixed_versions`, `purl`, `components`, `withdrawn` and the `references` from OSV), `not_checked` (every component, with `message` and `reason`: `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`) and `warnings`.
+`--format json` prints the same data as one JSON object. `schema_version` is `1`; it changes when fields are removed or change meaning. New fields and new `reason` values may be added without a change.
+
+| Field | Content |
+|---|---|
+| `summary` | The counts: `components`, `checked`, `not_checked`, `records`, `affected_components`, the records per level (`critical`, `high`, `medium`, `low`, `none`, `unknown`), `known_exploited` (`null` if the KEV catalog is unavailable) and `withdrawn`. |
+| `kev` | `available`, and the `catalog_version` or the `error`. |
+| `findings` | One entry per row; see the next table. |
+| `not_checked` | Every component that was not looked up: `name`, `version`, `purl`, `reason` and `message` (the reason in words). `reason` is `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`. |
+| `warnings` | Texts; see [Warnings](#warnings) for the ones it leaves out. |
+
+Each entry of `findings` has:
+
+| Field | Content |
+|---|---|
+| `id`, `aliases`, `summary` | The OSV ID, the other IDs and the summary of the record. |
+| `severity` | `level`, `source` (`cvss_v3`, `malicious_package`, or `null` for an unknown level), `score`, `cvss_version` and `vector`. |
+| `known_exploited` | `status` (`listed`, `not_listed` or `unknown`), the matching `cve_ids`, `date_added` and `ransomware` (known use in ransomware campaigns). |
+| `fixed_versions` | The versions that OSV names as fixed. |
+| `purl`, `components` | The package URL that was found, and the `name` and `version` of each component that has it. |
+| `withdrawn` | When the record was withdrawn, or `null`. |
+| `references` | The links from OSV, each with `type` and `url`. |
 
 `--format markdown` prints the same table, the summaries, the components not checked and the summary line as Markdown, for a pull request comment or a document, with a note that the report helps you prepare and is not legal advice or a certification. Each vulnerability ID links to its page on `osv.dev`; these are the only links. Reference URLs from OSV are not rendered (they are in the JSON output).
 
@@ -76,13 +107,13 @@ If standard error is a terminal, a line such as `looking up 5554 components in O
 - one result per row, except withdrawn records. The level is `error` for critical, high and known exploited records, `warning` for medium and `unknown`, and `note` for low and none;
 - `invocations[0]` has `executionSuccessful` and, as `toolExecutionNotifications` of level `warning`, how many components were checked and how many were not checked for each reason (the product alone gives no warning), an unavailable KEV catalog, problems found while reading the SBOM, and, for a directory, projects whose dependencies Syft cannot see;
 - every result points to the SBOM file as you passed it, if that is a relative path without `..`; of an absolute path or a path with `..` only the file name is kept, so the log contains no paths of your machine. For a directory, the location is the directory. The line is always 1, because a finding is about the whole file;
-- `partialFingerprints` is derived from the ID and the package URL, so a finding keeps its identity between runs and one record that affects two packages stays two alerts;
+- `partialFingerprints` is derived from the ID and the package URL, so a finding keeps its identity between runs and one record that affects two packages stays two alerts.
 
-Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted. In the table it is printed with control and invisible characters escaped and CI service messages broken up, as described in [exit codes](../exit-codes.md). In Markdown every character that Markdown or HTML could interpret (`|`, `` ` ``, `*`, `_`, `[`, `]`, `<`, `>` and all other ASCII punctuation) gets a backslash and line breaks are escaped, so text cannot add links, HTML, emphasis, table cells or lines. In JSON and SARIF it keeps its value, with control characters and the `[` of CI service messages written as `\u` escapes; SARIF message texts also escape control characters and `\`, `[` and `]`, so they cannot form SARIF links. With `--format json` or `sarif` the summary line goes to standard error, unless `--quiet`.
+Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted. In the table it is printed with control and invisible characters escaped and CI service messages broken up, as described in [exit codes](../exit-codes.md#text-from-files). In Markdown every character that Markdown or HTML could interpret (`|`, `` ` ``, `*`, `_`, `[`, `]`, `<`, `>` and all other ASCII punctuation) gets a backslash and line breaks are escaped, so text cannot add links, HTML, emphasis, table cells or lines. In JSON and SARIF it keeps its value, with control characters and the `[` of CI service messages written as `\u` escapes; SARIF message texts also escape control characters and `\`, `[` and `]`, so they cannot form SARIF links. With `--format json` or `sarif` the summary line goes to standard error, unless `--quiet`.
 
 ## Severity
 
-The level comes from the CVSS v3.0 or v3.1 base score, which hullmark computes from the vector with the formulas of the [CVSS v3.1 specification](https://www.first.org/cvss/v3.1/specification-document): critical 9.0 to 10.0, high 7.0 to 8.9, medium 4.0 to 6.9, low 0.1 to 3.9, none 0.0. If a record has several v3 vectors, the highest score counts. CVSS 3.0 vectors are computed with the rounding of CVSS 3.1, which can differ by 0.1 from a CVSS 3.0 calculator in rare cases.
+The level comes from the CVSS v3.0 or v3.1 base score, which Hullmark computes from the vector with the formulas of the [CVSS v3.1 specification](https://www.first.org/cvss/v3.1/specification-document): critical 9.0 to 10.0, high 7.0 to 8.9, medium 4.0 to 6.9, low 0.1 to 3.9, none 0.0. If a record has several v3 vectors, the highest score counts. CVSS 3.0 vectors are computed with the rounding of CVSS 3.1, which can differ by 0.1 from a CVSS 3.0 calculator in rare cases.
 
 If a record has no such vector for the vulnerability as a whole, the one it gives for the affected package is used. Then one record can have different levels for different packages; the summary counts it once, with the highest.
 
@@ -91,7 +122,7 @@ A record about a malicious package (its ID or an alias starts with `MAL-`) is `c
 Other records without a valid CVSS v3 vector have the level `unknown`; the table shows the CVSS version, if there is another vector, and JSON the vector. This does not mean that they are harmless. In particular:
 
 - records for the **Go standard library** (`GO-*`) have no severity in OSV;
-- records with **only a CVSS v4 vector**, as in some newer advisories: hullmark does not compute v4 scores yet.
+- records with **only a CVSS v4 vector**, as in some newer advisories: Hullmark does not compute v4 scores yet.
 
 `--fail-on critical`, `high` and `medium` do not catch these records; [`--fail-on unknown`](#--fail-on-and-exit-codes) does. Other severity entries in OSV records (such as Ubuntu's) are not used.
 
@@ -121,7 +152,7 @@ With `--fail-on`, components that were skipped or not checked do not change the 
 
 The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails. Records with the level `unknown` reach only the threshold `unknown`. If there are such records and you set `critical`, `high` or `medium` without `unknown`, a line on standard error gives their number, so that you can review them. It is a warning if no threshold is reached, and otherwise a note, which `--quiet` hides.
 
-`--fail-on kev` needs the catalog. If it is unavailable and another threshold is reached, `vulns` exits with 1 and a warning says that KEV could not be checked. If no other threshold is reached and there are records that are not withdrawn, hullmark cannot say that no record is known to be exploited, so it prints the results and then exits with 3 (network or I/O error).
+`--fail-on kev` needs the catalog. If it is unavailable and another threshold is reached, `vulns` exits with 1 and a warning says that KEV could not be checked. If no other threshold is reached and there are records that are not withdrawn, Hullmark cannot say that no record is known to be exploited, so it prints the results and then exits with 3 (network or I/O error).
 
 Other errors: an SBOM file that does not exist, is not valid or is not supported exits with 2; one that cannot be read, for example without permission, exits with 3; a failed OSV lookup (network error, an error status, more than 25 package URLs that OSV rejects, a response that cannot be parsed or exceeds a limit, data missing from the cache in offline mode) exits with 3, and nothing is printed on standard output. See [exit codes](../exit-codes.md).
 
@@ -129,7 +160,22 @@ The report is limited to 64 MiB of data in memory. It lists every vulnerability 
 
 ## Warnings
 
-Warnings go to standard error, also with `--quiet`: problems found while reading the SBOM; for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file); components that were not checked (with the count per reason; the product alone gives no warning), values OSV sent that were dropped, the age of cached data in offline mode, the first problem with the cache, problems in the KEV catalog, and an unavailable catalog. With `--fail-on`, also records of unknown severity that no threshold counts, and a KEV threshold that could not be checked. Except those about `--fail-on` and about components that were not checked (JSON lists these in `not_checked`), they are also in the `warnings` of the JSON output. The ones about the SBOM (problems found while reading it, and projects whose dependencies Syft cannot see) are also in the Markdown and SARIF output. The table does not contain warnings: `hullmark vulns sbom.json > report.txt` leaves them out of the file.
+Warnings go to standard error, also with `--quiet`:
+
+- problems found while reading the SBOM (listed below);
+- for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file);
+- components that were not checked, with the count per reason (the product alone gives no warning);
+- values OSV sent that were dropped;
+- the age of cached data in offline mode;
+- the first problem with the cache;
+- problems in the KEV catalog, and an unavailable catalog;
+- with `--fail-on`, records of unknown severity that no threshold counts, and a KEV threshold that could not be checked.
+
+The reports contain some of them too:
+
+- **JSON** has them in `warnings`, except those about `--fail-on` and about components that were not checked (these are in `not_checked`).
+- **Markdown and SARIF** have the ones about the SBOM: problems found while reading it, and projects whose dependencies Syft cannot see. Both also say if the KEV catalog is unavailable.
+- **The table** does not contain warnings: `hullmark vulns sbom.json > report.txt` leaves them out of the file.
 
 Problems found while reading the SBOM include:
 

@@ -2,11 +2,11 @@
 
 Hullmark runs on your machine. It has no telemetry, analytics, crash reporting or update checks, and it never uploads your files.
 
-[`hullmark vulns`](commands/vulns.md) is the one command of hullmark itself that sends requests: to OSV and for the CISA KEV catalog, as described below. Commands that run Syft (`sbom generate`, and `vulns` with a directory) can also reach the network through it: see [External tools](#external-tools).
+[`hullmark vulns`](commands/vulns.md) is the one command of Hullmark itself that sends requests: to OSV and for the CISA KEV catalog, as described below. Commands that run Syft (`sbom generate`, and `vulns` with a directory) can also reach the network through it: see [External tools](#external-tools).
 
 ## Where requests go
 
-All network access of hullmark itself goes through one module (`hullmark_core::net`), which checks every URL before anything is sent. Only these hosts are allowed, only over HTTPS on port 443:
+Hullmark checks every URL before it sends anything. This does not cover requests that Syft makes (see [External tools](#external-tools)). Only these hosts are allowed, only over HTTPS on port 443:
 
 | Host | Service | What is sent |
 |---|---|---|
@@ -14,13 +14,13 @@ All network access of hullmark itself goes through one module (`hullmark_core::n
 | `www.cisa.gov` | [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog | Nothing about you or your project: a plain `GET` for the public catalog file, `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, with no query string, cookies or body. The same file is downloaded whatever you check, at most once a day with the cache. |
 | `api.github.com` | GitHub REST API | Allowed for a planned feature; no command sends requests to it yet. This page will say what is sent before any command does. |
 
-Any other host, plain `http://`, another port, or a URL with user information is refused with an error before a connection is opened. Adding a host needs an explicit decision in a pull request and an update to this page.
+Any other host, plain `http://`, another port, or a URL with user information is refused with an error before a connection is opened. If a host is added, this page will list it.
 
 Redirects are never followed: a redirect response is reported as an error, so a request cannot be sent on to another host.
 
 ## What is sent to OSV
 
-The vulnerability lookup in the core library (`hullmark_core::osv`), which `hullmark vulns` uses, makes two kinds of requests:
+`hullmark vulns` makes two kinds of requests to OSV:
 
 1. `POST https://api.osv.dev/v1/querybatch` with a JSON body that holds only package URLs, for example `{"queries":[{"package":{"purl":"pkg:npm/lodash@4.17.20"}}]}`: one per different package version, sorted, at most 1000 per request. Each purl is the canonical form of the one in your SBOM, with type, namespace, name and version only; qualifiers (such as `repository_url` or `distro`) and the subpath are not sent.
    - Names are sent the way OSV has them: `pkg:golang/std` as `pkg:golang/stdlib`, versions of the Go standard library such as `go1.22.5` or `1.22.5 (vendor text)` as `1.22.5`, and Swift names without `.git` at the end.
@@ -33,7 +33,7 @@ This means OSV learns the name and version of every package in your SBOM that ha
 
 The product the SBOM describes is not sent when the SBOM identifies it exactly: for CycloneDX, the first component in `components` with the `bom-ref` of `metadata.component`, or a component whose package URL has the same type, namespace, name and version; for SPDX, the only package the document describes. A dependency that only shares the product's name is still checked. A warning names a component that was left out because of its `bom-ref` although the product's package URL has another type, namespace or name, or is missing. If only the version differs, it is left out without a warning.
 
-Also not sent: components without a package URL or without a version in it (the placeholder `UNKNOWN` counts as no version, and so does `devel` for Go), npm packages with the version `0.0.0-use.local` (local Yarn packages, from a workspace or a `link:`), Swift packages without a repository in the package URL (`pkg:swift/mona.linkedlist@1.2.0`), package types that hullmark does not check yet (such as GitHub Actions) or OSV does not cover, and Linux distribution packages (`deb`, `rpm`, `apk`), because hullmark does not derive the distribution release yet. The report gives the reason for each.
+Also not sent: components without a package URL or without a version in it (the placeholder `UNKNOWN` counts as no version, and so does `devel` for Go), npm packages with the version `0.0.0-use.local` (local Yarn packages, from a workspace or a `link:`), Swift packages without a repository in the package URL (`pkg:swift/mona.linkedlist@1.2.0`), package types that Hullmark does not check yet (such as GitHub Actions) or OSV does not cover, and Linux distribution packages (`deb`, `rpm`, `apk`), because Hullmark does not derive the distribution release yet. The report gives the reason for each.
 
 SBOM tools can write local paths and repository addresses into package URLs. Syft does so for a Swift package in a local directory (`pkg:swift/Users/name/lib@1.0.0`) and for npm packages installed from a path or a URL, which can contain a password. Hullmark does not send a package URL if:
 
@@ -51,7 +51,7 @@ A lookup starts no new request after 15 minutes; a request that is running may t
 - The SBOM file itself or any other file, and anything from them except the package identifiers listed above (no licenses, hashes, file names or descriptions). Package identifiers include the names of internal packages and of the product, as explained above.
 - The content of `hullmark.toml`, or the path of the SBOM or directory you check. Paths and names of files or directories inside the SBOM are sent only if they are part of a package URL that the rules above do not catch.
 - Your user name, host name or environment variables, unless one is part of a package URL that is sent.
-- Cookies or credentials: hullmark sends no `Authorization` or `Cookie` header.
+- Cookies or credentials: Hullmark sends no `Authorization` or `Cookie` header.
 - Usage statistics of any kind.
 
 The services see what every HTTPS client reveals: your IP address, the time of the request and the `User-Agent` header, which is `hullmark/<version>` (for example `hullmark/0.1.0`) and nothing else. Their own privacy policies apply to what they log.
@@ -60,7 +60,7 @@ The services see what every HTTPS client reveals: your IP address, the time of t
 
 - TLS uses [rustls](https://github.com/rustls/rustls); certificates are checked with your operating system's verifier and trust store. On Linux and the BSDs, `SSL_CERT_FILE` and `SSL_CERT_DIR` replace the system's set of root certificates.
 - Each attempt has 10 seconds to resolve the host name, then 10 seconds to connect and complete TLS (with a proxy: to reach the proxy and set up the tunnel), and 60 seconds overall.
-- On HTTP 429 (too many requests) and 5xx server errors a request is retried, up to 4 attempts in total, waiting 1, 2 and 4 seconds plus a random delay of up to half as long, or as long as the server's `Retry-After` asks if that is at most 60 seconds. If the server asks for a longer wait, hullmark stops and reports it.
+- On HTTP 429 (too many requests) and 5xx server errors a request is retried, up to 4 attempts in total, waiting 1, 2 and 4 seconds plus a random delay of up to half as long, or as long as the server's `Retry-After` asks if that is at most 60 seconds. If the server asks for a longer wait, Hullmark stops and reports it.
 - If the host name cannot be resolved, or the connection is refused or unreachable, the request is tried once more after about a second, in addition to the 4 attempts above. Timeouts, other statuses and errors while reading the response are not retried.
 - One request, with all its attempts and waits, takes at most 3 minutes.
 - Responses are treated as untrusted input: bodies are limited in size (16 MiB for a `querybatch` answer and for the KEV catalog, 4 MiB for one vulnerability record), only a few headers are kept (`Content-Type`, `ETag`, `Last-Modified`, `Retry-After`), and text from a server is escaped before it is printed.
@@ -69,7 +69,7 @@ The services see what every HTTPS client reveals: your IP address, the time of t
 
 Hullmark reads the proxy from the first of these environment variables that is set and not empty: `ALL_PROXY`, `all_proxy`, `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy`. Hosts listed in `NO_PROXY` (or `no_proxy`, if `NO_PROXY` is not set) are reached directly. The system proxy settings of Windows are not used.
 
-`NO_PROXY` is a comma-separated list. Its syntax is that of the HTTP library hullmark uses (ureq), which differs from curl's:
+`NO_PROXY` is a comma-separated list. Its syntax is that of the HTTP library Hullmark uses (ureq), which differs from curl's:
 
 - `api.osv.dev` matches exactly that host. Unlike in curl, `osv.dev` does not cover `api.osv.dev`.
 - `.osv.dev` and `*.osv.dev` match every host that ends in `.osv.dev`, but not `osv.dev` itself.
@@ -80,31 +80,31 @@ Which proxies work, and what they see:
 
 - Only HTTP and HTTPS proxies that support `CONNECT` work. With a SOCKS proxy (`socks4://`, `socks5://`, `socks5h://` and so on), every request fails with an error before any connection is made, instead of going around the proxy. The same happens if the first proxy variable that is set is not a valid proxy URL or is not valid Unicode.
 - The proxy sees the host name and port of each request and the `User-Agent` header, and resolves the host name itself. A user name and password in the proxy URL (`http://user:password@proxy:3128`) are sent to the proxy with Basic authentication; with an `http://` proxy URL they travel in plain text to the proxy, with `https://` they are encrypted.
-- The request and the response travel encrypted between hullmark and the service, so the proxy cannot read them, unless your trust store contains a certificate authority of a proxy that intercepts TLS.
+- The request and the response travel encrypted between Hullmark and the service, so the proxy cannot read them, unless your trust store contains a certificate authority of a proxy that intercepts TLS.
 
 ## Cache
 
-The network layer keeps responses from the services above in a local cache, so that repeated runs do not ask again and offline mode can work with data from an earlier run. `hullmark vulns` uses it for OSV responses and the KEV catalog.
+Hullmark keeps responses from the services above in a local cache, so that repeated runs do not ask again and offline mode can work with data from an earlier run. `hullmark vulns` uses it for OSV responses and the KEV catalog.
 
 For OSV, the cache key of a `querybatch` request is the hash of its body, that is of the sorted list of package URLs. A second check of the same SBOM, also in offline mode, uses the cached answer, unless OSV rejected a package URL: then the rejected request is sent again (in offline mode, the cache says which package URL to leave out). If any package is added, removed or changes its version, the batch is asked again (or, in offline mode, the command stops with an error). Vulnerability records are cached one per ID and are shared between SBOMs.
 
 - **Where:** the directory passed with `--cache-dir`, otherwise the system cache directory: `$XDG_CACHE_HOME/hullmark` or `~/.cache/hullmark` on Linux and other Unix systems, `~/Library/Caches/hullmark` on macOS, `%LOCALAPPDATA%\hullmark\cache` on Windows. The cache directory cannot be set in `hullmark.toml`: that file usually comes from the repository being checked, which could otherwise ship cached data that replaces the answers of the services. Hullmark writes nowhere else for the cache.
-- **Trust:** the cache is trusted at the level of your user account, like your other files: anyone who can write to it can change what hullmark reports. On Unix the cache directory must belong to the user running hullmark and must not be writable by group or others, otherwise it is refused; cache files owned by another user or writable by group or others are ignored. Only the cache directory itself is checked: with `--cache-dir`, the directories above it must belong to you (or to the system) too, otherwise someone else could replace the whole directory. To find its own user ID, hullmark briefly creates an empty file in the cache directory or, if that fails, in the temporary directory. A read-only cache directory of yours can still be read. A cache directory that is a symbolic link or not a directory is refused. In containers or with `sudo`, the system cache directory may belong to another user and is then refused; pass `--cache-dir` with a directory of the user that runs hullmark.
+- **Trust:** the cache is trusted at the level of your user account, like your other files: anyone who can write to it can change what Hullmark reports. On Unix the cache directory must belong to the user running Hullmark and must not be writable by group or others, otherwise it is refused; cache files owned by another user or writable by group or others are ignored. Only the cache directory itself is checked: with `--cache-dir`, the directories above it must belong to you (or to the system) too, otherwise someone else could replace the whole directory. To find its own user ID, Hullmark briefly creates an empty file in the cache directory or, if that fails, in the temporary directory. A read-only cache directory of yours can still be read. A cache directory that is a symbolic link or not a directory is refused. In containers or with `sudo`, the system cache directory may belong to another user and is then refused; pass `--cache-dir` with a directory of the user that runs Hullmark.
 - **What:** one file per request with the response body, its status, the `Content-Type`, `ETag` and `Last-Modified` headers (no other headers) and the time it was fetched. Only successful (2xx) responses are stored. If OSV rejected a package URL, its position in the request is stored too, so that offline mode can leave it out. The request itself, which for OSV holds package identifiers from your SBOM, is not stored, but the cached data still says something about your project:
   - The file name is a SHA-256 hash of the request (method, URL, headers and body). It contains no package name, but it is deterministic: someone who can list the directory can check a guess about which packages and versions you looked up by hashing the same request.
   - The body of an OSV response lists the known vulnerabilities that affect your components, and so tells a reader of the cache which ones concern your project.
-  - The KEV catalog is the same public file for everyone; its cache file shows only that hullmark downloaded it and when.
-- **Permissions:** on Unix, directories hullmark creates for the cache get mode 0700 and cache files mode 0600, so other users cannot read them. An existing directory keeps its permissions (but must pass the checks above).
+  - The KEV catalog is the same public file for everyone; its cache file shows only that Hullmark downloaded it and when.
+- **Permissions:** on Unix, directories Hullmark creates for the cache get mode 0700 and cache files mode 0600, so other users cannot read them. An existing directory keeps its permissions (but must pass the checks above).
 - **Lifetime:** an entry is used without asking the service again for 24 hours. After that the request is sent again and a successful response replaces the entry. If that request fails, older data is not used unless you ask for it with `--offline`.
 - **Problems with the cache** do not stop a command that got its data from the network: if the cache directory cannot be used (for example `HOME` is not set) or a response cannot be stored, the command continues without the cache and prints a warning. In offline mode they are errors (see [exit codes](exit-codes.md)).
-- **Checked before storing:** an answer that hullmark cannot read, such as the sign-in page of a network, is an error. It is not stored and never replaces a good cached copy; if one is in the cache already, the service is asked again. The same goes for the KEV catalog: a damaged KEV catalog never replaces a good cached copy, and one that lacks many CVE IDs of the cached copy is not stored for at least 3 days (see [Vulnerability data](#vulnerability-data)). After CVE IDs have disappeared, the cache can hold one more file (at most 3.2 MB), a note with those IDs; it says nothing about your project.
+- **Checked before storing:** an answer that Hullmark cannot read, such as the sign-in page of a network, is an error. It is not stored and never replaces a good cached copy; if one is in the cache already, the service is asked again. The same goes for the KEV catalog: a damaged KEV catalog never replaces a good cached copy, and one that lacks many CVE IDs of the cached copy is not stored for at least 3 days (see [Vulnerability data](#vulnerability-data)). After CVE IDs have disappeared, the cache can hold one more file (at most 3.2 MB), a note with those IDs; it says nothing about your project.
 - **Untrusted files:** cache files are read as untrusted input. A file that is not a regular file, is larger than the response size limit, is damaged, has another format or a time in the future is ignored and fetched again. Temporary files left behind by an interrupted run are removed after an hour.
 - **Turning it off:** `--no-cache` neither reads nor writes the cache, for example in CI jobs that should always ask the services. It cannot be combined with `--cache-dir` or offline mode.
-- **Clearing:** delete the cache directory, or the files in it, at any time; hullmark recreates what it needs.
+- **Clearing:** delete the cache directory, or the files in it, at any time; Hullmark recreates what it needs.
 
 ## Offline mode
 
-With `--offline` (or `offline = true` in `hullmark.toml`), hullmark sends no request at all and uses only the cache. A command that uses cached data in offline mode prints a warning with the age of the data and where offline mode and the cache directory came from, for example `warning: using cached data from api.osv.dev that is 30 hours old (offline mode from hullmark.toml; cache directory from --cache-dir)`; data of any age is used. If OSV data is missing from the cache, the command stops with an error (exit code 3) instead of silently reporting fewer results. Without a cached KEV catalog, `vulns` shows the results without KEV flags, with a warning. Offline mode does not create the cache directory.
+With `--offline` (or `offline = true` in `hullmark.toml`), Hullmark sends no request at all and uses only the cache. A command that uses cached data in offline mode prints a warning with the age of the data and where offline mode and the cache directory came from, for example `warning: using cached data from api.osv.dev that is 30 hours old (offline mode from hullmark.toml; cache directory from --cache-dir)`; data of any age is used. If OSV data is missing from the cache, the command stops with an error (exit code 3) instead of silently reporting fewer results. Without a cached KEV catalog, `vulns` shows the results without KEV flags, with a warning. Offline mode does not create the cache directory.
 
 ## Vulnerability data
 
@@ -120,9 +120,9 @@ The CISA KEV catalog marks vulnerabilities that are known to be exploited. It is
   - Added entries give no warning, so made-up ones are not noticed.
   - If an old catalog is served again and again, entries CISA has added since are missing without a warning. Changed dates or ransomware flags are not noticed either.
   - If the note about missing IDs cannot be written (for example in a read-only cache), the wait does not end.
-  - A wait of more than 30 days starts again. If you run hullmark less often than that, clear the cache to accept the new catalog.
+  - A wait of more than 30 days starts again. If you run Hullmark less often than that, clear the cache to accept the new catalog.
 - Problems in single fields do not drop an entry and are shown as warnings, counted per kind, whether the catalog came from the network or the cache: an entry with a usable CVE ID is always kept (a missing or invalid `dateAdded` or `dueDate` becomes unknown, a `vendorProject` or `product` longer than 256 characters is cut to 255 characters and `…`, a `knownRansomwareCampaignUse` value other than `Known` or `Unknown`, including `null`, is reported as unrecognised; a missing one counts as `Unknown`); only entries without a usable CVE ID are skipped. Entries that repeat a CVE ID are merged: known ransomware use, the earliest dates. A wrong `count`, `catalogVersion` or `dateReleased` is a warning; `dateReleased` must be a date or an RFC 3339 date and time, only its date is kept, and it is not used to judge how fresh the data is.
-- Fields hullmark does not use are ignored, including repeated ones.
+- Fields Hullmark does not use are ignored, including repeated ones.
 
 ## External tools
 

@@ -14,7 +14,7 @@ use hullmark_core::{
     markdown_code_span,
 };
 
-const DISCLAIMER: &str = "hullmark helps you prepare for the EU Cyber Resilience Act \
+const DISCLAIMER: &str = "Hullmark helps you prepare for the EU Cyber Resilience Act \
 (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. \
 It is based on your answers and on files in the project, and it does not by itself show \
 that a product meets the Regulation.";
@@ -521,7 +521,7 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
         }
         ProblemKind::Empty => "the file is empty".to_owned(),
         ProblemKind::SbomUnusable(message) => format!(
-            "{message} (hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)"
+            "{message} (Hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)"
         ),
         ProblemKind::SbomLimit(message) => message.clone(),
         ProblemKind::Utf16 => {

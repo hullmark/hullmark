@@ -4,7 +4,7 @@ expression: stdout(&output)
 ---
 CRA readiness check
 
-hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.
+Hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.
 
 Score: none of the 30 scored rules apply, based on your answers.
 
@@ -28,4 +28,4 @@ Answers about your product (not scored):
   scope.placed-before-2027: No, we will place new units, new versions or substantially modified versions from 11 December 2027 on
   scope.rdps: Yes
 
-hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.
+Hullmark helps you prepare for the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and supports self-assessment. This report is not legal advice. It is based on your answers and on files in the project, and it does not by itself show that a product meets the Regulation.

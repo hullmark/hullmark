@@ -2,7 +2,7 @@
 
 ## Configuration file
 
-`hullmark` reads `hullmark.toml` from the current directory if it exists. With `--config <PATH>` it reads that file instead and ignores `hullmark.toml` in the current directory. All keys are optional:
+Hullmark reads `hullmark.toml` from the current directory if it exists. With `--config <PATH>` it reads that file instead and ignores `hullmark.toml` in the current directory. All keys are optional:
 
 ```toml
 format = "markdown"  # table, json, markdown or sarif

@@ -164,4 +164,4 @@ We provide security updates for this product until at least
 versions and how to report a vulnerability.
 ```
 
-Lines are compared with their line endings: a change from CRLF to LF shows as changed lines, with the carriage return printed as `\r`. Very large changes are shown as all lines removed and all lines added. Symbolic links are never read; they and files over 1 MiB or not in UTF-8 are shown as if empty, with a note. Every line is escaped for terminals and CI logs (see [exit codes](../exit-codes.md)).
+Lines are compared with their line endings: a change from CRLF to LF shows as changed lines, with the carriage return printed as `\r`. Very large changes are shown as all lines removed and all lines added. Symbolic links are never read; they and files over 1 MiB or not in UTF-8 are shown as if empty, with a note. Every line is escaped for terminals and CI logs (see [exit codes](../exit-codes.md#text-from-files)).
