@@ -85,14 +85,14 @@ impl<'de, P: Pattern> de::Visitor<'de> for MentionsVisitor<P> {
 /// Counts the components of a CycloneDX JSON document that have, in any
 /// field, an address with a user name, password or token, such as
 /// `git+https://user:token@example.com/lib.git` or
-/// `https://example.com/lib.tgz?token=...`, also percent-encoded, and in the
-/// namespace of a package URL. The user name `git` alone is not counted: it
-/// is the same for everyone (`git+ssh://git@github.com/...`). A nested
-/// component counts as part of the one around it.
+/// `https://example.com/lib.tgz?token=...`, also percent-encoded, or before
+/// the host in a Swift package URL. The user name `git` alone is not
+/// counted: it is the same for everyone (`git+ssh://git@github.com/...`). A
+/// nested component counts as part of the one around it.
 ///
 /// Lock files can hold such addresses, and SBOM tools copy them. Other
 /// places and forms are not found, such as a token in a path or an address
-/// without `://` outside a package URL.
+/// without `://` in another type of package URL.
 ///
 /// # Errors
 /// [`Error::SbomInvalid`](crate::Error::SbomInvalid) if the document is not
@@ -113,6 +113,9 @@ struct AddressWithLogin;
 
 impl Pattern for AddressWithLogin {
     fn matches(text: &str) -> bool {
+        if is_login_in_swift_purl(text) {
+            return true;
+        }
         // Every level counts: a decoded `?` or `/` in a password would end
         // the address, and a package URL can encode an encoded value.
         let mut text = Cow::Borrowed(text);
@@ -167,12 +170,11 @@ const SECRET_PARAMETERS: [&str; 10] = [
 ];
 
 fn has_login(text: &str) -> bool {
-    is_login_in_purl(text)
-        || text.split("://").skip(1).any(|rest| {
-            let end = |c: char| c.is_whitespace() || "\"<>".contains(c);
-            let address = rest.split(end).next().unwrap_or_default();
-            is_login_before_host(address) || has_secret_parameter(address)
-        })
+    text.split("://").skip(1).any(|rest| {
+        let end = |c: char| c.is_whitespace() || "\"<>".contains(c);
+        let address = rest.split(end).next().unwrap_or_default();
+        is_login_before_host(address) || has_secret_parameter(address)
+    })
 }
 
 /// Whether `user` in `user@host` is worth a warning.
@@ -181,18 +183,16 @@ fn is_login(user: &str) -> bool {
 }
 
 /// Syft leaves out the `https://` of a Swift package:
-/// `pkg:swift/user:password%40example.com/acme/lib@1.0.0`. An npm scope
-/// starts with the `@`.
-fn is_login_in_purl(text: &str) -> bool {
-    let Some(purl) = text.strip_prefix("pkg:") else {
+/// `pkg:swift/user:password%40example.com/acme/lib@1.0.0`. The path is split
+/// before it is decoded: a version can hold an encoded `/`.
+fn is_login_in_swift_purl(text: &str) -> bool {
+    let Some(purl) = text.strip_prefix("pkg:swift/") else {
         return false;
     };
     let path = purl.split(['?', '#']).next().unwrap_or_default();
-    let mut segments = path.split('/').skip(1);
-    let (Some(first), Some(_)) = (segments.next(), segments.next()) else {
-        return false;
-    };
-    (first.rsplit_once('@')).is_some_and(|(user, _)| is_login(user))
+    path.split_once('/').is_some_and(|(host, _)| {
+        (decode(host).rsplit_once('@')).is_some_and(|(user, _)| is_login(user))
+    })
 }
 
 /// Whether `address`, without its scheme, starts with a user name or
@@ -251,6 +251,7 @@ mod tests {
             "pkg:swift/user%3Apass%40example.com/acme/lib@1.0.0",
             "pkg:swift/TOKEN%40github.com/acme/lib@1.0.0?package-id=1",
             "pkg:npm/lib@git%2Bhttps:%2F%2Fuser:pass%40example.com%2Frepo.git",
+            "pkg:npm/lib@https:%2F%2Fuser:pass%40example.com%2Flib.tgz",
             "pkg:npm/lib%40https%3a/%2fuser%3apass@example.com%2Flib.tgz",
             "pkg:npm/lib@1.0.0?vcs_url=git%2Bhttps://user:pass%40example.com/repo.git",
             "pkg:npm/lib@https%253A%252F%252Fuser%253Apass%2540example.com",
@@ -270,6 +271,10 @@ mod tests {
             "git+ssh://git@github.com/acme/repo.git",
             "pkg:npm/%40scope/lib@1.0.0?download_url=https://example.com/lib@1.tgz",
             "pkg:npm/lib@1.0.0",
+            // pnpm: `github:acme/lib`, and a local path.
+            "pkg:npm/lib@https%3A%2F%2Fcodeload.github.com%2Facme%2Flib",
+            "pkg:npm/rel@..%2Flib",
+            "pkg:npm/foo@1.0%2Fx",
             "pkg:swift/github.com/acme/lib@1.0.0",
             "pkg:swift/git%40github.com:acme/lib@1.0.0",
             "git@github.com:acme/lib",
