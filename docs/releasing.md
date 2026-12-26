@@ -64,7 +64,7 @@ Without `--source-ref`, an attestation from a manual run on `main` would also pa
 
    Then press *Publish release*.
 
-If a step fails, nothing is published. If the cause is temporary, such as a missing runner, use *Re-run failed jobs* within 7 days; after that the parts already built are gone, so rerun all jobs. If a draft exists, delete it before you rerun. Otherwise delete the draft (if one was created), fix the problem on `main` and use a new version (the next patch version, or the next `-rc.N` for a prerelease): the tag ruleset blocks moving and deleting version tags.
+If a step fails, nothing is published. If the cause is temporary, such as a missing runner, use *Re-run failed jobs* within 7 days; after that the parts already built are gone, so rerun all jobs. If a draft exists, delete it before you rerun. If the cause is not temporary, delete the draft (if one was created), fix the problem on `main` and use a new version (the next patch version, or the next `-rc.N` for a prerelease): the tag ruleset blocks moving and deleting version tags.
 
 ### Trial run without a release
 

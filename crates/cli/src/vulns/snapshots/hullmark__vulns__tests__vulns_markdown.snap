@@ -30,4 +30,4 @@ expression: md
 
 **Summary:** 5 OSV records \(aliases not merged\) affect 4 of 5 checked components\: 1 critical\, 1 high\, 2 medium\, 0 low\, 0 none\, 1 unknown severity\; 2 known exploited \(CISA KEV\)\. 3 components not checked\. 1 withdrawn record shown but not counted\.
 
-_Made with hullmark from OSV and the CISA KEV catalog. It helps you prepare; it is not legal advice or a certification._
+_Made with Hullmark from OSV and the CISA KEV catalog. It helps you prepare; it is not legal advice or a certification._
