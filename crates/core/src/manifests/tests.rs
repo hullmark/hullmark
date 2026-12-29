@@ -216,7 +216,7 @@ fn npm_development_dependencies_are_looked_up_in_the_sbom() {
 }
 
 #[test]
-fn vcpkg_dependencies_are_never_in_the_sbom() {
+fn vcpkg_dependencies_are_reported_unless_the_sbom_lists_them() {
     let manifest = r#"{"name": "plugin", "dependencies": ["curl", {"name": "libpng"}]}"#;
     let own = "pkg:vcpkg/plugin@1.0.0";
     let find = |path: &str, text: &str, purls: &[&str]| {
@@ -226,12 +226,14 @@ fn vcpkg_dependencies_are_never_in_the_sbom() {
     };
     assert!(find("vcpkg.json", manifest, &[own]));
     assert!(find("vcpkg.json", "{", &[]));
-    // Another configuration of Syft can list them.
-    assert!(!find(
+    assert!(find(
         "vcpkg.json",
         manifest,
         &[own, "pkg:vcpkg/libpng@1.6.37"]
     ));
+    // Another configuration of Syft can list them.
+    let all = [own, "pkg:vcpkg/libpng@1.6.37", "pkg:vcpkg/curl@8.0.0"];
+    assert!(!find("vcpkg.json", manifest, &all));
     for none in [
         r#"{"name": "plugin"}"#,
         r#"{"dependencies": [{"name": "vcpkg-cmake", "host": true}]}"#,
@@ -247,7 +249,7 @@ fn vcpkg_dependencies_are_never_in_the_sbom() {
 #[test]
 fn local_dart_packages_are_locked_with_the_app() {
     const PACKAGE: &str = "dependencies:\n  http: ^1.0.0\n";
-    let lock = "packages:\n  ui_kit:\n    description:\n      path: \"packages/ui_kit\"\n      relative: true\n    source: path\n  shared:\n    description:\n      path: \"../shared\"\n";
+    let lock = "packages:\n  ui_kit:\n    description:\n      path: \"packages/ui_kit\"\n      relative: true\n    source: path\n  shared:\n    description:\n      path: \"../shared\"\n    source: path\n";
     let app = [
         ("app/pubspec.yaml", PACKAGE),
         ("app/pubspec.lock", lock),
@@ -264,7 +266,12 @@ fn local_dart_packages_are_locked_with_the_app() {
     // The lock file of another project does not cover it.
     let moved = [app[0], ("lib/pubspec.lock", lock)];
     check("dart", &moved, &[(Manager::Dart, "app/pubspec.yaml", 0)]);
-    let outside = [app[0], ("pubspec.lock", "path: \"../../app\"\n")];
+    // A package from Git has a path in its own repository.
+    let from_git = lock.replace("source: path", "source: git");
+    let from_git = [app[0], ("app/pubspec.lock", &*from_git), app[2]];
+    check("dart", &from_git, &[(Manager::Dart, app[2].0, 0)]);
+    let outside = lock.replace("packages/ui_kit", "../../app");
+    let outside = [app[0], ("pubspec.lock", &*outside)];
     check("dart", &outside, &[(Manager::Dart, "app/pubspec.yaml", 0)]);
 }
 

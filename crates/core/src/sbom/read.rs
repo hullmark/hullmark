@@ -336,7 +336,7 @@ struct Probe {
 /// list.
 pub(crate) fn names_spdx3(bytes: &[u8]) -> Result<bool> {
     let probe: ContextProbe = from_json(bytes)?;
-    Ok(probe.context.is_some_and(|c| c.0))
+    Ok(probe.context.is_some_and(|c| c.0 != 0))
 }
 
 /// The JSON-LD context, as in SPDX 3; read only for documents that are
@@ -351,8 +351,9 @@ struct ContextProbe {
 struct Spdx3Url;
 
 impl Pattern for Spdx3Url {
-    fn matches(text: &str) -> bool {
-        text.starts_with("https://spdx.org/rdf/3.") || text.starts_with("http://spdx.org/rdf/3.")
+    fn matches(text: &str) -> u8 {
+        let starts = ["https://spdx.org/rdf/3.", "http://spdx.org/rdf/3."];
+        u8::from(starts.iter().any(|start| text.starts_with(start)))
     }
 }
 
@@ -410,30 +411,88 @@ pub(super) struct RawComponent {
     /// Licenses, hashes and package URL references skipped beyond
     /// [`MAX_LIST_ITEMS`].
     pub skipped_items: usize,
-    /// Whether the component matches [`SyftOrigin`].
-    pub has_origin: bool,
+    /// What Syft notes about the origin, not yet compared with the package
+    /// URL.
+    pub origin: Origin,
 }
 
-/// What Syft writes about packages that are no dependencies, in CycloneDX
-/// `properties` and in SPDX `sourceInfo` (Syft 1.57): the location of the
-/// manifest of a Dart project, and for a step of a GitHub Actions workflow
-/// the type of the metadata or a description.
-pub(super) struct SyftOrigin;
+/// The origin that Syft (1.57) writes into CycloneDX `properties`: the type
+/// of the metadata, and for a Dart project also the location of its manifest.
+/// Both the names and the values of the properties must be the ones of Syft.
+pub(super) struct SyftProperties;
 
-impl Pattern for SyftOrigin {
-    fn matches(text: &str) -> bool {
-        const INFO: &str = "acquired package info from ";
-        text == DART_PROJECT
-            || text == "github-actions-use-statement"
-            || (text.strip_prefix(INFO)).is_some_and(|info| {
-                info == "pubspec manifest: /pubspec.yaml"
-                    || info.starts_with("GitHub Actions workflow file or composite action file: ")
-            })
+impl SyftProperties {
+    // The strings of a property.
+    const TYPE: u8 = 1;
+    const LOCATION: u8 = 1 << 1;
+    const DART: u8 = 1 << 2;
+    const ACTION: u8 = 1 << 3;
+    const MANIFEST: u8 = 1 << 4;
+    // A name with its value.
+    const IS_DART: u8 = 1 << 5;
+    const IS_ACTION: u8 = 1 << 6;
+    const IN_MANIFEST: u8 = 1 << 7;
+
+    pub fn origin(found: &Mentions<Self>) -> Origin {
+        let has = |bit| found.0 & bit != 0;
+        if has(Self::IS_ACTION) {
+            Origin::CiStep
+        } else if has(Self::IS_DART) && has(Self::IN_MANIFEST) {
+            Origin::Project
+        } else {
+            Origin::Other
+        }
     }
 }
 
-/// The manifest at the root of the scanned directory.
-const DART_PROJECT: &str = "/pubspec.yaml";
+impl Pattern for SyftProperties {
+    fn matches(text: &str) -> u8 {
+        match text {
+            "syft:package:metadataType" => Self::TYPE,
+            "syft:location:0:path" => Self::LOCATION,
+            "dart-pubspec" => Self::DART,
+            "github-actions-use-statement" => Self::ACTION,
+            "/pubspec.yaml" => Self::MANIFEST,
+            _ => 0,
+        }
+    }
+
+    fn object(values: u8) -> u8 {
+        let pairs = [
+            (Self::TYPE | Self::DART, Self::IS_DART),
+            (Self::TYPE | Self::ACTION, Self::IS_ACTION),
+            (Self::LOCATION | Self::MANIFEST, Self::IN_MANIFEST),
+        ];
+        (pairs.iter())
+            .filter(|(pair, _)| values & pair == *pair)
+            .fold(0, |bits, (_, bit)| bits | bit)
+    }
+}
+
+/// The origin that Syft (1.57) writes into the SPDX `sourceInfo`.
+pub(super) struct SyftSourceInfo;
+
+impl SyftSourceInfo {
+    pub fn origin(found: &Mentions<Self>) -> Origin {
+        match found.0 {
+            0 => Origin::Other,
+            1 => Origin::Project,
+            _ => Origin::CiStep,
+        }
+    }
+}
+
+impl Pattern for SyftSourceInfo {
+    fn matches(text: &str) -> u8 {
+        const ACTION: &str =
+            "acquired package info from GitHub Actions workflow file or composite action file: ";
+        if text == "acquired package info from pubspec manifest: /pubspec.yaml" {
+            1
+        } else {
+            u8::from(text.starts_with(ACTION)) * 2
+        }
+    }
+}
 
 /// Counts elements against the [`Limits`], validates components and
 /// collects warnings while a document is read.
@@ -764,13 +823,14 @@ impl Builder {
                 raw.skipped_items
             ));
         }
-        if raw.has_origin {
-            component.origin = match component.ecosystem {
-                Ecosystem::Pub if self.of_directory => Origin::Project,
-                Ecosystem::Unknown => Origin::CiStep,
-                Ecosystem::Other(ref ty) if ty == "github" => Origin::CiStep,
-                _ => Origin::Other,
-            };
+        let fits = match raw.origin {
+            Origin::Other => false,
+            Origin::Project => self.of_directory && component.ecosystem == Ecosystem::Pub,
+            // A local action has no package URL.
+            Origin::CiStep => matches!(component.ecosystem.purl_type(), None | Some("github")),
+        };
+        if fits {
+            component.origin = raw.origin;
         }
         // Up to 64 entries were pushed one by one; keep only what is used.
         component.licenses.shrink_to_fit();

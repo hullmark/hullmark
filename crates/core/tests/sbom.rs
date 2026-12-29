@@ -2151,6 +2151,54 @@ fn the_dart_project_in_a_directory_is_the_product() {
     }
 }
 
+/// Only what Syft writes about the manifest itself makes a package the
+/// product, which is not looked up.
+#[test]
+fn a_path_alone_does_not_make_a_dart_package_the_product() {
+    let of = |ty: &str, name: &str, path: &str| {
+        let doc = syft_directory(&[(DART_PROJECT.0, ty, path), NPM_PACKAGE])[0]
+            .replace("syft:location:0:path", name);
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        sbom.components.iter().any(|c| sbom.is_product(c))
+    };
+    let location = "syft:location:0:path";
+    assert!(of("dart-pubspec", location, "/pubspec.yaml"));
+    assert!(!of("dart-pubspec-lock-entry", location, "/pubspec.yaml"));
+    assert!(!of("dart-pubspec", "anything", "/pubspec.yaml"));
+    assert!(!of("dart-pubspec", "syft:location:1:path", "/pubspec.yaml"));
+    assert!(!of("dart-pubspec", location, "/packages/a/pubspec.yaml"));
+    assert!(!of("", location, "/pubspec.yaml"));
+    // Name and value must be in the same property.
+    let bare =
+        r#"["syft:package:metadataType","dart-pubspec","syft:location:0:path","/pubspec.yaml"]"#;
+    let split = r#"[{"name":"syft:package:metadataType","value":"x"},{"name":"y","value":"dart-pubspec"},{"name":"syft:location:0:path","value":"/pubspec.yaml"}]"#;
+    for properties in [bare, split] {
+        let doc = format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{{"component":{{"type":"file","name":"."}}}},"components":[{{"type":"library","name":"http","purl":"pkg:pub/http@0.13.0","properties":{properties}}}]}}"#
+        );
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        assert_eq!(sbom.components[0].origin, Origin::Other, "{properties}");
+    }
+}
+
+/// Only the directory that the document describes is left out: a package
+/// with such an SPDXID must not vanish.
+#[test]
+fn spdx_packages_named_like_the_scanned_directory_are_kept() {
+    let [_, spdx_2_2, _] = syft_directory(&[NPM_PACKAGE]);
+    let other = r#""packages":[{"SPDXID":"SPDXRef-DocumentRoot-File-openssl","name":"openssl","versionInfo":"1.0.1f"},"#;
+    let doc = spdx_2_2.replace(r#""packages":["#, other);
+    let (sbom, _) = parse(doc.as_bytes()).unwrap();
+    let names: Vec<&str> = sbom.components.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["lodash", "openssl"]);
+    // Nor one with another purpose, even if the document describes it.
+    let doc = spdx_2_2.replace(
+        r#""name":"app","#,
+        r#""name":"app","primaryPackagePurpose":"APPLICATION","#,
+    );
+    assert_eq!(parse(doc.as_bytes()).unwrap().0.components.len(), 2);
+}
+
 #[test]
 fn the_only_package_of_a_directory_may_be_the_product() {
     let action = (

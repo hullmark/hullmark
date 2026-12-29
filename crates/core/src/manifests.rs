@@ -68,8 +68,7 @@ const SKIPPED_DIRS: [&str; 27] = [
     "venv",
 ];
 
-/// Whose dependencies an SBOM can lack: a package manager or, for a package
-/// that is part of the product, its name.
+/// What an SBOM can lack: the dependencies of a package manager, or Electron.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Manager {
     Gradle,
@@ -123,7 +122,8 @@ pub struct Search {
 /// Electron, npm development dependencies and vcpkg packages are looked up in
 /// it. Problems do not fail the search: directories that cannot be read make
 /// it incomplete, and a manifest that cannot be read or parsed counts as
-/// declaring dependencies.
+/// declaring dependencies. A `package.json` like that with a lock file says
+/// nothing about Electron.
 ///
 /// A lock file belongs to a manifest if it lies in the same directory. In
 /// addition:
@@ -638,9 +638,8 @@ impl Files {
                     swift_pins.extend(pins(&text()).filter(|p| wanted.contains(p.as_str())));
                 }
                 Manager::Dart => dart_local.extend(
-                    (text().lines())
-                        .filter_map(|line| line.trim().strip_prefix("path: "))
-                        .filter_map(|path| join(dir, path.trim_matches('"')))
+                    (local_dart_packages(&text()))
+                        .filter_map(|path| join(dir, path))
                         .filter(|path| dart.contains(path.as_path())),
                 ),
                 Manager::Python if lock.path.extension().is_some_and(|e| e == "txt") => {
@@ -864,7 +863,7 @@ fn parse_json(text: &str) -> Option<serde_json::Value> {
 }
 
 /// Whether the `vcpkg.json` in `path` names packages for the product and the
-/// SBOM lists none of them. Those of vcpkg itself and of its packages
+/// SBOM does not list all of them. Those of vcpkg itself and of its packages
 /// (`ports`) are not manifests of the product.
 fn lacks_vcpkg_dependencies(path: &Path, text: &str, listed: &Listed) -> bool {
     let of_vcpkg = |c: Component<'_>| {
@@ -881,9 +880,26 @@ fn lacks_vcpkg_dependencies(path: &Path, text: &str, listed: &Listed) -> bool {
         .flatten()
         // Tools for the build.
         .filter(|d| d.get("host").and_then(serde_json::Value::as_bool) != Some(true))
-        .filter_map(|d| d.as_str().or_else(|| d.get("name")?.as_str()))
-        .peekable();
-    names.peek().is_some() && !names.any(|name| listed.has("vcpkg", name))
+        .filter_map(|d| d.as_str().or_else(|| d.get("name")?.as_str()));
+    names.any(|name| !listed.has("vcpkg", name))
+}
+
+/// The paths of the local packages in a `pubspec.lock`. Packages from Git can
+/// have a `path` too, in the repository they come from.
+fn local_dart_packages(lock: &str) -> impl Iterator<Item = &str> {
+    let mut path = None;
+    lock.lines().filter_map(move |line| {
+        let field = line.trim_start();
+        // A new package: two spaces and its name.
+        if line.len() - field.len() <= 2 {
+            path = None;
+        } else if let Some(value) = field.strip_prefix("path: ") {
+            path = Some(value.trim().trim_matches('"'));
+        } else if field.trim_end() == "source: path" {
+            return path.take();
+        }
+        None
+    })
 }
 
 /// `relative`, a path with `/`, below `dir`; `None` if it leaves the root.

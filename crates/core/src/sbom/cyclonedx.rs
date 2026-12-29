@@ -38,9 +38,9 @@ use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use super::graph::BUFFERED_COST;
-use super::mentions::Mentions;
 use super::read::{
-    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, SyftOrigin, entry_cost, from_json, stream,
+    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, SyftProperties, entry_cost, from_json,
+    stream,
 };
 use super::stream::{BoundedList, OrNull, References, SeenFields};
 use super::{Product, is_unknown_version};
@@ -413,7 +413,7 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
                     depth: self.depth + 1,
                 }))?,
                 Field::Properties => {
-                    raw.has_origin |= map.next_value::<Mentions<SyftOrigin>>()?.0;
+                    raw.origin = SyftProperties::origin(&map.next_value()?);
                 }
                 Field::Other => {
                     map.next_value::<IgnoredAny>()?;

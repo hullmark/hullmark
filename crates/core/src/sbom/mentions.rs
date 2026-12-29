@@ -11,17 +11,23 @@ use serde::de::{self, IgnoredAny};
 use super::read::from_json;
 use crate::error::Result;
 
-/// Which strings [`Mentions`] looks for.
+/// Which strings [`Mentions`] looks for, as bits.
 pub(super) trait Pattern {
-    fn matches(text: &str) -> bool;
+    /// The bits of `text`; 0 if it is not looked for.
+    fn matches(text: &str) -> u8;
+
+    /// The bits of an object, from those of all its values.
+    fn object(values: u8) -> u8 {
+        values
+    }
 }
 
-/// Whether a JSON value contains a string that `P` matches; keys do not
+/// The bits of all strings in a JSON value that `P` matches; keys do not
 /// count. Nothing is stored; nesting is bounded by the parser.
-pub(super) struct Mentions<P>(pub(super) bool, PhantomData<P>);
+pub(super) struct Mentions<P>(pub(super) u8, PhantomData<P>);
 
 impl<P> Mentions<P> {
-    fn new(found: bool) -> Self {
+    fn new(found: u8) -> Self {
         Self(found, PhantomData)
     }
 }
@@ -46,27 +52,27 @@ impl<'de, P: Pattern> de::Visitor<'de> for MentionsVisitor<P> {
     }
 
     fn visit_bool<E: de::Error>(self, _: bool) -> Result<Mentions<P>, E> {
-        Ok(Mentions::new(false))
+        Ok(Mentions::new(0))
     }
 
     fn visit_i64<E: de::Error>(self, _: i64) -> Result<Mentions<P>, E> {
-        Ok(Mentions::new(false))
+        Ok(Mentions::new(0))
     }
 
     fn visit_u64<E: de::Error>(self, _: u64) -> Result<Mentions<P>, E> {
-        Ok(Mentions::new(false))
+        Ok(Mentions::new(0))
     }
 
     fn visit_f64<E: de::Error>(self, _: f64) -> Result<Mentions<P>, E> {
-        Ok(Mentions::new(false))
+        Ok(Mentions::new(0))
     }
 
     fn visit_unit<E: de::Error>(self) -> Result<Mentions<P>, E> {
-        Ok(Mentions::new(false))
+        Ok(Mentions::new(0))
     }
 
     fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Mentions<P>, A::Error> {
-        let mut found = false;
+        let mut found = 0;
         while let Some(item) = seq.next_element::<Mentions<P>>()? {
             found |= item.0;
         }
@@ -74,11 +80,11 @@ impl<'de, P: Pattern> de::Visitor<'de> for MentionsVisitor<P> {
     }
 
     fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Mentions<P>, A::Error> {
-        let mut found = false;
+        let mut found = 0;
         while let Some((_, value)) = map.next_entry::<IgnoredAny, Mentions<P>>()? {
             found |= value.0;
         }
-        Ok(Mentions::new(found))
+        Ok(Mentions::new(P::object(found)))
     }
 }
 
@@ -101,7 +107,7 @@ pub fn count_components_with_login(cyclonedx: &[u8]) -> Result<usize> {
     let json = cyclonedx.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(cyclonedx);
     let document: Components = from_json(json)?;
     let components = document.components.unwrap_or_default();
-    Ok(components.iter().filter(|c| c.0).count())
+    Ok(components.iter().filter(|c| c.0 != 0).count())
 }
 
 #[derive(Deserialize)]
@@ -112,24 +118,28 @@ struct Components {
 struct AddressWithLogin;
 
 impl Pattern for AddressWithLogin {
-    fn matches(text: &str) -> bool {
-        if is_login_in_swift_purl(text) {
+    fn matches(text: &str) -> u8 {
+        u8::from(is_address_with_login(text))
+    }
+}
+
+fn is_address_with_login(text: &str) -> bool {
+    if is_login_in_swift_purl(text) {
+        return true;
+    }
+    // Every level counts: a decoded `?` or `/` in a password would end
+    // the address, and a package URL can encode an encoded value.
+    let mut text = Cow::Borrowed(text);
+    for _ in 0..3 {
+        if has_login(&text) {
             return true;
         }
-        // Every level counts: a decoded `?` or `/` in a password would end
-        // the address, and a package URL can encode an encoded value.
-        let mut text = Cow::Borrowed(text);
-        for _ in 0..3 {
-            if has_login(&text) {
-                return true;
-            }
-            if !text.contains('%') {
-                return false;
-            }
-            text = decode(&text).into();
+        if !text.contains('%') {
+            return false;
         }
-        has_login(&text)
+        text = decode(&text).into();
     }
+    has_login(&text)
 }
 
 /// `text` with percent-encoded ASCII characters decoded once; anything else
@@ -256,7 +266,7 @@ mod tests {
             "pkg:npm/lib@1.0.0?vcs_url=git%2Bhttps://user:pass%40example.com/repo.git",
             "pkg:npm/lib@https%253A%252F%252Fuser%253Apass%2540example.com",
         ] {
-            assert!(AddressWithLogin::matches(text), "{text}");
+            assert!(is_address_with_login(text), "{text}");
         }
     }
 
@@ -288,7 +298,7 @@ mod tests {
             "someone@example.com",
             "100% https://example.com",
         ] {
-            assert!(!AddressWithLogin::matches(text), "{text}");
+            assert!(!is_address_with_login(text), "{text}");
         }
     }
 

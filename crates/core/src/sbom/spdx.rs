@@ -54,10 +54,9 @@ use std::fmt;
 use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
-use super::mentions::Mentions;
 use super::read::{
-    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, SNIPPET_CHARS, SyftOrigin, entry_cost,
-    invalid_purl, stream,
+    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, SNIPPET_CHARS, SyftSourceInfo,
+    entry_cost, invalid_purl, stream,
 };
 use super::stream::{BoundedList, Each, Element, MapElement, OrNull, SeenFields};
 use crate::error::{Error, Result};
@@ -422,14 +421,19 @@ impl MapElement for Packages<'_> {
                 }
                 PackageField::PrimaryPackagePurpose => purpose = map.next_value()?,
                 PackageField::SourceInfo => {
-                    raw.has_origin |= map.next_value::<Mentions<SyftOrigin>>()?.0;
+                    raw.origin = SyftSourceInfo::origin(&map.next_value()?);
                 }
                 PackageField::Other => {
                     map.next_value::<IgnoredAny>()?;
                 }
             }
         }
-        let is_directory = purls.is_empty() && raw.key.as_deref().is_some_and(is_syft_directory);
+        // Only the package that the document describes: another one with such
+        // an ID would vanish from the report.
+        let is_directory = purpose.is_none()
+            && purls.is_empty()
+            && self.root.is_some_and(is_syft_directory)
+            && raw.key.as_deref() == self.root;
         if purpose.as_deref() == Some("FILE") || is_directory {
             self.builder.skip(raw.key.as_deref());
             return Ok(());
