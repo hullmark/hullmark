@@ -17,10 +17,12 @@ import sys
 from pathlib import Path
 
 ROOT_PACKAGE = "hullmark"
-LICENSE_NAME = re.compile(r"(un)?licen[sc]e|copying|copyright|notice", re.I)
+LICENSE_NAME = re.compile(r"licen[sc]e|copying", re.I)
+NOTICE_NAME = re.compile(r"copyright|notice", re.I)
+MAX_FILE_SIZE = 5 * 1024 * 1024
 SOURCE_SUFFIXES = {".rs", ".c", ".h", ".s", ".inl", ".asm", ".pl", ".py"}
 NOT_LICENSES = SOURCE_SUFFIXES | {".toml", ".json", ".sh"}
-COPYRIGHT_LINE = re.compile(r"copyright\s+(\(c\)|©|\d{4})", re.I)
+COPYRIGHT_LINE = re.compile(r"(?i:copyright)\s+((?i:\(c\))|[©ⓒ]|\d{4}|[A-Z][a-z]+ [A-Z])")
 # Parts of the Rust repository. The in-tree section of the Rust copyright
 # report covers them.
 IN_TREE = {
@@ -48,13 +50,21 @@ def run(*command):
     return subprocess.run(command, check=True, stdout=subprocess.PIPE).stdout.decode("utf-8")
 
 
-def read(path):
+def read(path, root=None):
+    """The text of a file. A file of a crate must be inside the directory
+    `root` of that crate and not be too large."""
+    if root and not path.resolve().is_relative_to(root.resolve()):
+        sys.exit(f"error: {path} is outside the directory of its crate")
     try:
-        return path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError:
-        return path.read_bytes().decode("latin-1")
+        if root and path.stat().st_size > MAX_FILE_SIZE:
+            sys.exit(f"error: {path} is too large")
+        data = path.read_bytes()
     except OSError as error:
         sys.exit(f"error: cannot read {path}: {error.strerror}")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")
 
 
 def crates(target):
@@ -87,13 +97,17 @@ def crate_entry(package, texts):
         for path in (Path(folder, name) for name in names):
             suffix = path.suffix.lower()
             if suffix not in NOT_LICENSES and any(
-                LICENSE_NAME.match(part) for part in path.relative_to(root).parts
+                LICENSE_NAME.search(part) or NOTICE_NAME.search(part)
+                for part in path.relative_to(root).parts
             ):
                 licenses.add(path)
             elif suffix in SOURCE_SUFFIXES:
-                lines = (line.strip(" \t/*#;!") for line in read(path).splitlines())
+                lines = (line.strip(" \t/*#;!") for line in read(path, root).splitlines())
                 notices.update(line for line in lines if COPYRIGHT_LINE.search(line))
-    if not any(path.parent == root or package["license_file"] for path in licenses):
+    # A notice alone is not a license text.
+    if not package["license_file"] and not any(
+        path.parent == root and LICENSE_NAME.search(path.name) for path in licenses
+    ):
         return None
     out = [
         f"{package['name']} {package['version']}",
@@ -101,7 +115,7 @@ def crate_entry(package, texts):
         f"  Source: {package['repository'] or 'https://crates.io/crates/' + package['name']}",
     ]
     files = {Path(os.path.relpath(path, root)).as_posix(): path for path in licenses}
-    out += [f"  {name}: text {texts.add(read(files[name]))}" for name in sorted(files)]
+    out += [f"  {name}: text {texts.add(read(files[name], root))}" for name in sorted(files)]
     if notices:
         out.append("  Copyright lines in the source files:")
         out += [f"    {line}" for line in sorted(notices)]
@@ -146,6 +160,8 @@ def rust_entries(target, sysroot, texts):
     for line in in_tree + llvm:
         if line.startswith("License: "):
             names.update(re.findall(r"[\w.-]+", line[9:]))
+    if not names:
+        sys.exit("error: the Rust copyright report names no licenses")
     out.append("License texts for the two entries above")
     for name in sorted(names - {"AND", "OR", "WITH"}):
         out.append(f"  {name}: text {texts.add(read(docs / 'licenses' / (name + '.txt')))}")
@@ -154,12 +170,13 @@ def rust_entries(target, sysroot, texts):
     linked = {re.sub(r"^lib(.*)-[0-9a-f]+$", r"\1", path.stem) for path in rlibs}
     if "std" not in linked:
         sys.exit(f"error: the standard library for {target} is not installed in {sysroot}")
-    linked = {n for n in linked - IN_TREE if not n.startswith("rustc_std_workspace_")}
     exact, other = report_crates(library), report_crates(full)
+    linked -= IN_TREE - exact.keys()
+    linked = {n for n in linked if not n.startswith("rustc_std_workspace_")}
     # compiler_builtins contains the code of libm, which is based on musl.
     for name in sorted(linked | {"libm"}):
         entries = exact.get(name) or other.get(name, [])
-        if not any(files for _, _, files in entries):
+        if not entries or not all(files for _, _, files in entries):
             sys.exit(f"error: no license text for {name}, a part of the Rust standard library")
         out += ["", f"{name} (part of the Rust standard library)"]
         if name not in exact:
@@ -191,8 +208,8 @@ def main():
         f"{ROOT_PACKAGE} itself is licensed under Apache-2.0, see LICENSE. The binary also\n"
         "contains code of the projects below. Part 1 lists the Rust crates it depends on;\n"
         "some of them, such as macros, are only used at build time. Part 2 lists the Rust\n"
-        "standard library and other runtime code. Part 3 has the license texts; equal\n"
-        "texts appear once.",
+        "standard library and other runtime code; not all of it ends up in the binary.\n"
+        "Part 3 has the license texts; equal texts appear once.",
         "PART 1: RUST CRATES",
         *entries.values(),
         "PART 2: RUNTIME CODE",
@@ -202,7 +219,12 @@ def main():
         if not args.musl_copyright:
             sys.exit("error: --musl-copyright is required for musl targets")
         number = texts.add(read(args.musl_copyright))
-        parts.append(f"musl libc\n  Source: https://musl.libc.org/\n  Copyright file: text {number}")
+        parts.append(f"musl libc\n  Source: https://musl.libc.org/\n  Copyright file (from the Ubuntu package): text {number}")
+    if "windows-msvc" in args.target:
+        parts.append(
+            "Microsoft Visual C++ runtime\n"
+            "  Statically linked, distributed under the Microsoft Visual Studio license terms."
+        )
     parts.append("PART 3: LICENSE TEXTS")
     parts += [f"{'=' * 20} Text {n} {'=' * 20}\n\n{text}" for text, n in texts.numbers.items()]
     # Bytes, so that Windows writes the same line endings.

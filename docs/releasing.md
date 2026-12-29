@@ -13,7 +13,7 @@ There are no macOS binaries yet; build from source there.
 
 Also included: `SHA256SUMS`, which lists every file above, and GitHub build provenance attestations for all files, `SHA256SUMS` included.
 
-The binaries are built with `cargo auditable`, so the list of crates they contain is embedded in them. Tools such as `cargo audit bin` and Syft can read it. Linux binaries are statically linked (musl). The Windows binary does not need the Visual C++ runtime. Build paths are replaced with relative ones. Before packaging, the workflow fails if a binary still contains a path of the build machine, has no `cargo auditable` data or has a known vulnerability (`cargo audit bin`). It also fails if a Linux binary is not static, or if a binary is built for the wrong architecture or does not start.
+The binaries are built with `cargo auditable`, so the list of crates they contain is embedded in them. Tools such as `cargo audit bin` and Syft can read it. Linux binaries are statically linked (musl). The Windows binary contains the Visual C++ runtime, so it does not need it installed. Build paths are replaced with relative ones. Before packaging, the workflow fails if a binary still contains a path of the build machine, has no `cargo auditable` data or has a known vulnerability (`cargo audit bin`). It also fails if a Linux binary is not static, if a binary is built for the wrong architecture or does not start, or if a license text of a dependency is missing.
 
 ## Verifying a download
 
@@ -43,7 +43,8 @@ Without `--source-ref`, an attestation from a manual run on `main` would also pa
 ## Making a release
 
 1. On `main`, set `version` under `[workspace.package]` in `Cargo.toml` and the `hullmark-core` version under `[workspace.dependencies]`. Run `cargo update --workspace` to change the versions in `Cargo.lock` too; the builds use `--locked` and fail without it. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` and add a new empty `## [Unreleased]` section. Update *Status* and *Install* in `README.md`: the archives contain this file. Merge this through a pull request.
-2. Tag the merge commit on `main` and push the tag:
+2. Run the *Release* workflow by hand on `main` (see [Trial run](#trial-run-without-a-release)) and wait until it passes. A failure after the tag is pushed costs the version number.
+3. Tag the merge commit on `main` and push the tag:
 
    ```sh
    git switch main && git pull --ff-only
@@ -51,14 +52,14 @@ Without `--source-ref`, an attestation from a manual run on `main` would also pa
    git push origin vX.Y.Z
    ```
 
-3. The workflow first checks the tag:
+4. The workflow first checks the tag:
    - the tag must be `v` followed by the version in `Cargo.toml`;
    - a final release must point to a commit on `main`;
    - `CHANGELOG.md` must have a `## [X.Y.Z]` section.
 
    A tag with a suffix (`vX.Y.Z-rc.1`) is a prerelease. It may point to any commit. `Cargo.toml` keeps the plain version `X.Y.Z`, so `hullmark --version` prints `X.Y.Z`. The file names use the full tag version, for example `hullmark-X.Y.Z-rc.1-x86_64-unknown-linux-musl.tar.gz`. If `CHANGELOG.md` has no section for that version, the `Unreleased` section becomes its notes. If that section is empty too, the run fails with "Empty release notes".
-4. The workflow builds every target, generates the SBOMs, writes `SHA256SUMS`, creates the attestations and creates a **draft** release. The notes are the matching `CHANGELOG.md` section.
-5. Open the draft under *Releases* and check it:
+5. The workflow builds every target, generates the SBOMs, writes `SHA256SUMS`, creates the attestations and creates a **draft** release. The notes are the matching `CHANGELOG.md` section.
+6. Open the draft under *Releases* and check it:
    - every file is there;
    - the notes are right;
    - a downloaded archive passes the checks in [Verifying a download](#verifying-a-download).

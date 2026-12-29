@@ -115,7 +115,7 @@ jobs:
           if [[ "$TARGET" == *windows* ]]; then python=python; fi
           # The same project as the musl that Rust links; Rust ships no copy.
           if [[ "$TARGET" == *linux-musl ]]; then args+=(--musl-copyright /usr/share/doc/musl/copyright); fi
-          "$python" .github/scripts/third_party_licenses.py "${args[@]}"
+          "$python" -I .github/scripts/third_party_licenses.py "${args[@]}"
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         if: ${{ !contains(matrix.target, 'windows') }}
         with:
