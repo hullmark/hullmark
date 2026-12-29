@@ -582,12 +582,16 @@ fn only_types_known_to_be_missing_from_osv_say_so() {
         "pkg:conan/zlib@1.3.1",
         "pkg:generic/tool@1.0.0",
         "pkg:cocoapods/Alamofire@5.0.0",
+        "pkg:cocoapods/AFNetworking%2FNSURLSession@4.0.1",
     ]);
     let (not_yet, unsupported) = (
         SkipReason::TypeNotSupportedYet,
         SkipReason::UnsupportedEcosystem,
     );
-    assert_eq!(reasons, [not_yet, not_yet, not_yet, unsupported]);
+    assert_eq!(
+        reasons,
+        [not_yet, not_yet, not_yet, unsupported, unsupported]
+    );
 }
 
 #[test]

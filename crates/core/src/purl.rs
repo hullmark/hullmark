@@ -33,6 +33,11 @@
 //! path, which may contain `/` (`pkg:git/codeberg.org/forgejo/forgejo` has
 //! the name `forgejo/forgejo`); [`Purl::new`] splits it the same way.
 //!
+//! For `cocoapods`, a subspec belongs in the subpath
+//! (`pkg:cocoapods/AFNetworking@4.0.1#NSURLSession`). Syft writes it in the
+//! name (`pkg:cocoapods/AFNetworking%2FNSURLSession@4.0.1`);
+//! [`Purl::parse`] reads that as the same package URL.
+//!
 //! Rules of a type definition that would make a package URL invalid (a
 //! required or prohibited namespace, a required qualifier, the form of a
 //! name or version) are reported by [`Purl::type_warnings`] instead.
@@ -57,12 +62,14 @@
 //! invisible) and other blank-looking characters are rejected after
 //! decoding. A decoded `/` in a namespace segment, the name or a subpath
 //! segment, and `.` or `..` as the name or a namespace segment, are
-//! errors. Error messages quote a shortened, escaped copy of the input.
+//! errors, except for a `cocoapods` subspec as above. Error messages quote a
+//! shortened, escaped copy of the input.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
+use crate::osv::names::is_plain;
 use crate::text::{is_invisible_or_control as is_forbidden, snippet};
 
 /// Maximum length in bytes of a package URL, both as input to
@@ -126,9 +133,10 @@ pub enum PurlErrorKind {
     /// valid UTF-8.
     #[error("invalid percent-encoding")]
     InvalidEncoding,
-    /// A namespace segment, the name or a subpath segment contains `/`
-    /// after decoding, the name or a namespace segment is `.` or `..`, or a
-    /// `pub` name contains `:`, `\`, `@`, `%` or a non-ASCII character.
+    /// A namespace segment, the name (except for a `cocoapods` subspec) or
+    /// a subpath segment contains `/` after decoding, the name or a
+    /// namespace segment is `.` or `..`, or a `pub` name contains `:`, `\`,
+    /// `@`, `%` or a non-ASCII character.
     #[error("invalid path segment")]
     InvalidSegment,
     /// A qualifier has no `=` or its key is not made of ASCII letters,
@@ -280,8 +288,16 @@ impl Purl {
             Some(name) => (Some(decode_segments(namespace)?), name),
             None => (None, namespace),
         };
+        let mut name = decode(name)?;
+        let mut subpath = subpath.map(decode_segments).transpose()?;
+        if namespace.is_none()
+            && subpath.is_none()
+            && let Some((pod, subspec)) = split_subspec(ty, &name)
+        {
+            subpath = Some(subspec.to_owned());
+            name = pod.to_owned();
+        }
         // Checked here because `build` treats `/` in a `git` name as a separator.
-        let name = decode(name)?;
         if name.contains('/') {
             return Err(PurlErrorKind::InvalidSegment);
         }
@@ -302,7 +318,7 @@ impl Purl {
             &name,
             version.as_deref(),
             qualifiers,
-            subpath.map(decode_segments).transpose()?.as_deref(),
+            subpath.as_deref(),
         )
     }
 
@@ -604,6 +620,16 @@ impl fmt::Display for Purl {
     }
 }
 
+/// The pod and the subspec in a CocoaPods name such as
+/// `AFNetworking/NSURLSession`. `None` for other types, and if a part is not
+/// like a name: it can be a path or an address.
+fn split_subspec<'a>(ty: &str, name: &'a str) -> Option<(&'a str, &'a str)> {
+    let is_name = |part: &str| is_plain(part) && !matches!(part, "." | "..");
+    (ty.eq_ignore_ascii_case("cocoapods") && name.split('/').all(is_name))
+        .then(|| name.split_once('/'))
+        .flatten()
+}
+
 /// Which components of a type are lowercased: `(namespace, name, version)`.
 fn case_rules(ty: &str) -> (bool, bool, bool) {
     match ty {
@@ -842,6 +868,12 @@ mod tests {
             ("pkg:npm/foo%4", PurlErrorKind::InvalidEncoding),
             ("pkg:npm/%FF", PurlErrorKind::InvalidEncoding),
             ("pkg:npm/%40angular%2Fcore", PurlErrorKind::InvalidSegment),
+            ("pkg:cocoapods/%2Fhome%2Fa@1", PurlErrorKind::InvalidSegment),
+            ("pkg:cocoapods/a%2F..%2Fb@1", PurlErrorKind::InvalidSegment),
+            ("pkg:cocoapods/a%2F", PurlErrorKind::InvalidSegment),
+            ("pkg:cocoapods/a%2Fb%3Ac", PurlErrorKind::InvalidSegment),
+            ("pkg:cocoapods/a%2Fb#c", PurlErrorKind::InvalidSegment),
+            ("pkg:cocoapods/n/a%2Fb", PurlErrorKind::InvalidSegment),
             ("pkg:generic/a%2Fb/n", PurlErrorKind::InvalidSegment),
             ("pkg:generic/n#a%2Fb", PurlErrorKind::InvalidSegment),
             ("pkg:generic/../n", PurlErrorKind::InvalidSegment),
@@ -947,6 +979,24 @@ mod type_tests {
         // Only rpm has the epoch apart from the version.
         let deb = Purl::parse("pkg:deb/debian/bash@5.1?epoch=1");
         assert!(deb.is_ok_and(|p| !p.same_version("1:5.1")));
+    }
+
+    #[test]
+    fn cocoapods_subspecs_in_the_name_go_to_the_subpath() {
+        for (input, canonical) in [
+            (
+                "pkg:cocoapods/AFNetworking%2FNSURLSession@4.0.1",
+                "pkg:cocoapods/AFNetworking@4.0.1#NSURLSession",
+            ),
+            (
+                "pkg:CocoaPods/GoogleUtilities%2FNSData%2Bzlib%2Fa@7.5.2",
+                "pkg:cocoapods/GoogleUtilities@7.5.2#NSData%2Bzlib/a",
+            ),
+        ] {
+            let purl = Purl::parse(input).unwrap();
+            assert_eq!(purl.to_string(), canonical);
+            assert_eq!(Purl::parse(canonical), Ok(purl));
+        }
     }
 
     #[test]
