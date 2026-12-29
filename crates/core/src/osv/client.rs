@@ -74,10 +74,13 @@ impl Default for Options {
 /// Looks up the components of `sbom` in OSV and returns the
 /// vulnerabilities that affect them.
 ///
-/// Only package URLs are sent: each component with a package URL that has
-/// a version and a supported ecosystem is looked up by that purl,
-/// without qualifiers and subpath (canonical form, so npm and Go names
-/// keep their case), or by the name OSV uses (see [`LookedUp::queries`]).
+/// Only package identifiers are sent: each component with a package URL that
+/// has a version and a supported ecosystem is looked up by that purl,
+/// without qualifiers and subpath (canonical form, so npm names keep their
+/// case), or by the name OSV uses (see [`LookedUp::queries`]). For Go, the
+/// ecosystem, name and version are sent instead of the purl, because OSV
+/// converts the name in a Go purl to lowercase and then misses records with
+/// capitals.
 /// Names and versions that look like a local path or a URL are not sent
 /// ([`SkipReason::NotPublished`]).
 ///
@@ -422,15 +425,16 @@ fn rejected_index(body: &[u8], queries: usize) -> Option<usize> {
     (index.parse().ok()).filter(|i| digits && *i < queries)
 }
 
-/// `{"queries":[{"package":{"purl":"..."},"page_token":"..."},...]}`.
+/// `{"queries":[{"package":{"purl":"..."},"page_token":"..."},...]}`; see
+/// [`names::query_fields`] for the fields that name the package.
 fn batch_body(queries: &[(&Query, Option<String>)]) -> Vec<u8> {
     let mut body = String::from(r#"{"queries":["#);
     for (i, ((purl, _), token)) in queries.iter().enumerate() {
         if i > 0 {
             body.push(',');
         }
-        // `Value`'s `Display` writes a JSON string with escapes.
-        body.push_str(&format!(r#"{{"package":{{"purl":{}}}"#, Value::from(*purl)));
+        body.push('{');
+        body.push_str(&names::query_fields(purl));
         if let Some(token) = token {
             body.push_str(&format!(r#","page_token":{}"#, Value::from(token.as_str())));
         }

@@ -8,6 +8,9 @@
 //! ASCII; malicious packages use them to look like others.
 
 #[cfg(feature = "net")]
+use serde_json::Value;
+
+#[cfg(feature = "net")]
 use super::SkipReason;
 use crate::purl::Purl;
 use crate::sbom::Ecosystem;
@@ -17,14 +20,15 @@ use crate::sbom::Ecosystem;
 const MAX_PART_LEN: usize = 1000;
 
 /// The package URLs to ask OSV about for `purl`, which has the version
-/// `version`: usually one, without qualifiers and subpath. Three kinds are
-/// not sent as they are, because OSV would answer that nothing is known:
+/// `version`: usually one, without qualifiers and subpath ([`query_fields`]
+/// is what is sent for it). These are not asked for as they are, or not
+/// only, because OSV would answer that nothing is known:
 /// - the Go standard library is `stdlib` in OSV (some tools write `std`),
 ///   with a version such as `1.22.5`, not `go1.22.5`;
 /// - a Swift name has no `.git` at the end;
-/// - OSV compares Swift names with case. GitHub does not, and records exist
-///   in both spellings, so a name on `github.com` with capitals is asked for
-///   as it is and in lowercase.
+/// - OSV compares Go and Swift names with case, and has records in both
+///   spellings. A Go name with capitals, or a Swift name on `github.com`
+///   (which ignores case), is asked for as it is and in lowercase.
 ///
 /// # Errors
 /// The [`SkipReason`] if `purl` does not name a published package.
@@ -73,9 +77,12 @@ pub(super) fn queries(
     };
     let mut queries = vec![canonical(namespace, name)?];
     let host = namespace.and_then(|ns| ns.split('/').next());
-    if *ecosystem == Ecosystem::SwiftPM
-        && host.is_some_and(|host| host.eq_ignore_ascii_case("github.com"))
-    {
+    let either_case = match ecosystem {
+        Ecosystem::Go => true,
+        Ecosystem::SwiftPM => host.is_some_and(|host| host.eq_ignore_ascii_case("github.com")),
+        _ => false,
+    };
+    if either_case {
         let namespace = namespace.map(str::to_ascii_lowercase);
         let lowercase = canonical(namespace.as_deref(), &name.to_ascii_lowercase())?;
         if !queries.contains(&lowercase) {
@@ -83,6 +90,31 @@ pub(super) fn queries(
         }
     }
     Ok(queries)
+}
+
+/// The JSON fields that ask OSV about `purl`, one of [`queries`]:
+/// `"package":{"purl":"..."}`, or for Go
+/// `"package":{"ecosystem":"Go","name":"..."},"version":"..."`. OSV converts
+/// the name in a Go purl to lowercase, so with a purl it does not find
+/// records of modules with capitals, such as `github.com/Masterminds/vcs`.
+#[cfg(feature = "net")]
+pub(super) fn query_fields(purl: &str) -> String {
+    // `Value`'s `Display` writes a JSON string with escapes.
+    if let Ok(parsed) = Purl::parse(purl)
+        && Ecosystem::from_purl_type(parsed.ty()) == Ecosystem::Go
+        && let Some(version) = parsed.version()
+    {
+        let name = match parsed.namespace() {
+            Some(namespace) => format!("{namespace}/{}", parsed.name()),
+            None => parsed.name().to_owned(),
+        };
+        return format!(
+            r#""package":{{"ecosystem":"Go","name":{}}},"version":{}"#,
+            Value::from(name),
+            Value::from(version)
+        );
+    }
+    format!(r#""package":{{"purl":{}}}"#, Value::from(purl))
 }
 
 /// Whether `purl` is the Go standard library or toolchain, which OSV has

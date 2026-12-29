@@ -10,7 +10,7 @@ Hullmark checks every URL before it sends anything. Requests that Syft makes are
 
 | Host | Service | What is sent |
 |---|---|---|
-| `api.osv.dev` | [OSV](https://osv.dev) vulnerability database | Package URLs (purls) of the components in your SBOM, and the IDs of the vulnerabilities OSV reports for them. See [What is sent to OSV](#what-is-sent-to-osv). |
+| `api.osv.dev` | [OSV](https://osv.dev) vulnerability database | Package URLs (purls) of the components in your SBOM (for Go modules the name and version), and the IDs of the vulnerabilities OSV reports for them. See [What is sent to OSV](#what-is-sent-to-osv). |
 | `www.cisa.gov` | [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog | Nothing about you or your project: a plain `GET` for the public catalog file, `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, with no query string, cookies or body. The same file is downloaded whatever you check, normally at most once a day with the cache. |
 | `api.github.com` | GitHub REST API | Allowed for a planned feature; no command sends requests to it yet. This page will say what is sent before any command does. |
 
@@ -22,11 +22,11 @@ Redirects are never followed: a redirect response is reported as an error, so a 
 
 `hullmark vulns` makes two kinds of requests to OSV:
 
-1. `POST https://api.osv.dev/v1/querybatch` with a JSON body that holds only package URLs, for example `{"queries":[{"package":{"purl":"pkg:npm/lodash@4.17.20"}}]}`: one per different package version, sorted, at most 1000 per request. Each purl is the canonical form of the one in your SBOM, with type, namespace, name and version only; qualifiers (such as `repository_url` or `distro`) and the subpath are not sent.
-   - Names are sent the way OSV has them: `pkg:golang/std` as `pkg:golang/stdlib`, versions of the Go standard library such as `go1.22.5` or `1.22.5 (vendor text)` as `1.22.5`, and Swift names without `.git` at the end.
-   - A Swift package on `github.com` whose name has capitals is asked for twice: as it is and in lowercase.
+1. `POST https://api.osv.dev/v1/querybatch` with a JSON body that holds only package URLs and, for Go modules, the ecosystem, name and version instead. For example, `{"queries":[{"package":{"ecosystem":"Go","name":"github.com/gin-gonic/gin"},"version":"v1.6.0"},{"package":{"purl":"pkg:npm/lodash@4.17.20"}}]}`. There is one query per different package version, sorted by package URL, at most 1000 per request. Each purl is the canonical form of the one in your SBOM, with type, namespace, name and version only; qualifiers (such as `repository_url` or `distro`) and the subpath are not sent.
+   - Names are sent the way OSV has them: the Go module `std` as `stdlib`, versions of the Go standard library such as `go1.22.5` or `1.22.5 (vendor text)` as `1.22.5`, and Swift names without `.git` at the end.
+   - A Go module whose name has capitals, and a Swift package on `github.com` whose name has capitals, are asked for twice: as they are and in lowercase.
    - When OSV has more results for a package, the same query is sent again with the `page_token` that OSV returned.
-   - When OSV rejects a package URL, the request is repeated without it, for up to 25 package URLs per lookup.
+   - When OSV rejects a package URL, the request is repeated without it, up to 25 times per lookup. A name that is asked for twice can count twice.
 2. `GET https://api.osv.dev/v1/vulns/<id>` for each vulnerability ID that OSV returned, with up to 8 requests at a time. These requests contain nothing from your SBOM except what the IDs themselves reveal.
 
 This means OSV learns the name and version of every package in your SBOM that has a usable package URL, including the parts of the product in CycloneDX `metadata.component.components`, internal or private packages (for example a company library published to a private registry, whose name may reveal a project or a customer) and the product itself if the SBOM lists it as a component without identifying it exactly (see below). If package names are confidential, remove those components from the SBOM before the lookup.
@@ -35,7 +35,7 @@ The product the SBOM describes is not sent when the SBOM identifies it exactly: 
 
 Also not sent: components without a package URL or without a version in it (the placeholder `UNKNOWN` counts as no version, and so does `devel` for Go), npm packages with the version `0.0.0-use.local` (local Yarn packages, from a workspace or a `link:`), Swift packages without a repository in the package URL (`pkg:swift/mona.linkedlist@1.2.0`), package types that Hullmark does not check yet (such as GitHub Actions) or OSV does not cover, and Linux distribution packages (`deb`, `rpm`, `apk`), because Hullmark does not derive the distribution release yet. The report gives the reason for each.
 
-SBOM tools can write local paths and repository addresses into package URLs. Syft does so for a Swift package in a local directory (`pkg:swift/Users/name/lib@1.0.0`) and for npm packages installed from a path or a URL, which can contain a password. Hullmark does not send a package URL if:
+SBOM tools can write local paths and repository addresses into package URLs. Syft does so for a Swift package in a local directory (`pkg:swift/Users/name/lib@1.0.0`) and for npm packages installed from a path or a URL, which can contain a password. Hullmark does not send a package URL, or the name and version from it, if:
 
 - the namespace, the name or the version contains a character other than ASCII letters and digits (in NuGet names, letters and digits of any alphabet), `.`, `-`, `_`, `+`, `~` and `!` (apart from the `/` between the parts of a namespace and the `@` of an npm scope), the version does not start with a letter or digit (for Maven, `.` or `-` may come first), or the version, or the namespace and name together, is longer than 1,000 bytes;
 - it is a Swift or Go package and its name does not start with a host name with a domain, such as `github.com`. IP addresses do not count. The Go standard library and toolchain are sent;

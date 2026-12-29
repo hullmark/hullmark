@@ -35,8 +35,10 @@ lockfiles only, written by hand, with a `.fixture` suffix; see
 - **Test:** `crates/core/tests/golden.rs` compares the two sets of
   (ecosystem, name, version, ID). Every difference must be listed in
   `known-differences.json` with a reason, and every listed difference must
-  still occur. It also checks that Hullmark sends exactly the package URLs
-  that were recorded.
+  still occur. It also checks that Hullmark asks about exactly the packages
+  that were recorded. Hullmark asks for Go modules by name; the recording of
+  2026-12-09 has their package URLs. OSV gives the same answer to both,
+  because no module of `golden-go` has capitals in its name.
 
 Hullmark names are mapped to osv-scanner names: Maven
 `group:artifact`, npm `@scope/name`, Go and SwiftURL `namespace/name`;
