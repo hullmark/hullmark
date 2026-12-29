@@ -898,6 +898,18 @@ fn a_project_without_its_dependencies_is_not_reported_as_checked() {
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].starts_with("the SBOM lists only the product itself"));
     insta::assert_snapshot!("only_the_project_table", out.stdout);
+    // Nor with a local package, which has no lock file either.
+    let local = project
+        .replace("habit_app", "ui_kit")
+        .replace("/pubspec.yaml", "/packages/ui_kit/pubspec.yaml");
+    let (out, warnings) = check_directory(&format!("{project},{local}"), "table");
+    assert!(matches!(out.exit, Err(CliError::NothingChecked)));
+    assert!(warnings[0].starts_with("the SBOM lists only the product itself"));
+    assert!(!out.stdout.contains("No known vulnerabilities"));
+    assert_eq!(
+        out.stderr,
+        ["warning: 0 of 2 components checked; not checked: 2 (the product this SBOM describes)"]
+    );
 }
 
 /// The only package can be a real one, so it is checked, but not called clean.

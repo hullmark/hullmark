@@ -2137,7 +2137,8 @@ fn the_dart_project_in_a_directory_is_the_product() {
             .filter(|c| sbom.is_product(c))
             .map(|c| c.name.as_str())
             .collect();
-        assert_eq!(products, ["habit_app"], "{doc}");
+        // Also the local package. The lock file lists it again if it exists.
+        assert_eq!(products, ["habit_app", "ui_kit"], "{doc}");
         assert_eq!(sbom.components.len(), 4, "{doc}");
         assert!(!sbom.may_list_only_the_product());
         // Not if the SBOM is about something else than a directory.
@@ -2157,27 +2158,42 @@ fn the_dart_project_in_a_directory_is_the_product() {
 fn a_path_alone_does_not_make_a_dart_package_the_product() {
     let of = |ty: &str, name: &str, path: &str| {
         let doc = syft_directory(&[(DART_PROJECT.0, ty, path), NPM_PACKAGE])[0]
-            .replace("syft:location:0:path", name);
+            .replace("syft:package:metadataType", name);
         let (sbom, _) = parse(doc.as_bytes()).unwrap();
         sbom.components.iter().any(|c| sbom.is_product(c))
     };
-    let location = "syft:location:0:path";
-    assert!(of("dart-pubspec", location, "/pubspec.yaml"));
-    assert!(!of("dart-pubspec-lock-entry", location, "/pubspec.yaml"));
+    let name = "syft:package:metadataType";
+    assert!(of("dart-pubspec", name, "/pubspec.yaml"));
+    assert!(of("dart-pubspec", name, "/packages/a/pubspec.yaml"));
+    assert!(!of("dart-pubspec-lock-entry", name, "/pubspec.yaml"));
     assert!(!of("dart-pubspec", "anything", "/pubspec.yaml"));
-    assert!(!of("dart-pubspec", "syft:location:1:path", "/pubspec.yaml"));
-    assert!(!of("dart-pubspec", location, "/packages/a/pubspec.yaml"));
-    assert!(!of("", location, "/pubspec.yaml"));
+    assert!(!of("", name, "/pubspec.yaml"));
     // Name and value must be in the same property.
-    let bare =
-        r#"["syft:package:metadataType","dart-pubspec","syft:location:0:path","/pubspec.yaml"]"#;
-    let split = r#"[{"name":"syft:package:metadataType","value":"x"},{"name":"y","value":"dart-pubspec"},{"name":"syft:location:0:path","value":"/pubspec.yaml"}]"#;
+    let bare = r#"["syft:package:metadataType","dart-pubspec"]"#;
+    let split =
+        r#"[{"name":"syft:package:metadataType","value":"x"},{"name":"y","value":"dart-pubspec"}]"#;
     for properties in [bare, split] {
         let doc = format!(
             r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{{"component":{{"type":"file","name":"."}}}},"components":[{{"type":"library","name":"http","purl":"pkg:pub/http@0.13.0","properties":{properties}}}]}}"#
         );
         let (sbom, _) = parse(doc.as_bytes()).unwrap();
         assert_eq!(sbom.components[0].origin, Origin::Other, "{properties}");
+    }
+}
+
+#[test]
+fn spdx_dart_packages_with_a_lock_file_are_dependencies() {
+    for (info, is_product) in [
+        ("pubspec manifest: /a/pubspec.yaml, /b/pubspec.yaml", true),
+        ("pubspec manifest: /pubspec.lock", false),
+        ("pubspec manifest: /pubspec.lock, /a/pubspec.yaml", false),
+        ("another manifest: /pubspec.yaml", false),
+    ] {
+        let [_, old, new] = syft_directory(&[(DART_PROJECT.0, "", info)]);
+        for doc in [old, new] {
+            let (sbom, _) = parse(doc.as_bytes()).unwrap();
+            assert_eq!(sbom.is_product(&sbom.components[0]), is_product, "{info}");
+        }
     }
 }
 

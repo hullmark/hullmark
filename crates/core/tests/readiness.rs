@@ -445,7 +445,17 @@ fn steps_of_the_build_are_no_components_of_the_product() {
     let spdx = r#"{"spdxVersion":"SPDX-2.3","packages":[{"SPDXID":"SPDXRef-a","name":"actions/checkout",
 "sourceInfo":"acquired package info from GitHub Actions workflow file or composite action file: /.github/workflows/ci.yml",
 "externalRefs":[{"referenceType":"purl","referenceLocator":"pkg:github/actions/checkout@v4"}]}]}"#;
-    for text in [cyclonedx(&steps), spdx.to_owned()] {
+    // Nor is a Dart project with a local package, without their lock file.
+    let dart = |name: &str| {
+        format!(
+            r#"{{"type":"library","name":"{name}","purl":"pkg:pub/{name}@1.0.0","properties":[{{"name":"syft:package:metadataType","value":"dart-pubspec"}}]}}"#
+        )
+    };
+    let dart = cyclonedx(&format!("{},{}", dart("app"), dart("ui_kit"))).replace(
+        r#""components""#,
+        r#""metadata":{"component":{"type":"file","name":"."}},"components""#,
+    );
+    for text in [cyclonedx(&steps), spdx.to_owned(), dart] {
         dir.write("sbom.json", &text);
         assert_eq!(
             kinds(&dir.run(&check)),

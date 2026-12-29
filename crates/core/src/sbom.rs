@@ -135,7 +135,7 @@ impl SbomFormat {
 impl Sbom {
     /// Whether `component` is the product itself, not a dependency: the SBOM
     /// marks it ([`Component::is_product`]), it matches the product
-    /// ([`Product::matches`]), or it is the project in the scanned directory
+    /// ([`Product::matches`]), or it is a project in the scanned directory
     /// ([`Origin::Project`]).
     pub fn is_product(&self, component: &Component) -> bool {
         component.is_product
@@ -210,8 +210,9 @@ pub enum Origin {
     /// Anywhere else, or another tool made the SBOM.
     #[default]
     Other,
-    /// The `pubspec.yaml` at the root of the scanned directory: the Dart or
-    /// Flutter project itself.
+    /// A `pubspec.yaml` in the scanned directory: a Dart or Flutter project or
+    /// one of its local packages. Published packages are in a `pubspec.lock`,
+    /// and Syft lists those with another type.
     Project,
     /// A GitHub Actions workflow or a composite action: a step of the build.
     CiStep,

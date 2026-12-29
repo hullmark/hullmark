@@ -416,28 +416,24 @@ pub(super) struct RawComponent {
     pub origin: Origin,
 }
 
-/// The origin that Syft (1.57) writes into CycloneDX `properties`: the type
-/// of the metadata, and for a Dart project also the location of its manifest.
-/// Both the names and the values of the properties must be the ones of Syft.
+/// The origin that Syft (1.57) writes into CycloneDX `properties`, as the
+/// type of the metadata. Both the name and the value of the property must be
+/// the ones of Syft. A package in a `pubspec.lock` has another type.
 pub(super) struct SyftProperties;
 
 impl SyftProperties {
     // The strings of a property.
     const TYPE: u8 = 1;
-    const LOCATION: u8 = 1 << 1;
-    const DART: u8 = 1 << 2;
-    const ACTION: u8 = 1 << 3;
-    const MANIFEST: u8 = 1 << 4;
-    // A name with its value.
-    const IS_DART: u8 = 1 << 5;
-    const IS_ACTION: u8 = 1 << 6;
-    const IN_MANIFEST: u8 = 1 << 7;
+    const DART: u8 = 1 << 1;
+    const ACTION: u8 = 1 << 2;
+    // The name with a value.
+    const IS_DART: u8 = 1 << 3;
+    const IS_ACTION: u8 = 1 << 4;
 
     pub fn origin(found: &Mentions<Self>) -> Origin {
-        let has = |bit| found.0 & bit != 0;
-        if has(Self::IS_ACTION) {
+        if found.0 & Self::IS_ACTION != 0 {
             Origin::CiStep
-        } else if has(Self::IS_DART) && has(Self::IN_MANIFEST) {
+        } else if found.0 & Self::IS_DART != 0 {
             Origin::Project
         } else {
             Origin::Other
@@ -449,23 +445,18 @@ impl Pattern for SyftProperties {
     fn matches(text: &str) -> u8 {
         match text {
             "syft:package:metadataType" => Self::TYPE,
-            "syft:location:0:path" => Self::LOCATION,
             "dart-pubspec" => Self::DART,
             "github-actions-use-statement" => Self::ACTION,
-            "/pubspec.yaml" => Self::MANIFEST,
             _ => 0,
         }
     }
 
     fn object(values: u8) -> u8 {
-        let pairs = [
-            (Self::TYPE | Self::DART, Self::IS_DART),
-            (Self::TYPE | Self::ACTION, Self::IS_ACTION),
-            (Self::LOCATION | Self::MANIFEST, Self::IN_MANIFEST),
-        ];
-        (pairs.iter())
-            .filter(|(pair, _)| values & pair == *pair)
-            .fold(0, |bits, (_, bit)| bits | bit)
+        let is = |value, bit| {
+            let pair = Self::TYPE | value;
+            if values & pair == pair { bit } else { 0 }
+        };
+        is(Self::DART, Self::IS_DART) | is(Self::ACTION, Self::IS_ACTION)
     }
 }
 
@@ -484,12 +475,16 @@ impl SyftSourceInfo {
 
 impl Pattern for SyftSourceInfo {
     fn matches(text: &str) -> u8 {
-        const ACTION: &str =
-            "acquired package info from GitHub Actions workflow file or composite action file: ";
-        if text == "acquired package info from pubspec manifest: /pubspec.yaml" {
+        let Some(info) = text.strip_prefix("acquired package info from ") else {
+            return 0;
+        };
+        // Also written for a `pubspec.lock`.
+        let is_manifest = |files: &str| files.split(", ").all(|f| f.ends_with("/pubspec.yaml"));
+        if (info.strip_prefix("pubspec manifest: ")).is_some_and(is_manifest) {
             1
         } else {
-            u8::from(text.starts_with(ACTION)) * 2
+            u8::from(info.starts_with("GitHub Actions workflow file or composite action file: "))
+                * 2
         }
     }
 }
