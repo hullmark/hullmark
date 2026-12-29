@@ -116,7 +116,7 @@ jobs:
           # The same project as the musl that Rust links; Rust ships no copy.
           if [[ "$TARGET" == *linux-musl ]]; then args+=(--musl-copyright /usr/share/doc/musl/copyright); fi
           "$python" -I .github/scripts/third_party_licenses.py "${args[@]}"
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         if: ${{ !contains(matrix.target, 'windows') }}
         with:
           tool: cargo-auditable@0.7.7,cargo-audit@0.23.0
@@ -230,7 +230,7 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         run: rustup toolchain install && rustup show
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-cyclonedx@0.5.10
           fallback: none
