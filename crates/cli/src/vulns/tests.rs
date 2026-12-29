@@ -451,7 +451,7 @@ fn no_output_shows_a_password_or_a_local_path() {
     }
     for format in ["table", "markdown", "sarif", "json"] {
         let fake = Fake::new();
-        let batch = br#"{"results":[{"vulns":[{"id":"GHSA-35jh-r3h4-6jhm"}]}]}"#;
+        let batch = br#"{"results":[{"vulns":[{"id":"GHSA-35jh-r3h4-6jhm"}]},{}]}"#;
         (fake.replies.lock().unwrap()).insert(QUERYBATCH_URL.to_owned(), (200, batch.to_vec()));
         let argv = ["hullmark", "vulns", "x.json", "--format", format];
         let out = check_argv(fake, &argv, &path);
@@ -470,7 +470,7 @@ fn no_output_shows_a_password_or_a_local_path() {
                 "not checked: pnpm - no package URL",
                 "not checked: nopurl - no package URL",
                 "not checked: pkg:npm/noversion - ",
-                "not checked: pkg:npm/version - the name or version looks like",
+                "not checked: pkg:npm/version - the name or version is not that",
             ] {
                 assert!(shown.contains(line), "{line}: {shown}");
             }

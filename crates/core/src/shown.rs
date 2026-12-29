@@ -10,7 +10,7 @@
 
 use std::net::Ipv4Addr;
 
-use crate::osv::names::{is_host, is_plain, is_published_name};
+use crate::osv::names::{is_host, is_plain, is_published_name, starts_like_version};
 use crate::purl::Purl;
 use crate::sbom::{Ecosystem, MAX_FIELD_LEN, is_unknown_version};
 use crate::text::snippet;
@@ -113,8 +113,8 @@ fn repeats_purl(name: &str, purl: &Purl) -> bool {
 
 /// How to refer to a component: its package URL without qualifiers and
 /// subpath, else its name and, if known, version. The version is left out if
-/// it can hold a path or an address, and so is the package URL if its name
-/// can.
+/// it can hold a path, an address or a token, and so is the package URL if its
+/// name can.
 pub(crate) fn label(name: &str, version: Option<&str>, purl: Option<&Purl>) -> String {
     let shown = shown_name(name);
     let Some(purl) = purl else {
@@ -124,14 +124,30 @@ pub(crate) fn label(name: &str, version: Option<&str>, purl: Option<&Purl>) -> S
             None => shown.to_owned(),
         };
     };
-    if !is_published_name(purl, &Ecosystem::from_purl_type(purl.ty())) {
+    let ecosystem = Ecosystem::from_purl_type(purl.ty());
+    if !is_published_name(purl, &ecosystem) {
         return component_name(name, Some(purl)).to_owned();
     }
-    if purl.version().is_none_or(|v| shown_version(v).is_some()) {
+    if purl
+        .version()
+        .is_none_or(|v| version_for(v, purl).is_some())
+    {
         return without_qualifiers(purl);
     }
     Purl::new(purl.ty(), purl.namespace(), purl.name(), None, [], None)
         .map_or_else(|_| shown.to_owned(), |purl| purl.to_string())
+}
+
+/// [`shown_version`] of a component with the package URL `purl`, or `None` if
+/// the start of `version` makes it look like a token (see
+/// [`starts_like_version`]). Placeholders and Go's `(devel)` do not.
+pub(crate) fn version_for<'a>(version: &'a str, purl: &Purl) -> Option<&'a str> {
+    let ecosystem = Ecosystem::from_purl_type(purl.ty());
+    let starts_well = ecosystem.osv_name().is_none()
+        || is_unknown_version(version)
+        || ecosystem == Ecosystem::Go
+        || starts_like_version(version, &ecosystem);
+    shown_version(version).filter(|_| starts_well)
 }
 
 /// The canonical form of `purl` without qualifiers and subpath.
@@ -511,6 +527,11 @@ mod tests {
                 "pkg:npm/lib",
             ),
             ("pkg:npm/lib@1.0.0%3Ftoken=s3cretpw", "pkg:npm/lib"),
+            ("pkg:npm/lib@ghp_s3cretpw", "pkg:npm/lib"),
+            ("pkg:cargo/lib@s3cretpw", "pkg:cargo/lib"),
+            ("pkg:npm/lib@UNKNOWN", "pkg:npm/lib@UNKNOWN"),
+            ("pkg:pypi/keystone@folsom-1", "pkg:pypi/keystone@folsom-1"),
+            ("pkg:golang/std@(devel)", "pkg:golang/std@%28devel%29"),
             ("pkg:github/a/b@feature%2Fsomeone", "pkg:github/a/b"),
             ("pkg:oci/debian@sha256:244fd4%2Fx", "pkg:oci/debian"),
             (

@@ -46,7 +46,7 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
   - the product the SBOM describes. In an SBOM that Syft made for a directory, this is also the Dart or Flutter project whose `pubspec.yaml` lies at the top of that directory;
   - no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does a Go version without a number, such as `devel`);
   - an npm package with the version `0.0.0-use.local`. Yarn gives this version to local packages, from a workspace or a `link:`; OSV would treat it as a very old version of the published package and report vulnerabilities that your copy may not have;
-  - a package URL whose name or version looks like a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address, not a published package. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
+  - a package URL whose name or version is not that of a published package, for example a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL, a Git address, or for npm and Cargo a version that does not start with a digit (`latest`). It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
   - a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
   - a package URL that OSV rejected. The other components are still checked;
   - a package type that Hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`) and others. OSV may have records for them;

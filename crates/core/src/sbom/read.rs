@@ -14,7 +14,7 @@ use super::{Component, Ecosystem, Hash, HashAlgorithm, Origin, Sbom, SbomFormat,
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited};
 use crate::purl::{Purl, PurlError};
-use crate::shown::{quoted_name, shown_version};
+use crate::shown::{quoted_name, version_for};
 use crate::text::snippet;
 
 /// Default maximum size of an SBOM document in bytes (50 MiB).
@@ -784,7 +784,7 @@ impl Builder {
                 && !purl.same_version(&version)
                 && !super::is_unknown_version(&version)
             {
-                let shown = (shown_version(&version), shown_version(purl_version));
+                let shown = (version_for(&version, purl), version_for(purl_version, purl));
                 self.warn(match shown {
                     (Some(version), Some(purl_version)) => format!(
                         "component `{label}`: version `{}` differs from the package URL version `{}`",

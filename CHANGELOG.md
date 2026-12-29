@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- `vulns` no longer sends OSV a version that cannot be one of a published package because of how it starts, such as a token in `pkg:npm/lib@ghp_...`. Versions must start with a digit for npm, Cargo, NuGet, RubyGems, Pub and Hex, with a digit or `v` and a digit for Swift, and for Composer also with `dev-`. Such components are listed as not checked, and the table, Markdown, SARIF and warnings leave out the version.
 
 ## [0.1.0] - 2026-12-29
 

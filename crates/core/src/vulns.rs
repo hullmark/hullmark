@@ -370,7 +370,7 @@ pub fn reason_text(reason: SkipReason) -> &'static str {
         SkipReason::NoVersion => "the package URL has no known version",
         SkipReason::LocalPackage => "a local Yarn package, version 0.0.0-use.local",
         SkipReason::NotPublished => {
-            "the name or version looks like a local path or a URL, not a published package"
+            "the name or version is not that of a published package, for example a local path or a URL"
         }
         SkipReason::NoNamespace => "a Swift package URL without the repository",
         SkipReason::Rejected => "OSV rejected the package URL",

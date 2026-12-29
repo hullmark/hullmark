@@ -186,14 +186,31 @@ pub(crate) fn is_published_name(purl: &Purl, ecosystem: &Ecosystem) -> bool {
 /// Whether `version` can be the version of a published package.
 #[cfg(feature = "net")]
 fn is_published_version(version: &str, ecosystem: &Ecosystem) -> bool {
-    // Maven has a few versions such as `.1` and `-SNAPSHOT`.
-    let number = match ecosystem {
-        Ecosystem::Maven => version.strip_prefix(['.', '-']).unwrap_or(version),
-        _ => version,
-    };
-    version.len() <= MAX_PART_LEN
-        && number.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && is_plain(version)
+    version.len() <= MAX_PART_LEN && starts_like_version(version, ecosystem) && is_plain(version)
+}
+
+/// Whether `version` starts like a published version of `ecosystem`. Where
+/// all of them start with a number, other text can be a token that an SBOM
+/// tool took from an address (`pkg:npm/lib@ghp_...`). PyPI and Maven have
+/// versions such as `folsom-1` and `r239`.
+pub(crate) fn starts_like_version(version: &str, ecosystem: &Ecosystem) -> bool {
+    let is_number = |text: &str| text.starts_with(|c: char| c.is_ascii_digit());
+    let is_tag = || is_number(version.strip_prefix(['v', 'V']).unwrap_or(version));
+    match ecosystem {
+        Ecosystem::Cargo
+        | Ecosystem::Npm
+        | Ecosystem::NuGet
+        | Ecosystem::RubyGems
+        | Ecosystem::Pub
+        | Ecosystem::Hex => is_number(version),
+        Ecosystem::SwiftPM => is_tag(),
+        // `dev-main` is a branch.
+        Ecosystem::Packagist => is_tag() || version.starts_with("dev-"),
+        // Maven has a few versions such as `.1` and `-SNAPSHOT`.
+        Ecosystem::Maven => (version.strip_prefix(['.', '-']).unwrap_or(version))
+            .starts_with(|c: char| c.is_ascii_alphanumeric()),
+        _ => version.starts_with(|c: char| c.is_ascii_alphanumeric()),
+    }
 }
 
 /// Whether `part` has only ASCII letters, digits and `.-_+~!` (`~user` on
