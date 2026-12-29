@@ -18,7 +18,7 @@ wrote 3 components to sbom.cdx.json
 $ hullmark sbom inspect sbom.cdx.json
 Format:                CycloneDX 1.7
 Components:            3
-Direct dependencies:   2
+Direct dependencies:   2 (estimated from the dependency graph)
 Without a package URL: 0
 Without a version:     0
 Without a license:     1
@@ -123,7 +123,7 @@ hint: pass the path of a CycloneDX or SPDX JSON file
 
 These options control the lookups:
 
-- **`--offline`**: no requests, only cached data of any age. Missing OSV data is an error (exit code 3). A missing KEV catalog is only a warning, except with `--fail-on kev`: then the exit code is 3 if OSV has records for the SBOM and no other threshold is reached.
+- **`--offline`**: no requests, only cached data of any age, with a warning if it is 24 hours old or older. Missing OSV data is an error (exit code 3). A missing KEV catalog is only a warning, except with `--fail-on kev`: then the exit code is 3 if OSV has records for the SBOM and no other threshold is reached.
 - **`--cache-dir PATH`**: where responses are cached (default: the system cache directory). Without `--offline`, they are fetched again after 24 hours.
 - **`--no-cache`**: ask the services on every run. It cannot be combined with `--cache-dir` or `--offline`.
 

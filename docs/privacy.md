@@ -104,7 +104,7 @@ For OSV, the cache key of a `querybatch` request is the hash of its body, that i
 
 ## Offline mode
 
-With `--offline` (or `offline = true` in `hullmark.toml`), Hullmark sends no request at all and uses only the cache. A command that uses cached data in offline mode prints a warning with the age of the data and where offline mode and the cache directory came from, for example `warning: using cached data from api.osv.dev that is 30 hours old (offline mode from hullmark.toml; cache directory from --cache-dir)`; data of any age is used. If OSV data is missing from the cache, the command stops with an error (exit code 3) instead of silently reporting fewer results. Without a cached KEV catalog, `vulns` shows the results without KEV flags, with a warning. Offline mode does not create the cache directory.
+With `--offline` (or `offline = true` in `hullmark.toml`), Hullmark sends no request at all and uses only the cache. A command that uses cached data in offline mode prints the age of the data and where offline mode and the cache directory came from, for example `warning: using cached data from api.osv.dev that is 30 hours old (offline mode from hullmark.toml; cache directory from --cache-dir)`. If the data is less than 24 hours old, this is a note instead of a warning, and `--quiet` hides it. Data of any age is used. If OSV data is missing from the cache, the command stops with an error (exit code 3) instead of silently reporting fewer results. Without a cached KEV catalog, `vulns` shows the results without KEV flags, with a warning. Offline mode does not create the cache directory.
 
 ## Vulnerability data
 

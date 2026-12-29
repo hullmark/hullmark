@@ -40,7 +40,7 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 
 - **Rows** are sorted by severity (critical first, `unknown` last), then by vulnerability ID and package URL, so the same data always gives the same output.
 - **Version** is the version in the package URL, which was looked up. If the SBOM states another version for the component, a warning says so, and JSON has both.
-- **Aliases** are other IDs of the same record, such as CVE IDs. Records that are aliases of each other (for example a GitHub and a PyPI advisory for one CVE) are not merged yet: each is its own row and is counted on its own, and the summary says "OSV records", not vulnerabilities. In all 0.1.x versions, an entry of `findings` in JSON and a SARIF result, with its `ruleId` and fingerprint, stand for one OSV record.
+- **Aliases** are other IDs of the same record. The table and Markdown show at most two CVE IDs, those in the KEV catalog first, or one other ID if there is no CVE ID. `+16` after them means that the record has 16 more, which JSON lists. Records that are aliases of each other (for example a GitHub and a PyPI advisory for one CVE) are not merged yet: each is its own row and is counted on its own, and the summary says "OSV records", not vulnerabilities. In all 0.1.x versions, an entry of `findings` in JSON and a SARIF result, with its `ruleId` and fingerprint, stand for one OSV record.
 - **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name (for NuGet without regard to case). `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
 - **Not checked** lists the components that were not looked up, with the reason:
   - the product the SBOM describes;
@@ -50,7 +50,7 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
   - a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
   - a package URL that OSV rejected. The other components are still checked;
   - a package type that Hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`) and others. OSV may have records for them;
-  - a package type OSV does not cover (CocoaPods).
+  - a package type OSV does not cover (CocoaPods). A subspec such as `AFNetworking/NSURLSession` is shown under the package URL of its pod.
 
   Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.
 
@@ -166,7 +166,7 @@ Warnings go to standard error, also with `--quiet`:
 - for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file);
 - components that were not checked, with the count per reason (the product alone gives no warning);
 - values OSV sent that were dropped;
-- the age of cached data in offline mode;
+- in offline mode, the age of cached data that is 24 hours old or older. More recent data gives only a note, which `--quiet` hides and no report contains;
 - the first problem with the cache;
 - problems in the KEV catalog, and an unavailable catalog;
 - with `--fail-on`, records of unknown severity that no threshold counts, and a KEV threshold that could not be checked.

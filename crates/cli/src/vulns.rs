@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use hullmark_core::kev;
-use hullmark_core::net::{CACHE_PROBLEM, Client, cache_warnings};
+use hullmark_core::net::{CACHE_PROBLEM, Client, RECENT_CACHE, cache_warnings};
 use hullmark_core::osv::{self, Options, SkipReason};
 use hullmark_core::purl::Purl;
 use hullmark_core::sbom::Sbom;
@@ -30,6 +30,9 @@ use crate::syft;
 /// Lines per reason in the list of components that were not checked; the
 /// product is always listed in full, JSON lists everything.
 const NOT_CHECKED_SHOWN: usize = 5;
+
+/// Most CVE IDs per row in the `Aliases` column.
+const ALIASES_SHOWN: usize = 2;
 
 /// Most bytes of a table with aligned columns. One very long cell, such as
 /// the names of thousands of components with the same package URL, would
@@ -181,9 +184,18 @@ fn check(
     // Warnings about the KEV catalog are part of the report, like those
     // about OSV.
     result.warnings.extend(warnings);
-    let mut stderr: Vec<String> = (result.warnings.iter())
-        .map(|w| format!("warning: {}", escape_for_log_line(w)))
-        .collect();
+    let quiet = settings.verbosity == Verbosity::Quiet;
+    let mut stderr: Vec<String> = Vec::new();
+    // A run online uses recent data too, and says nothing: only a note, and
+    // not part of the report.
+    result.warnings.retain(|w| {
+        let recent = w.starts_with(RECENT_CACHE);
+        if recent && !quiet {
+            stderr.push(format!("note: {}", escape_for_log_line(w)));
+        }
+        !recent
+    });
+    stderr.extend((result.warnings.iter()).map(|w| format!("warning: {}", escape_for_log_line(w))));
     result.add_sbom_warnings(sbom_warnings);
     let t = &result.summary;
     // The product itself is expected not to be checked: it is listed in
@@ -204,7 +216,6 @@ fn check(
         OutputFormat::Sarif => result.to_sarif(&artifact_uri(&args.target)),
     };
     let fail_on: Vec<FailOn> = args.fail_on.iter().map(|f| FailOn::from(*f)).collect();
-    let quiet = settings.verbosity == Verbosity::Quiet;
     if !quiet && matches!(settings.format, OutputFormat::Json | OutputFormat::Sarif) {
         stderr.push(format!("summary: {}", result.summary_line()));
     }
@@ -370,6 +381,25 @@ pub(crate) fn id_cell(m: &Match) -> String {
     }
 }
 
+/// The aliases to show, and ` +N` for the N others: at most two CVE IDs,
+/// those in the KEV catalog first, or the first alias if none is a CVE ID.
+/// Some records have dozens of aliases (`BIT-*`); JSON lists them all.
+pub(crate) fn aliases(m: &Match) -> (Vec<&str>, String) {
+    let is_cve = |id: &&str| (id.get(..4)).is_some_and(|p| p.eq_ignore_ascii_case("CVE-"));
+    let all = || m.aliases.iter().map(String::as_str);
+    let mut shown: Vec<&str> = all().filter(is_cve).collect();
+    shown.sort_by_key(|id| !m.known_exploited.cve_ids.iter().any(|cve| cve == id));
+    shown.truncate(ALIASES_SHOWN);
+    if shown.is_empty() {
+        shown.extend(all().next());
+    }
+    let rest = match m.aliases.len() - shown.len() {
+        0 => String::new(),
+        rest => format!(" +{rest}"),
+    };
+    (shown, rest)
+}
+
 /// The components that were not checked for one reason.
 pub(crate) struct NotCheckedGroup {
     pub(crate) reason: &'static str,
@@ -452,11 +482,12 @@ fn table(report: &VulnReport) -> String {
     let mut rows = vec![header];
     for m in &report.findings {
         let (names, versions) = names_and_versions(m);
+        let (aliases, more_aliases) = aliases(m);
         rows.push([
             list(names, escape_for_log_line),
             list(versions.iter().map(String::as_str), escape_for_log_line),
             id_cell(m),
-            list(m.aliases.iter().map(String::as_str), str::to_owned),
+            list(aliases, str::to_owned) + &more_aliases,
             severity_cell(m),
             kev_cell(m).to_owned(),
             list(
