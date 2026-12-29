@@ -17,7 +17,9 @@ use hullmark_core::osv::{
 };
 use hullmark_core::purl::Purl;
 use hullmark_core::sbom::{Component, Product, Sbom};
+use hullmark_core::vulns::{Kev, Level, VulnReport};
 use hullmark_core::{Error, shown_name};
+use serde_json::Value;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/http/osv");
 const INJECTION: &str = "GHSA-35jh-r3h4-6jhm";
@@ -964,17 +966,54 @@ fn offline_go_lookup_keeps_the_v_and_the_case() {
     let online = Fake::default();
     let id = ["GHSA-xg2h-wx96-xgxr".to_owned()];
     online
-        .batch(reply(200, batch_json(&[(&id, None)])))
+        .batch(reply(200, batch_json(&[(&id, None), (&[], None)])))
         .minimal_records(&id);
     run(&online.client(false).with_cache(cache()), go()).unwrap();
-    assert!(
-        online.batch_bodies()[0].contains(r#""pkg:golang/github.com/Masterminds/goutils@v1.1.0""#)
-    );
+    let asked = r#"{"package":{"ecosystem":"Go","name":"github.com/Masterminds/goutils"},"version":"v1.1.0"}"#;
+    assert!(online.batch_bodies()[0].contains(asked));
 
     let offline = Fake::default();
     let report = run(&offline.client(true).with_cache(cache()), go()).unwrap();
     assert!(offline.sent().is_empty());
     assert_eq!(report.findings[0].vulnerability.id, id[0]);
+}
+
+/// OSV finds a Go module whose name has capitals only by name, not by package
+/// URL. The answers were recorded from the live service.
+#[test]
+fn go_modules_with_capitals_are_found() {
+    let ids = ["GHSA-6635-c626-vj4r", "GO-2022-0414"];
+    let recorded = |name: &str| fixture(&format!("go-capitals/{name}.json"));
+    let fake = Fake::default();
+    fake.batch(reply(200, recorded("querybatch")));
+    for id in ids {
+        fake.record(id, reply(200, recorded(id)));
+    }
+    let purl = "pkg:golang/github.com/Masterminds/vcs@v1.13.1";
+    let sbom = sbom(vec![component(purl)]);
+    let report = osv::query(&fake.client(false), &sbom, &Options::default()).unwrap();
+    let request = String::from_utf8(recorded("querybatch.request")).unwrap();
+    assert_eq!(fake.batch_bodies(), [request.trim_end()]);
+
+    let report = VulnReport::build(&sbom, &report, Kev::Unavailable("not used")).unwrap();
+    let shown: Vec<_> = (report.findings.iter())
+        .map(|f| {
+            (
+                f.id.as_str(),
+                f.purl.as_str(),
+                f.severity.level,
+                f.fixed_versions.concat(),
+            )
+        })
+        .collect();
+    let row = |id, level, fixed: &str| (id, purl, level, fixed.to_owned());
+    assert_eq!(
+        shown,
+        [
+            row(ids[0], Level::Critical, "1.13.2"),
+            row(ids[1], Level::Unknown, "1.13.3")
+        ]
+    );
 }
 
 #[test]
@@ -1094,7 +1133,8 @@ fn local_paths_and_addresses_are_never_sent() {
     );
 }
 
-/// The purls in the request for `purl`, which the report shows as it is.
+/// What the request for `purl` asks about, which the report shows as it is:
+/// purls, or `<ecosystem> <name> <version>`.
 #[allow(clippy::unwrap_used)] // test helper
 fn sent_for(purl: &str) -> Vec<String> {
     let one = sbom(vec![component(purl)]);
@@ -1111,9 +1151,17 @@ fn sent_for(purl: &str) -> Vec<String> {
             } else {
                 assert_eq!(shown, purl);
             }
-            let body = fake.batch_bodies().concat();
-            return (body.split(r#"{"purl":""#).skip(1))
-                .map(|rest| rest.split('"').next().unwrap().to_owned())
+            let body: Value = serde_json::from_str(&fake.batch_bodies().concat()).unwrap();
+            return (body["queries"].as_array().unwrap().iter())
+                .map(|query| {
+                    let package = &query["package"];
+                    if let Some(purl) = package["purl"].as_str() {
+                        return purl.to_owned();
+                    }
+                    [&package["ecosystem"], &package["name"], &query["version"]]
+                        .map(|field| field.as_str().unwrap())
+                        .join(" ")
+                })
                 .collect();
         }
     }
@@ -1123,50 +1171,54 @@ fn sent_for(purl: &str) -> Vec<String> {
 #[test]
 fn names_are_sent_the_way_osv_has_them() {
     for (purl, expected) in [
-        ("pkg:golang/std@1.20.1", &["pkg:golang/stdlib@1.20.1"][..]),
-        ("pkg:golang/std@go1.20.1", &["pkg:golang/stdlib@1.20.1"]),
-        ("pkg:golang/stdlib@v1.20.1", &["pkg:golang/stdlib@1.20.1"]),
+        ("pkg:golang/std@1.20.1", &["Go stdlib 1.20.1"][..]),
+        ("pkg:golang/std@go1.20.1", &["Go stdlib 1.20.1"]),
+        ("pkg:golang/stdlib@v1.20.1", &["Go stdlib 1.20.1"]),
         (
             "pkg:golang/stdlib@1.22.5%20X:boringcrypto",
-            &["pkg:golang/stdlib@1.22.5"],
+            &["Go stdlib 1.22.5"],
         ),
         (
             "pkg:golang/std@1.22%20%2Fopt%2Fsomeone",
-            &["pkg:golang/stdlib@1.22"],
+            &["Go stdlib 1.22"],
         ),
         (
             "pkg:golang/stdlib@1.21.13%20%28Red%20Hat%201.21.13-4.el9_4%29",
-            &["pkg:golang/stdlib@1.21.13"],
+            &["Go stdlib 1.21.13"],
         ),
         (
             "pkg:golang/stdlib@1.22.0-google-v5",
-            &["pkg:golang/stdlib@1.22.0-google-v5"],
+            &["Go stdlib 1.22.0-google-v5"],
         ),
         (
             "pkg:golang/stdlib@go1.21.0-goexp",
-            &["pkg:golang/stdlib@1.21.0-goexp"],
+            &["Go stdlib 1.21.0-goexp"],
         ),
         (
             "pkg:golang/toolchain@go1.21.3-X:a",
-            &["pkg:golang/toolchain@1.21.3"],
+            &["Go toolchain 1.21.3"],
         ),
         (
             "pkg:golang/toolchain@v0.0.1-go1.21.0.linux-amd64",
-            &["pkg:golang/toolchain@1.21.0"],
+            &["Go toolchain 1.21.0"],
         ),
         (
             "pkg:golang/toolchain@v0.0.1-go1.21rc2.linux-amd64",
-            &["pkg:golang/toolchain@1.21rc2"],
+            &["Go toolchain 1.21rc2"],
         ),
-        (
-            "pkg:golang/gioui.org@v0.1.0",
-            &["pkg:golang/gioui.org@v0.1.0"],
-        ),
+        ("pkg:golang/gioui.org@v0.1.0", &["Go gioui.org v0.1.0"]),
         (
             "pkg:swift/github.com/apple/swift-nio.git@2.29.0",
             &["pkg:swift/github.com/apple/swift-nio@2.29.0"],
         ),
         // OSV compares with case, and has records in either spelling.
+        (
+            "pkg:golang/github.com/Sirupsen/logrus@v1.4.0",
+            &[
+                "Go github.com/Sirupsen/logrus v1.4.0",
+                "Go github.com/sirupsen/logrus v1.4.0",
+            ],
+        ),
         (
             "pkg:swift/github.com/weichsel/ZIPFoundation@0.9.16",
             &[
@@ -1191,12 +1243,6 @@ fn names_are_sent_the_way_osv_has_them() {
 #[test]
 fn published_names_are_sent_as_they_are() {
     for purl in [
-        "pkg:golang/k8s.io/api@v0.29.0",
-        "pkg:golang/gopkg.in/yaml.v3@v3.0.1",
-        "pkg:golang/git.sr.ht/~sircmpwn/getopt@v1.0.0",
-        "pkg:golang/github.com/docker/docker@v24.0.7%2Bincompatible",
-        "pkg:golang/golang.org/x/net@v0.0.0-20210226172049-e18ecbb05110",
-        "pkg:golang/github.com/Azure/go-autorest/autorest/adal@v0.9.5",
         "pkg:npm/%40babel/core@7.0.0-beta.1%2Bbuild.5",
         "pkg:npm/lodash.merge@4.6.2",
         "pkg:npm/_@1.0.0",
@@ -1220,6 +1266,22 @@ fn published_names_are_sent_as_they_are() {
         "pkg:swift/git.corp.example/team/lib@1.0.0",
     ] {
         assert_eq!(sent_for(purl), [purl]);
+    }
+}
+
+#[test]
+fn go_modules_are_asked_for_by_name() {
+    for (name, version) in [
+        ("k8s.io/api", "v0.29.0"),
+        ("gopkg.in/yaml.v3", "v3.0.1"),
+        ("git.sr.ht/~sircmpwn/getopt", "v1.0.0"),
+        ("github.com/docker/docker", "v24.0.7+incompatible"),
+        ("golang.org/x/net", "v0.0.0-20210226172049-e18ecbb05110"),
+        ("github.com/golang-jwt/jwt/v4", "v4.4.1"),
+        ("github.com/golang-jwt/jwt/v4", "4.4.1"),
+    ] {
+        let purl = format!("pkg:golang/{name}@{}", version.replace('+', "%2B"));
+        assert_eq!(sent_for(&purl), [format!("Go {name} {version}")]);
     }
 }
 
@@ -1614,7 +1676,8 @@ fn live_lodash_lookup() {
 }
 
 /// Every purl type with an OSV ecosystem is accepted in one batch, and
-/// known vulnerable versions are found, including Go versions with `v`.
+/// known vulnerable versions are found, including Go versions with `v` and
+/// Go names with capitals.
 #[test]
 #[ignore = "needs network access to api.osv.dev"]
 fn live_ecosystems() {
@@ -1623,6 +1686,10 @@ fn live_ecosystems() {
         "pkg:composer/symfony/http-kernel@4.0.0",
         "pkg:gem/rack@2.0.0",
         "pkg:golang/github.com/gin-gonic/gin@v1.6.0",
+        "pkg:golang/github.com/Masterminds/vcs@v1.13.1",
+        // The record has the name in lowercase.
+        "pkg:golang/github.com/Sirupsen/logrus@v1.4.0",
+        "pkg:golang/stdlib@go1.20.1",
         "pkg:hex/plug@1.0.0",
         "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1?type=jar",
         "pkg:npm/%40babel/traverse@7.22.0",

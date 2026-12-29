@@ -8,7 +8,7 @@ hullmark vulns PATH [--fail-on LEVEL]... [--max-size MIB] [--format table|json|m
 
 `PATH` is a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM file, or a directory. For a directory, an SBOM is generated with Syft first, exactly as [`sbom generate`](sbom.md#sbom-generate) does (Syft must be installed; it is never downloaded). Dependencies that Syft does not find are not checked: see [What the SBOM may miss](sbom.md#what-the-sbom-may-miss).
 
-What is sent over the network, and what never is, is described in [privacy](../privacy.md): the package URLs of the components go to OSV, and the KEV catalog is downloaded as a whole. Both go through the cache, so `--offline` works with the data of an earlier run of the same SBOM.
+What is sent over the network, and what never is, is described in [privacy](../privacy.md): the package URLs of the components (for Go modules the name and version) go to OSV, and the KEV catalog is downloaded as a whole. Both go through the cache, so `--offline` works with the data of an earlier run of the same SBOM.
 
 ## Output
 
@@ -41,7 +41,7 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 - **Rows** are sorted by severity (critical first, `unknown` last), then by vulnerability ID and package URL, so the same data always gives the same output.
 - **Version** is the version in the package URL, which was looked up. If the SBOM states another version for the component, a warning says so, and JSON has both.
 - **Aliases** are other IDs of the same record. The table and Markdown show at most two CVE IDs, those in the KEV catalog first, or one other ID if there is no CVE ID. `+16` after them means that the record has 16 more, which JSON lists. Records that are aliases of each other (for example a GitHub and a PyPI advisory for one CVE) are not merged yet: each is its own row and is counted on its own, and the summary says "OSV records", not vulnerabilities. In all 0.1.x versions, an entry of `findings` in JSON and a SARIF result, with its `ruleId` and fingerprint, stand for one OSV record.
-- **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name (for NuGet without regard to case). `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
+- **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name (for NuGet and Cargo without regard to case, for Cargo also with `-` equal to `_`). `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
 - **Not checked** lists the components that were not looked up, with the reason:
   - the product the SBOM describes;
   - no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does a Go version without a number, such as `devel`);
@@ -125,6 +125,12 @@ Other records without a valid CVSS v3 vector have the level `unknown`; the table
 - records with **only a CVSS v4 vector**, as in some newer advisories: Hullmark does not compute v4 scores yet. If a later version does, these records will get a level and can then reach `--fail-on critical`, `high` or `medium`.
 
 `--fail-on critical`, `high` and `medium` do not catch these records; [`--fail-on unknown`](#--fail-on-and-exit-codes) does. Other severity entries in OSV records (such as Ubuntu's) are not used.
+
+## Names with capitals
+
+OSV compares the names of Go modules and Swift packages with regard to case. If the OSV record has capitals that the name in the SBOM lacks (`github.com/masterminds/vcs` instead of `github.com/Masterminds/vcs`), OSV does not find it, and Hullmark reports no vulnerability. Some SBOM tools write Go names in lowercase because the package URL specification asks for it. Check that the SBOM has the module paths as they are in `go.mod`. A name with capitals is also looked up in lowercase (for Swift only on `github.com`).
+
+A few OSV records for Composer and Hex packages have capitals in the name although the registry has it in lowercase, such as `KnpLabs/knp-snappy`. Hullmark does not find these records.
 
 ## Known exploited (KEV)
 

@@ -122,13 +122,24 @@ Responses for `sbom/handwritten/vulns.cdx.json`, used by the tests of
 | `TEST-WITHDRAWN-0001.json` | a synthetic withdrawn record |
 | `TEST-HOSTILE-0001.json` | a synthetic record with HTML, Markdown links, CI workflow commands, escape sequences and line breaks in its summary, severity, fixed version and references |
 
+### `http/osv/go-capitals/`
+
+Responses of the live OSV API for `github.com/Masterminds/vcs` v1.13.1,
+recorded verbatim on 2026-12-29. OSV finds nothing for the package URL of this
+module, because it converts Go names in package URLs to lowercase.
+
+- `querybatch.request.json`: what Hullmark sends, by name, as it is and in
+  lowercase;
+- `querybatch.json`: the response;
+- `<id>.json`: `GET /v1/vulns/<id>` for both IDs in it.
+
 ## `http/osv/golden/`
 
 Responses of the live OSV API, recorded verbatim by
 `tests/golden/update.py` for the golden SBOMs (see
 `tests/golden/README.md` for the date):
 
-- `<project>.querybatch.request.json`: the package URLs sent;
+- `<project>.querybatch.request.json`: the packages asked about;
 - `<project>.querybatch.response.json`: the response, one result per query
   in the same order;
 - `vulns/<id>.json`: `GET /v1/vulns/<id>` for every ID in the responses.

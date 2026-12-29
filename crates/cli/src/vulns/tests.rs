@@ -991,23 +991,31 @@ struct Golden {
     vulns: PathBuf,
 }
 
-/// The package URLs in a `querybatch` request, in order.
+/// The package URLs a `querybatch` request asks about, in order. Go modules
+/// are asked for by name.
 fn purls_in(json: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = json;
-    while let Some(i) = rest.find("\"purl\"") {
-        rest = &rest[i + 6..];
-        let start = rest.find('"').unwrap() + 1;
-        let end = start + rest[start..].find('"').unwrap();
-        out.push(rest[start..end].to_owned());
-        rest = &rest[end..];
-    }
-    out
+    let field = |query: &str, key: &str| {
+        let (_, rest) = query.split_once(&format!("\"{key}\""))?;
+        Some(rest.split('"').nth(1).unwrap().to_owned())
+    };
+    (objects_in(json, "queries").iter())
+        .map(|query| {
+            field(query, "purl").unwrap_or_else(|| {
+                let (name, version) = (field(query, "name"), field(query, "version"));
+                let (name, version) = (name.unwrap(), version.unwrap());
+                let (namespace, name) = name.rsplit_once('/').unwrap();
+                Purl::new("golang", Some(namespace), name, Some(&version), [], None)
+                    .unwrap()
+                    .to_string()
+            })
+        })
+        .collect()
 }
 
-/// The objects of the `results` array of a `querybatch` response, as text.
-fn results_in(json: &str) -> Vec<String> {
-    let start = json.find("\"results\"").unwrap();
+/// The objects of the array `key` in a `querybatch` request or response, as
+/// text.
+fn objects_in(json: &str, key: &str) -> Vec<String> {
+    let start = json.find(&format!("\"{key}\"")).unwrap();
     let array = start + json[start..].find('[').unwrap() + 1;
     let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
     let mut out = Vec::new();
@@ -1043,7 +1051,10 @@ impl Golden {
         let read =
             |name: String| String::from_utf8(fixture(&format!("http/osv/golden/{name}"))).unwrap();
         let purls = purls_in(&read(format!("{project}.querybatch.request.json")));
-        let results = results_in(&read(format!("{project}.querybatch.response.json")));
+        let results = objects_in(
+            &read(format!("{project}.querybatch.response.json")),
+            "results",
+        );
         assert_eq!(purls.len(), results.len(), "{project}: recording");
         let results = (purls.into_iter().zip(results))
             .map(|(purl, result)| (Purl::parse(&purl).unwrap().to_string(), result))

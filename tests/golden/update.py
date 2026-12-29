@@ -6,7 +6,7 @@ tests/fixtures/sbom must be current, see tests/fixtures/generate_sboms.py):
     python3 -I tests/golden/update.py
 
 This is a manual step that uses the network: osv-scanner queries the OSV
-API, and this script sends the package URLs of the golden SBOMs to
+API, and this script sends the packages of the golden SBOMs to
 https://api.osv.dev (POST /v1/querybatch, GET /v1/vulns/{id}). Only public
 package names and versions from the fixtures are sent. CI never runs it.
 
@@ -18,7 +18,8 @@ For each project in GOLDEN:
    is reduced to ecosystem, package name, version and vulnerability IDs,
    sorted, and written to tests/golden/<project>.osv-scanner.json.
 2. The package URLs of tests/fixtures/sbom/<project>.cdx-1.6.json (without
-   qualifiers and subpath, sorted, without duplicates) are sent to
+   qualifiers and subpath, sorted, without duplicates; Go modules as
+   ecosystem, name and version) are sent to
    /v1/querybatch. The request and the response are written to
    tests/fixtures/http/osv/golden/<project>.querybatch.{request,response}.json.
 3. Every vulnerability ID from the responses is fetched with /v1/vulns/{id}
@@ -37,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -141,10 +143,23 @@ def request(url, body=None):
         return response.read()
 
 
+def query(purl):
+    """The query hullmark sends for `purl`: Go modules are asked for by name,
+    because OSV ignores the case of the name in a Go purl. (A name with
+    capitals is also asked for in lowercase; the projects have none.)"""
+    if not purl.startswith("pkg:golang/"):
+        return {"package": {"purl": purl}}
+    name, version = purl[len("pkg:golang/"):].rsplit("@", 1)
+    name, version = urllib.parse.unquote(name), urllib.parse.unquote(version)
+    if name != name.lower():
+        sys.exit(f"{purl}: names with capitals are not supported by this script")
+    return {"package": {"ecosystem": "Go", "name": name}, "version": version}
+
+
 def record(project):
     """The querybatch exchange for `project`: request body, response body
     and the IDs in the response. Nothing is written here."""
-    queries = [{"package": {"purl": purl}} for purl in sbom_purls(project)]
+    queries = [query(purl) for purl in sbom_purls(project)]
     body = (json.dumps({"queries": queries}, indent=2) + "\n").encode()
     response = request(QUERYBATCH_URL, body)
     results = json.loads(response).get("results") or []
