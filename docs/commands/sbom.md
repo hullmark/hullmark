@@ -5,6 +5,8 @@ Get a software bill of materials (SBOM) for your product and see what is in it.
 - `hullmark sbom generate` creates a CycloneDX JSON SBOM with [Syft](https://github.com/anchore/syft), if Syft is installed.
 - `hullmark sbom inspect` summarises an existing CycloneDX or SPDX JSON SBOM.
 
+[SBOM for the CRA](../guides/cra-sbom.md) explains what to generate, store and check.
+
 ## `sbom generate`
 
 ```text

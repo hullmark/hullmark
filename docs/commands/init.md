@@ -6,7 +6,7 @@ Create draft security policy files for your product:
 - `.well-known/security.txt`: the machine-readable contact file from [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116).
 - A "Support period" section for your README, printed to standard output.
 
-The EU Cyber Resilience Act (Regulation (EU) 2024/2847) expects manufacturers to have a coordinated vulnerability disclosure policy and to provide a contact address for reporting vulnerabilities (Annex I, Part II, points (5) and (6)). Article 13(19) asks them to state the end date of the support period, with at least the month and year, at the time of purchase, so the README section and `SECURITY.md` are only some of the places where it belongs. These drafts help you prepare those texts. They do not by themselves make a product meet the Regulation, and they are not legal advice: review and adapt every line before you publish.
+The EU Cyber Resilience Act (Regulation (EU) 2024/2847) expects manufacturers to have a coordinated vulnerability disclosure policy and to provide a contact address for reporting vulnerabilities (Annex I, Part II, points (5) and (6)). Article 13(19) asks them to state the end date of the support period, with at least the month and year, at the time of purchase, so the README section and `SECURITY.md` are only some of the places where it belongs. The [support period guide](../guides/cra-support-period.md) explains how to choose the date. These drafts help you prepare those texts. They do not by themselves make a product meet the Regulation, and they are not legal advice: review and adapt every line before you publish.
 
 ```text
 hullmark init [--dir DIR] [--contact URI] [--policy-url URL] [--canonical URL]

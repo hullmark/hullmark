@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Guides for small makers in `docs/guides/`: whether the CRA applies to an iOS or Android app, how to choose a support period, how to prepare for the 24-hour early warning, and what to do with an SBOM.
 
 ## [0.1.0] - 2026-12-29
 

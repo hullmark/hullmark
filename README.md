@@ -167,6 +167,7 @@ Hullmark puts an SBOM summary, a vulnerability check, security policy drafts and
 ## Documentation
 
 - [CRA FAQ](https://github.com/hullmark/hullmark/blob/main/docs/cra-faq.md): short answers for small makers, with references to the Regulation.
+- Guides: [CRA and mobile apps](https://github.com/hullmark/hullmark/blob/main/docs/guides/cra-ios-android-app.md), [support period](https://github.com/hullmark/hullmark/blob/main/docs/guides/cra-support-period.md), [24-hour early warning](https://github.com/hullmark/hullmark/blob/main/docs/guides/cra-24-hour-early-warning.md), [SBOM for the CRA](https://github.com/hullmark/hullmark/blob/main/docs/guides/cra-sbom.md).
 - [Using Hullmark in CI](https://github.com/hullmark/hullmark/blob/main/docs/ci.md): SBOMs, vulnerability checks, the readiness checklist, GitHub code scanning and caching.
 - [Releases and verifying downloads](https://github.com/hullmark/hullmark/blob/main/docs/releasing.md): what a release contains and how to check checksums and build provenance.
 - Commands: [`sbom`](https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md), [`vulns`](https://github.com/hullmark/hullmark/blob/main/docs/commands/vulns.md), [`init`](https://github.com/hullmark/hullmark/blob/main/docs/commands/init.md), [`check`](https://github.com/hullmark/hullmark/blob/main/docs/commands/check.md), [`deadlines`](https://github.com/hullmark/hullmark/blob/main/docs/commands/deadlines.md).

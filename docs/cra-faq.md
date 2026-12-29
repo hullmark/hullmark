@@ -12,6 +12,8 @@ Every answer names the articles, annexes or recitals of the Regulation it is bas
 
 The same references are attached to each item of the readiness checklist in [`rules/cra/`](../rules/cra/).
 
+Four questions have a longer guide with a checklist: [Does the CRA apply to my iOS or Android app?](guides/cra-ios-android-app.md), [How long must I provide security updates?](guides/cra-support-period.md), [Early warning within 24 hours](guides/cra-24-hour-early-warning.md) and [SBOM for the CRA](guides/cra-sbom.md).
+
 ## Questions
 
 1. [What is the Cyber Resilience Act?](#what-is-the-cyber-resilience-act)
