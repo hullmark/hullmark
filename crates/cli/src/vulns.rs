@@ -249,7 +249,9 @@ fn check(
         );
     }
     let exit = match verdict {
-        Verdict::Pass if !fail_on.is_empty() && result.dependencies_checked == 0 => {
+        Verdict::Pass | Verdict::KevUnavailable
+            if !fail_on.is_empty() && result.dependencies_checked == 0 =>
+        {
             Err(CliError::NothingChecked)
         }
         Verdict::Pass => Ok(Exit::Ok),
@@ -415,7 +417,7 @@ pub(crate) fn no_findings(report: &VulnReport) -> &'static str {
     match report.dependencies_checked {
         0 if report.summary.checked == 0 => "",
         0 => {
-            "No OSV record affects the Dart packages in the directory itself. None of their dependencies was checked.\n"
+            "No OSV record affects the local Dart packages. None of their dependencies was checked.\n"
         }
         1 if report.may_list_only_the_product => {
             "No OSV record affects the only package that was checked. If it is your own product, none of its dependencies was checked.\n"

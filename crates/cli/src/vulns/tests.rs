@@ -429,6 +429,12 @@ fn hostile_sbom_text_is_escaped_in_every_format() {
     assert!(out.stderr.iter().any(|l| l.starts_with("warning: 0 of 4")));
     let err = out.exit.unwrap_err();
     assert!(matches!(err, CliError::NothingChecked), "{err}");
+    // That comes first: trying again when the KEV catalog is there would not
+    // help.
+    let argv = ["hullmark", "vulns", "x.json", "--fail-on", "kev"];
+    let out = check_argv(Fake::new().kev(404, b""), &argv, &file);
+    let err = out.exit.unwrap_err();
+    assert!(matches!(err, CliError::NothingChecked), "{err}");
     assert_eq!(err.exit(), Exit::Usage);
 }
 

@@ -162,11 +162,12 @@ impl Sbom {
     /// Whether the SBOM of a directory lists only one package that can be a
     /// dependency ([`Sbom::may_be_dependency`]), without telling whether it is
     /// one or a project of its own: Syft lists an npm project itself like its
-    /// dependencies, for example.
+    /// dependencies, for example. Dart projects are marked ([`Origin`]), so
+    /// any other Dart package is a dependency.
     pub fn may_list_only_the_product(&self) -> bool {
         let mut packages = (self.components.iter()).filter(|c| self.may_be_dependency(c));
         let only = packages.next().filter(|_| packages.next().is_none());
-        self.of_directory && only.is_some_and(|c| c.purl.is_some())
+        self.of_directory && only.is_some_and(|c| c.purl.is_some() && c.ecosystem != Ecosystem::Pub)
     }
 
     /// Sorts components, and the licenses and hashes of each component,

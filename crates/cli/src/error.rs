@@ -116,7 +116,7 @@ impl fmt::Display for CliError {
                 f.write_str("--no-cache cannot be used together with --cache-dir")
             }
             Self::NothingChecked => f.write_str(
-                "nothing could be checked: no dependency in the SBOM was looked up (see the warning above), so --fail-on cannot be decided",
+                "no dependency in the SBOM could be checked (see the warning above), so --fail-on cannot be decided",
             ),
             Self::KevUnavailable => f.write_str(
                 "--fail-on kev cannot be checked: the CISA KEV catalog is unavailable (see the warning above), and no other threshold is reached",

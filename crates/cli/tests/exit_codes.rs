@@ -433,7 +433,7 @@ fn vulns_with_nothing_to_check_says_so() {
         "kev",
     ]);
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
-    assert!(stderr(&output).contains("nothing could be checked"));
+    assert!(stderr(&output).contains("no dependency in the SBOM could be checked"));
     let output = dir.run(&["vulns", "sbom.json", "--offline", "--cache-dir", "c", "-q"]);
     assert_eq!(output.status.code(), Some(0));
     assert!(stderr(&output).contains("warning: 0 of 1 components checked"));

@@ -2260,6 +2260,16 @@ fn the_only_package_of_a_directory_may_be_the_product() {
         let (sbom, _) = parse(doc.as_bytes()).unwrap();
         assert!(sbom.may_list_only_the_product(), "{doc}");
     }
+    // A package from the lock file is a dependency.
+    let locked = (
+        "pkg:pub/http@0.13.2",
+        "dart-pubspec-lock-entry",
+        "pubspec manifest: /pubspec.lock",
+    );
+    for doc in syft_directory(&[DART_PROJECT, locked]) {
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        assert!(!sbom.may_list_only_the_product(), "{doc}");
+    }
     for doc in syft_directory(&[DART_PROJECT]) {
         let (sbom, _) = parse(doc.as_bytes()).unwrap();
         assert!(sbom.is_product(&sbom.components[0]) && !sbom.may_list_only_the_product());
