@@ -149,7 +149,7 @@ Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 
 In SPDX, the product itself is one of the packages and counts as a component. In CycloneDX it counts only if `components` lists it too. The parts of a CycloneDX product (`metadata.component.components`) count as components too, except those with the product's own package URL and version, as cargo-cyclonedx writes for binaries and libraries. A component listed twice counts twice: for example in both `metadata.component.components` and `components`, or, in an SBOM from Syft, a package found in two lock files.
 
-Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If there is no subject, or the subject is a directory and declares no dependencies, as in SBOMs that Syft creates for a directory, hullmark infers them from the dependency graph between the components. A directory is a CycloneDX component of type `file`, or in SPDX a described package with `primaryPackagePurpose` `FILE` or a described element that is not a package. The inference works like this:
+Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If there is no subject, or the subject is a directory and declares no dependencies, as in SBOMs that Syft creates for a directory, Hullmark infers them from the dependency graph between the components. A directory is a CycloneDX component of type `file`, or in SPDX a described package with `primaryPackagePurpose` `FILE` or a described element that is not a package. The inference works like this:
 
 - components that depend on others but that no component depends on are taken to be the projects in the directory, such as `demo-web` in an npm project; they are not counted as direct or transitive;
 - what these components depend on is direct, for example the packages listed in `package.json` or `Cargo.toml`;
@@ -161,9 +161,9 @@ For any other subject (a package, application, container, firmware or device) no
 
 This is a heuristic, not information from the SBOM. If the graph is incomplete, a transitive dependency whose parents are missing is taken for a project and what it depends on is counted as direct. Syft writes no graph for some project types, such as `go.mod`, `gradle.lockfile`, `Package.resolved` and `requirements.txt`; there the number stays `unknown`.
 
-`FILE` must be a regular file; directories, FIFOs and devices are rejected. Files larger than `--max-size` (default 50 MiB) are rejected; the other [safety limits](../exit-codes.md) stay in force.
+`FILE` must be a regular file; directories, FIFOs and devices are rejected. Files larger than `--max-size` (default 50 MiB) are rejected; the other [safety limits](../exit-codes.md#sboms-that-are-rejected) stay in force.
 
-Names come from the SBOM, which is untrusted input. In every format, control and invisible characters are escaped and CI service messages are broken up (see [exit codes](../exit-codes.md)); Markdown output also escapes Markdown punctuation.
+Names come from the SBOM, which is untrusted input. In every format, control and invisible characters are escaped and CI service messages are broken up (see [exit codes](../exit-codes.md#text-from-files)); Markdown output also escapes Markdown punctuation.
 
 The output format follows the global `--format` option.
 

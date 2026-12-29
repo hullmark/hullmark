@@ -80,7 +80,7 @@ impl Command {
 #[derive(Debug, Default, Args)]
 #[command(next_help_heading = "Global options")]
 struct GlobalArgs {
-    /// Output format [default: table]
+    /// Output format (sarif: only `vulns`; json: not `check`) [default: table]
     #[arg(long, global = true, value_enum)]
     format: Option<FormatArg>,
 

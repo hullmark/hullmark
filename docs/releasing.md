@@ -4,10 +4,12 @@ Release builds run only in GitHub Actions (`.github/workflows/release.yml`), nev
 
 ## What a release contains
 
-For each target (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`):
+For each target (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-pc-windows-msvc`):
 
 - `hullmark-<version>-<target>.tar.gz` (`.zip` for Windows) with the binary, `LICENSE`, `README.md` and `CHANGELOG.md`;
 - `hullmark-<version>-<target>.cdx.json`, a CycloneDX 1.6 JSON SBOM of the Cargo dependencies for that target (made with `cargo-cyclonedx`).
+
+There are no macOS binaries yet; build from source there.
 
 Also included: `SHA256SUMS`, which lists every file above, and GitHub build provenance attestations for all files, `SHA256SUMS` included.
 
@@ -19,7 +21,6 @@ Check the SHA-256 checksum. Run this in the folder with the downloaded files:
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS        # Linux
-shasum -a 256 --ignore-missing -c SHA256SUMS    # macOS
 ```
 
 On Windows (PowerShell), compare the output with the line in `SHA256SUMS`:
@@ -64,7 +65,7 @@ Without `--source-ref`, an attestation from a manual run on `main` would also pa
 
    Then press *Publish release*.
 
-If a step fails, nothing is published. If the cause is temporary, such as a missing runner, use *Re-run failed jobs* within 7 days; after that the parts already built are gone, so rerun all jobs. If a draft exists, delete it before you rerun. Otherwise delete the draft (if one was created), fix the problem on `main` and use a new version (the next patch version, or the next `-rc.N` for a prerelease): the tag ruleset blocks moving and deleting version tags.
+If a step fails, nothing is published. If the cause is temporary, such as a missing runner, use *Re-run failed jobs* within 7 days; after that the parts already built are gone, so rerun all jobs. If a draft exists, delete it before you rerun. If the cause is not temporary, delete the draft (if one was created), fix the problem on `main` and use a new version (the next patch version, or the next `-rc.N` for a prerelease): the tag ruleset blocks moving and deleting version tags.
 
 ### Trial run without a release
 

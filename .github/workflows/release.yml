@@ -84,8 +84,10 @@ jobs:
         include:
           - { target: x86_64-unknown-linux-musl,  os: ubuntu-24.04 }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
-          - { target: aarch64-apple-darwin,       os: macos-15 }
-          - { target: x86_64-apple-darwin,        os: macos-15-intel }
+          # Not built until GitHub assigns macOS runners to this repository:
+          # aarch64-apple-darwin (macos-15), x86_64-apple-darwin (macos-15-intel).
+          # Add them to the SBOM loop, EXPECTED_FILES, docs/releasing.md and the
+          # README too.
           - { target: x86_64-pc-windows-msvc,     os: windows-2025 }
     env:
       TARGET: ${{ matrix.target }}
@@ -213,7 +215,7 @@ jobs:
           # The SBOM timestamp is the commit time, so reruns give the same file.
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           export SOURCE_DATE_EPOCH
-          for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-msvc; do
+          for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-msvc; do
             # cargo-cyclonedx 0.5 writes CycloneDX 1.3 unless asked otherwise,
             # and one file per workspace member, next to its Cargo.toml.
             cargo cyclonedx --manifest-path Cargo.toml --format json --spec-version 1.6 \
@@ -246,7 +248,15 @@ jobs:
           merge-multiple: true
       - name: SHA-256
         working-directory: dist
-        run: sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+        env:
+          # One archive and one SBOM per target.
+          EXPECTED_FILES: 6
+        run: |
+          set -euo pipefail
+          files=(*)
+          # Parts of an earlier attempt can have expired before a rerun.
+          [ "${#files[@]}" -eq "$EXPECTED_FILES" ] || { printf 'Expected %s files, found:\n' "$EXPECTED_FILES"; printf '%s\n' "${files[@]}"; exit 1; }
+          sha256sum -- "${files[@]}" > SHA256SUMS && cat SHA256SUMS
       # Tag builds are always attested. Manual runs are attested only on main,
       # so that no attestation exists for code that was not reviewed.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

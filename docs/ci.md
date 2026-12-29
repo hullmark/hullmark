@@ -123,11 +123,11 @@ hint: pass the path of a CycloneDX or SPDX JSON file
 
 These options control the lookups:
 
-- **`--offline`** (or `offline = true` in `hullmark.toml`): no requests at all, only cached data of any age, with a warning that gives its age and where offline mode and the cache directory came from. If OSV data is not in the cache, the command stops with an error (exit code 3) instead of silently reporting fewer results. If only the KEV catalog is missing, `vulns` shows the results without KEV flags, with a warning; with `--fail-on kev` it then exits with 3 if OSV has records for the SBOM and no other threshold is reached. `offline = true` in the file cannot be switched off with a flag.
-- **`--cache-dir PATH`**: where cached responses are kept. Without it, the system cache directory of the user running Hullmark is used. The cache directory cannot be set in `hullmark.toml`, because that file usually comes from the repository being checked.
-- **`--no-cache`**: neither read nor write the cache, so every run asks the services. It cannot be combined with `--cache-dir` or offline mode (exit code 2).
+- **`--offline`**: no requests, only cached data of any age. Missing OSV data is an error (exit code 3). A missing KEV catalog is only a warning, except with `--fail-on kev`: then the exit code is 3 if OSV has records for the SBOM and no other threshold is reached.
+- **`--cache-dir PATH`**: where responses are cached (default: the system cache directory). Without `--offline`, they are fetched again after 24 hours.
+- **`--no-cache`**: ask the services on every run. It cannot be combined with `--cache-dir` or `--offline`.
 
-Cached entries are used for 24 hours, then fetched again. See [Cache](privacy.md#cache) for the details.
+See [Cache](privacy.md#cache) and [Configuration](configuration.md) for the details.
 
 ### Keep the cache between runs
 

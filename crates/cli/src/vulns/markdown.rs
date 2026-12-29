@@ -104,7 +104,7 @@ pub(super) fn markdown(report: &VulnReport) -> String {
     }
     let _ = writeln!(out, "\n**Summary:** {}", md(&report.summary_line()));
     out.push_str(
-        "\n_Made with hullmark from OSV and the CISA KEV catalog. It helps you prepare; it is not legal advice or a certification._\n",
+        "\n_Made with Hullmark from OSV and the CISA KEV catalog. It helps you prepare; it is not legal advice or a certification._\n",
     );
     out
 }

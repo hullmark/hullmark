@@ -131,12 +131,12 @@ fn paid_eu_product_with_a_partly_prepared_project() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let terminal = stdout(&output);
     assert!(terminal.contains("Your answer: \"Not applicable, justified in the risk assessment\". It counts as met only if \"Documented cybersecurity risk assessment\" (risk.assessment-documented) is answered \"Yes\""), "{terminal}");
-    assert!(terminal.starts_with("CRA readiness check\n\nhullmark helps you prepare"));
+    assert!(terminal.starts_with("CRA readiness check\n\nHullmark helps you prepare"));
     assert!(terminal.trim_end().ends_with(DISCLAIMER_END));
     assert!(terminal.contains("Score: 5 of 30 applicable rules met (16%)."));
     insta::assert_snapshot!("paid-eu-terminal", terminal);
     let report = project.read("CRA-READINESS.md");
-    assert!(report.starts_with("# CRA readiness report\n\n> hullmark helps you prepare"));
+    assert!(report.starts_with("# CRA readiness report\n\n> Hullmark helps you prepare"));
     assert!(report.trim_end().ends_with(DISCLAIMER_END));
     insta::assert_snapshot!("paid-eu-report", report);
     assert!(stderr(&output).contains("wrote CRA-READINESS.md"));
