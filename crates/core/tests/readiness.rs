@@ -455,7 +455,16 @@ fn steps_of_the_build_are_no_components_of_the_product() {
         r#""components""#,
         r#""metadata":{"component":{"type":"file","name":"."}},"components""#,
     );
-    for text in [cyclonedx(&steps), spdx.to_owned(), dart] {
+    let spdx_dart = r#"{"spdxVersion":"SPDX-2.2","documentDescribes":["SPDXRef-DocumentRoot-Directory-app"],
+"packages":[{"SPDXID":"SPDXRef-DocumentRoot-Directory-app","name":"app"},{"SPDXID":"SPDXRef-a","name":"ui_kit",
+"sourceInfo":"acquired package info from pubspec manifest: /packages/ui_kit/pubspec.yaml",
+"externalRefs":[{"referenceType":"purl","referenceLocator":"pkg:pub/ui_kit@1.0.0"}]}]}"#;
+    for text in [
+        cyclonedx(&steps),
+        spdx.to_owned(),
+        dart,
+        spdx_dart.to_owned(),
+    ] {
         dir.write("sbom.json", &text);
         assert_eq!(
             kinds(&dir.run(&check)),

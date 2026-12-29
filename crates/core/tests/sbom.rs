@@ -2137,8 +2137,14 @@ fn the_dart_project_in_a_directory_is_the_product() {
             .filter(|c| sbom.is_product(c))
             .map(|c| c.name.as_str())
             .collect();
-        // Also the local package. The lock file lists it again if it exists.
-        assert_eq!(products, ["habit_app", "ui_kit"], "{doc}");
+        // Not the local package: it can be a copy of a published one.
+        assert_eq!(products, ["habit_app"], "{doc}");
+        let dependencies: Vec<&str> = (sbom.components.iter())
+            .filter(|c| sbom.may_be_dependency(c))
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(dependencies, ["http", "lodash"], "{doc}");
+        assert!(!sbom.lacks_dart_dependencies(), "{doc}");
         assert_eq!(sbom.components.len(), 4, "{doc}");
         assert!(!sbom.may_list_only_the_product());
         // Not if the SBOM is about something else than a directory.
@@ -2150,6 +2156,14 @@ fn the_dart_project_in_a_directory_is_the_product() {
         let dart = sbom.components.iter().find(dart).unwrap();
         assert!(!sbom.is_product(dart), "{doc}");
     }
+    for doc in syft_directory(&[nested, NPM_PACKAGE]) {
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        assert!(sbom.lacks_dart_dependencies(), "{doc}");
+        assert!(!sbom.components.iter().any(|c| sbom.is_product(c)));
+    }
+    for doc in syft_directory(&[NPM_PACKAGE]) {
+        assert!(!parse(doc.as_bytes()).unwrap().0.lacks_dart_dependencies());
+    }
 }
 
 /// Only what Syft writes about the manifest itself makes a package the
@@ -2160,14 +2174,21 @@ fn a_path_alone_does_not_make_a_dart_package_the_product() {
         let doc = syft_directory(&[(DART_PROJECT.0, ty, path), NPM_PACKAGE])[0]
             .replace("syft:package:metadataType", name);
         let (sbom, _) = parse(doc.as_bytes()).unwrap();
-        sbom.components.iter().any(|c| sbom.is_product(c))
+        let dart = |c: &&Component| c.name == "habit_app";
+        sbom.components.iter().find(dart).unwrap().origin
     };
     let name = "syft:package:metadataType";
-    assert!(of("dart-pubspec", name, "/pubspec.yaml"));
-    assert!(of("dart-pubspec", name, "/packages/a/pubspec.yaml"));
-    assert!(!of("dart-pubspec-lock-entry", name, "/pubspec.yaml"));
-    assert!(!of("dart-pubspec", "anything", "/pubspec.yaml"));
-    assert!(!of("", name, "/pubspec.yaml"));
+    assert_eq!(of("dart-pubspec", name, "/pubspec.yaml"), Origin::Project);
+    for path in ["/packages/a/pubspec.yaml", "pubspec.yaml", ""] {
+        assert_eq!(of("dart-pubspec", name, path), Origin::DartPackage);
+    }
+    for (ty, name) in [
+        ("dart-pubspec-lock-entry", name),
+        ("dart-pubspec", "anything"),
+        ("", name),
+    ] {
+        assert_eq!(of(ty, name, "/pubspec.yaml"), Origin::Other);
+    }
     // Name and value must be in the same property.
     let bare = r#"["syft:package:metadataType","dart-pubspec"]"#;
     let split =
@@ -2183,16 +2204,21 @@ fn a_path_alone_does_not_make_a_dart_package_the_product() {
 
 #[test]
 fn spdx_dart_packages_with_a_lock_file_are_dependencies() {
-    for (info, is_product) in [
-        ("pubspec manifest: /a/pubspec.yaml, /b/pubspec.yaml", true),
-        ("pubspec manifest: /pubspec.lock", false),
-        ("pubspec manifest: /pubspec.lock, /a/pubspec.yaml", false),
-        ("another manifest: /pubspec.yaml", false),
+    let both = "pubspec manifest: /a/pubspec.yaml, /b/pubspec.yaml";
+    for (info, origin) in [
+        ("pubspec manifest: /pubspec.yaml", Origin::Project),
+        (both, Origin::DartPackage),
+        ("pubspec manifest: /pubspec.lock", Origin::Other),
+        (
+            "pubspec manifest: /pubspec.lock, /a/pubspec.yaml",
+            Origin::Other,
+        ),
+        ("another manifest: /pubspec.yaml", Origin::Other),
     ] {
         let [_, old, new] = syft_directory(&[(DART_PROJECT.0, "", info)]);
         for doc in [old, new] {
             let (sbom, _) = parse(doc.as_bytes()).unwrap();
-            assert_eq!(sbom.is_product(&sbom.components[0]), is_product, "{info}");
+            assert_eq!(sbom.components[0].origin, origin, "{info}");
         }
     }
 }
@@ -2229,9 +2255,10 @@ fn the_only_package_of_a_directory_may_be_the_product() {
         assert!(!sbom.components.iter().any(|c| sbom.is_product(c)));
         assert!(sbom.may_list_only_the_product(), "{doc}");
     }
+    // A Flutter app and the npm project of its back end, for example.
     for doc in syft_directory(&[NPM_PACKAGE, DART_PROJECT]) {
         let (sbom, _) = parse(doc.as_bytes()).unwrap();
-        assert!(!sbom.may_list_only_the_product(), "{doc}");
+        assert!(sbom.may_list_only_the_product(), "{doc}");
     }
     for doc in syft_directory(&[DART_PROJECT]) {
         let (sbom, _) = parse(doc.as_bytes()).unwrap();

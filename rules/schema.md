@@ -215,7 +215,8 @@ file named `security.txt` must also pass the format checks of RFC 9116 (an
 at least one component besides the product itself and the GitHub Actions that
 Syft finds in workflows. The project that Syft scanned often counts as a
 component, because Syft does not mark it; the check recognises only Dart and
-Flutter projects, each with a `pubspec.yaml`. An SBOM in a format that
+Flutter projects and the local packages in them, which do not count either
+unless a `pubspec.lock` lists them. An SBOM in a format that
 Hullmark recognises but does not read also passes, and the report says that
 its content was not checked: CycloneDX XML (by the root element `bom` and its
 namespace), CycloneDX JSON of other versions (by `bomFormat` and

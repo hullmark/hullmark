@@ -135,7 +135,7 @@ impl SbomFormat {
 impl Sbom {
     /// Whether `component` is the product itself, not a dependency: the SBOM
     /// marks it ([`Component::is_product`]), it matches the product
-    /// ([`Product::matches`]), or it is a project in the scanned directory
+    /// ([`Product::matches`]), or it is the project in the scanned directory
     /// ([`Origin::Project`]).
     pub fn is_product(&self, component: &Component) -> bool {
         component.is_product
@@ -143,14 +143,30 @@ impl Sbom {
             || (self.product.as_ref()).is_some_and(|product| product.matches(component))
     }
 
-    /// Whether the SBOM of a directory lists only one package, steps of the
-    /// build aside, without telling whether that is the product or a
-    /// dependency: Syft lists an npm project itself like its dependencies,
-    /// for example.
+    /// Whether `component` can be a dependency of the product: not the product
+    /// itself, a Dart package that only its own `pubspec.yaml` names, or a
+    /// step of the build.
+    pub fn may_be_dependency(&self, component: &Component) -> bool {
+        !self.is_product(component)
+            && !matches!(component.origin, Origin::DartPackage | Origin::CiStep)
+    }
+
+    /// Whether the SBOM lists Dart projects but no package from a
+    /// `pubspec.lock`.
+    pub fn lacks_dart_dependencies(&self) -> bool {
+        let is_project = |c: &Component| matches!(c.origin, Origin::Project | Origin::DartPackage);
+        (self.components.iter()).any(is_project)
+            && !(self.components.iter()).any(|c| c.ecosystem == Ecosystem::Pub && !is_project(c))
+    }
+
+    /// Whether the SBOM of a directory lists only one package that can be a
+    /// dependency ([`Sbom::may_be_dependency`]), without telling whether it is
+    /// one or a project of its own: Syft lists an npm project itself like its
+    /// dependencies, for example.
     pub fn may_list_only_the_product(&self) -> bool {
-        let mut packages = (self.components.iter()).filter(|c| c.origin != Origin::CiStep);
+        let mut packages = (self.components.iter()).filter(|c| self.may_be_dependency(c));
         let only = packages.next().filter(|_| packages.next().is_none());
-        self.of_directory && only.is_some_and(|c| c.purl.is_some() && !self.is_product(c))
+        self.of_directory && only.is_some_and(|c| c.purl.is_some())
     }
 
     /// Sorts components, and the licenses and hashes of each component,
@@ -210,10 +226,13 @@ pub enum Origin {
     /// Anywhere else, or another tool made the SBOM.
     #[default]
     Other,
-    /// A `pubspec.yaml` in the scanned directory: a Dart or Flutter project or
-    /// one of its local packages. Published packages are in a `pubspec.lock`,
-    /// and Syft lists those with another type.
+    /// The `pubspec.yaml` at the root of the scanned directory: the Dart or
+    /// Flutter project itself.
     Project,
+    /// A `pubspec.yaml` further down: a local package of the project, or a
+    /// copy of a published one, so it is looked up. It says nothing about
+    /// dependencies: Syft lists those of a `pubspec.lock` with another type.
+    DartPackage,
     /// A GitHub Actions workflow or a composite action: a step of the build.
     CiStep,
 }

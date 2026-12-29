@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use super::repo::{ProblemKind, contains};
 use crate::error::Error;
-use crate::sbom::{MAX_SBOM_SIZE, Origin, Sbom, names_spdx3};
+use crate::sbom::{MAX_SBOM_SIZE, Sbom, names_spdx3};
 
 /// Largest SBOM an `sbom` check reads, in bytes: the default limit of the
 /// SBOM reader.
@@ -55,9 +55,10 @@ pub(super) fn examine(bytes: &[u8]) -> Result<Option<UnreadFormat>, ProblemKind>
 }
 
 /// Whether the SBOM lists nothing besides the product, which a CycloneDX
-/// file can repeat in `components`, and steps of the build in GitHub Actions.
+/// file can repeat in `components`, Dart packages without their dependencies
+/// and steps of the build in GitHub Actions.
 fn only_the_product(sbom: &Sbom) -> bool {
-    (sbom.components.iter()).all(|c| sbom.is_product(c) || c.origin == Origin::CiStep)
+    !(sbom.components.iter()).any(|c| sbom.may_be_dependency(c))
 }
 
 /// Whether the root element is `bom`, with any prefix, and its start tag

@@ -43,7 +43,7 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 - **Aliases** are other IDs of the same record. The table and Markdown show at most two CVE IDs, those in the KEV catalog first, or one other ID if there is no CVE ID. `+16` after them means that the record has 16 more, which JSON lists. Records that are aliases of each other (for example a GitHub and a PyPI advisory for one CVE) are not merged yet: each is its own row and is counted on its own, and the summary says "OSV records", not vulnerabilities. In all 0.1.x versions, an entry of `findings` in JSON and a SARIF result, with its `ruleId` and fingerprint, stand for one OSV record.
 - **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name (for NuGet without regard to case). `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
 - **Not checked** lists the components that were not looked up, with the reason:
-  - the product the SBOM describes. In an SBOM that Syft made for a directory, this is also every Dart or Flutter project with a `pubspec.yaml` in that directory, such as the local packages and the `example` of an app. Published packages come from `pubspec.lock` and are checked;
+  - the product the SBOM describes. In an SBOM that Syft made for a directory, this is also the Dart or Flutter project whose `pubspec.yaml` lies at the top of that directory;
   - no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does a Go version without a number, such as `devel`);
   - an npm package with the version `0.0.0-use.local`. Yarn gives this version to local packages, from a workspace or a `link:`; OSV would treat it as a very old version of the published package and report vulnerabilities that your copy may not have;
   - a package URL whose name or version looks like a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address, not a published package. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
@@ -74,6 +74,8 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
   "0 checked" is not "no vulnerabilities": if nothing was looked up, the summary says so, and a warning on standard error (also with `--quiet`) gives the counts; with `--fail-on`, `vulns` then exits with 2, because no threshold can be decided.
 
   Syft usually lists your own project without marking it. If the SBOM of a directory has only one package, GitHub Actions aside, Hullmark cannot tell whether that is your project or a dependency. It checks the package, but a warning says that dependencies may be missing.
+
+  Dart packages further down in the directory, such as `packages/ui_kit` or a copy in `third_party/`, are checked like any other package, because a copy of a published package can have known vulnerabilities. They do not show that dependencies were checked, which Syft takes from `pubspec.lock`. If nothing else was checked, a warning says so, and `--fail-on` exits with 2 unless a vulnerability that was found reaches the threshold.
 - **Summary**: the last line. Counts are per OSV record, not per row.
 
 If standard error is a terminal, a line such as `looking up 5554 components in OSV...` is printed before the lookup, which can take many seconds for a large SBOM. It is left out with `--quiet` and in offline mode.
@@ -150,7 +152,7 @@ Without `--fail-on`, `vulns` exits with 0 when the lookup finished, whatever it 
 | `unknown` | a record with an unknown [severity](#severity), such as those for the Go standard library |
 | `kev` | a record in the KEV catalog |
 
-With `--fail-on`, components that were skipped or not checked do not change the exit code, unless no component could be checked (exit code 2). Read the warnings in the log or the report too: exit code 0 covers only the checked components.
+With `--fail-on`, components that were skipped or not checked do not change the exit code, unless no dependency could be checked and no threshold is reached (exit code 2). Read the warnings in the log or the report too: exit code 0 covers only the checked components.
 
 The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails. Records with the level `unknown` reach only the threshold `unknown`. If there are such records and you set `critical`, `high` or `medium` without `unknown`, a line on standard error gives their number, so that you can review them. It is a warning if no threshold is reached, and otherwise a note, which `--quiet` hides.
 
@@ -166,7 +168,7 @@ Warnings go to standard error, also with `--quiet`:
 
 - problems found while reading the SBOM (listed below);
 - for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file), and [Electron](sbom.md#npm-development-dependencies) if it is missing;
-- an SBOM that lists only the product, or only one package that may be the product;
+- an SBOM that lists only the product, only one package that may be the product, or a Dart or Flutter project but no packages from a `pubspec.lock`;
 - components that were not checked, with the count per reason (the product alone gives no warning);
 - values OSV sent that were dropped;
 - in offline mode, the age of cached data that is 24 hours old or older. More recent data gives only a note, which `--quiet` hides and no report contains;

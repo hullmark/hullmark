@@ -28,7 +28,7 @@ SBOM and Syft:
 - an input file or directory that does not exist or is of the wrong kind;
 - an SBOM that is invalid, unsupported or over a safety limit (see [SBOMs that are rejected](#sboms-that-are-rejected));
 - Syft not found in `PATH`, or output of Syft that is not a readable SBOM;
-- `vulns --fail-on` when no component could be checked.
+- `vulns --fail-on` when no dependency could be checked.
 
 Output files:
 

@@ -416,9 +416,10 @@ pub(super) struct RawComponent {
     pub origin: Origin,
 }
 
-/// The origin that Syft (1.57) writes into CycloneDX `properties`, as the
-/// type of the metadata. Both the name and the value of the property must be
-/// the ones of Syft. A package in a `pubspec.lock` has another type.
+/// The origin that Syft (1.57) writes into CycloneDX `properties`: the type
+/// of the metadata and, for the Dart project itself, the location of its
+/// manifest. Both the name and the value of a property must be the ones of
+/// Syft. A package in a `pubspec.lock` has another type.
 pub(super) struct SyftProperties;
 
 impl SyftProperties {
@@ -426,17 +427,20 @@ impl SyftProperties {
     const TYPE: u8 = 1;
     const DART: u8 = 1 << 1;
     const ACTION: u8 = 1 << 2;
-    // The name with a value.
-    const IS_DART: u8 = 1 << 3;
-    const IS_ACTION: u8 = 1 << 4;
+    const LOCATION: u8 = 1 << 3;
+    const ROOT: u8 = 1 << 4;
+    // A name with its value.
+    const IS_DART: u8 = 1 << 5;
+    const IS_ACTION: u8 = 1 << 6;
+    const AT_ROOT: u8 = 1 << 7;
 
     pub fn origin(found: &Mentions<Self>) -> Origin {
-        if found.0 & Self::IS_ACTION != 0 {
-            Origin::CiStep
-        } else if found.0 & Self::IS_DART != 0 {
-            Origin::Project
-        } else {
-            Origin::Other
+        let has = |bit| found.0 & bit != 0;
+        match (has(Self::IS_ACTION), has(Self::IS_DART)) {
+            (true, _) => Origin::CiStep,
+            (_, true) if has(Self::AT_ROOT) => Origin::Project,
+            (_, true) => Origin::DartPackage,
+            _ => Origin::Other,
         }
     }
 }
@@ -447,16 +451,17 @@ impl Pattern for SyftProperties {
             "syft:package:metadataType" => Self::TYPE,
             "dart-pubspec" => Self::DART,
             "github-actions-use-statement" => Self::ACTION,
+            "syft:location:0:path" => Self::LOCATION,
+            "/pubspec.yaml" => Self::ROOT,
             _ => 0,
         }
     }
 
     fn object(values: u8) -> u8 {
-        let is = |value, bit| {
-            let pair = Self::TYPE | value;
-            if values & pair == pair { bit } else { 0 }
-        };
-        is(Self::DART, Self::IS_DART) | is(Self::ACTION, Self::IS_ACTION)
+        let is = |pair, bit| if values & pair == pair { bit } else { 0 };
+        is(Self::TYPE | Self::DART, Self::IS_DART)
+            | is(Self::TYPE | Self::ACTION, Self::IS_ACTION)
+            | is(Self::LOCATION | Self::ROOT, Self::AT_ROOT)
     }
 }
 
@@ -468,6 +473,7 @@ impl SyftSourceInfo {
         match found.0 {
             0 => Origin::Other,
             1 => Origin::Project,
+            2 => Origin::DartPackage,
             _ => Origin::CiStep,
         }
     }
@@ -480,11 +486,11 @@ impl Pattern for SyftSourceInfo {
         };
         // Also written for a `pubspec.lock`.
         let is_manifest = |files: &str| files.split(", ").all(|f| f.ends_with("/pubspec.yaml"));
-        if (info.strip_prefix("pubspec manifest: ")).is_some_and(is_manifest) {
-            1
-        } else {
-            u8::from(info.starts_with("GitHub Actions workflow file or composite action file: "))
-                * 2
+        match info.strip_prefix("pubspec manifest: ") {
+            Some("/pubspec.yaml") => 1,
+            Some(files) if is_manifest(files) => 2,
+            _ if info.starts_with("GitHub Actions workflow file or composite action file: ") => 3,
+            _ => 0,
         }
     }
 }
@@ -820,7 +826,9 @@ impl Builder {
         }
         let fits = match raw.origin {
             Origin::Other => false,
-            Origin::Project => self.of_directory && component.ecosystem == Ecosystem::Pub,
+            Origin::Project | Origin::DartPackage => {
+                self.of_directory && component.ecosystem == Ecosystem::Pub
+            }
             // A local action has no package URL.
             Origin::CiStep => matches!(component.ecosystem.purl_type(), None | Some("github")),
         };

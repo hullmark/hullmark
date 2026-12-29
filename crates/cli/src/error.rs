@@ -47,7 +47,7 @@ pub enum CliError {
     FormatNotSupported(&'static str, &'static str),
     /// `--fail-on kev` was given, but the CISA KEV catalog is unavailable.
     KevUnavailable,
-    /// `--fail-on` was given, but no component could be checked.
+    /// `--fail-on` was given, but no dependency could be checked.
     NothingChecked,
     /// `check` without `--answers` while standard input is not a terminal.
     NoAnswers,
@@ -116,7 +116,7 @@ impl fmt::Display for CliError {
                 f.write_str("--no-cache cannot be used together with --cache-dir")
             }
             Self::NothingChecked => f.write_str(
-                "nothing could be checked: no component of the SBOM was looked up (see the warning above), so --fail-on cannot be decided",
+                "nothing could be checked: no dependency in the SBOM was looked up (see the warning above), so --fail-on cannot be decided",
             ),
             Self::KevUnavailable => f.write_str(
                 "--fail-on kev cannot be checked: the CISA KEV catalog is unavailable (see the warning above), and no other threshold is reached",
@@ -241,7 +241,7 @@ impl CliError {
                 "remove one of them: with --no-cache, no cache directory is used"
             }
             Self::NothingChecked => {
-                "the warning gives the reasons; if versions or package URLs are missing, regenerate the SBOM (for example with `hullmark sbom generate`), or check that this is the SBOM you meant"
+                "the warning gives the reasons; if a lock file, versions or package URLs are missing, regenerate the SBOM (for example with `hullmark sbom generate`), or check that this is the SBOM you meant"
             }
             Self::KevUnavailable => {
                 "the results above have no KEV flags; try again when www.cisa.gov can be reached (in offline mode, run once without --offline to cache the catalog)"

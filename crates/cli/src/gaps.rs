@@ -6,7 +6,7 @@ use hullmark_core::escape_for_log_line;
 use hullmark_core::manifests::{
     MAX_DEPTH, MAX_ENTRIES, MAX_READ, Manager, Search, Unlocked, find_unlocked,
 };
-use hullmark_core::sbom::{Ecosystem, Origin, Sbom};
+use hullmark_core::sbom::{Ecosystem, Sbom};
 
 use crate::stderr;
 
@@ -70,24 +70,28 @@ fn warning(unlocked: &Unlocked) -> String {
     format!("the SBOM lacks {lacks}, so `hullmark vulns` cannot check {them}: {reason}. {fix}")
 }
 
-/// A warning if nothing shows that `sbom` lists any dependency: it has only
-/// the product, or one package that can be the product. Syft lists most
+/// A warning if `sbom` lists no dependency at all or none of its Dart
+/// projects, or only one package that can be the product. Syft lists most
 /// projects without marking them, so the SBOM of a project without a lock
 /// file can look like one whose dependencies were checked.
-pub fn no_dependencies(sbom: &Sbom) -> Option<String> {
-    let mut packages = (sbom.components.iter())
-        .filter(|c| c.origin != Origin::CiStep)
-        .peekable();
-    if packages.peek().is_some() && packages.all(|c| sbom.is_product(c)) {
+pub fn no_dependencies(sbom: &Sbom) -> Option<&'static str> {
+    let components = || sbom.components.iter();
+    if sbom.lacks_dart_dependencies() {
+        return Some(if components().any(|c| sbom.may_be_dependency(c)) {
+            "the SBOM lists a Dart or Flutter project, but no packages from a pubspec.lock. Any dependencies the project has are missing and were not checked: make sure that pubspec.lock exists, and create the SBOM again"
+        } else {
+            "the SBOM lists only Dart or Flutter projects, no dependencies. Any that they have are missing and were not checked: make sure that pubspec.lock exists, and create the SBOM again"
+        });
+    }
+    if components().any(|c| sbom.is_product(c)) && !components().any(|c| sbom.may_be_dependency(c))
+    {
         return Some(
-            "the SBOM lists only the product itself, no dependencies. If the product has any, make sure that their lock file exists, and create the SBOM again"
-                .to_owned(),
+            "the SBOM lists only the product itself, no dependencies. If the product has any, make sure that their lock file exists, and create the SBOM again",
         );
     }
-    sbom.may_list_only_the_product().then(|| {
-        "the SBOM lists only one package (GitHub Actions not counted). If it is your own product, any dependencies it has are missing and were not checked: make sure that their lock file exists, and create the SBOM again"
-            .to_owned()
-    })
+    sbom.may_list_only_the_product().then_some(
+        "the SBOM lists only one package (GitHub Actions not counted). If it is your own product, any dependencies it has are missing and were not checked: make sure that their lock file exists, and create the SBOM again",
+    )
 }
 
 /// The name of the package manager, why Syft finds nothing, and what to do.

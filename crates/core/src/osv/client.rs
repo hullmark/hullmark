@@ -141,11 +141,6 @@ pub fn query(client: &Client, sbom: &Sbom, options: &Options) -> Result<Report> 
     }
     let products = (report.skipped.iter())
         .filter(|s| s.reason == SkipReason::Product)
-        // An app with several local Dart packages is nothing unusual.
-        .filter(|s| {
-            (sbom.components.get(s.component))
-                .is_none_or(|c| c.origin != crate::sbom::Origin::Project)
-        })
         .count();
     if products > 1 {
         notes.warn(format!(
