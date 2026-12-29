@@ -145,7 +145,7 @@ def request(url, body=None):
 
 def query(purl):
     """The query hullmark sends for `purl`: Go modules are asked for by name,
-    because OSV ignores the case of the name in a Go purl. (A name with
+    because OSV converts the name in a Go purl to lowercase. (A name with
     capitals is also asked for in lowercase; the projects have none.)"""
     if not purl.startswith("pkg:golang/"):
         return {"package": {"purl": purl}}

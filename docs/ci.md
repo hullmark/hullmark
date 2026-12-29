@@ -119,7 +119,7 @@ hint: pass the path of a CycloneDX or SPDX JSON file
 
 ## Network, offline mode and the cache
 
-`vulns` sends package names and versions from your SBOM to OSV and downloads the CISA KEV catalog. `sbom generate` reaches the network only through Syft, as described above. [Privacy](privacy.md) lists exactly what is sent and what never is. If a new KEV catalog lacks many entries of the cached one, Hullmark uses both together, with a warning, for at least 3 days.
+`vulns` sends package types, names and versions from your SBOM to OSV and downloads the CISA KEV catalog. `sbom generate` reaches the network only through Syft, as described above. [Privacy](privacy.md) lists exactly what is sent and what never is. If a new KEV catalog lacks many entries of the cached one, Hullmark uses both together, with a warning, for at least 3 days.
 
 These options control the lookups:
 

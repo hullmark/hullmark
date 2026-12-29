@@ -1356,19 +1356,26 @@ fn a_package_with_one_accepted_spelling_was_checked() {
 }
 
 #[test]
-fn a_swift_package_is_found_by_either_spelling() {
-    for vulnerable in [0, 1] {
-        let fake = Fake::default();
-        let id = ["SWIFT-1".to_owned()];
-        let mut results = [(&[][..], None), (&[][..], None)];
-        results[vulnerable].0 = &id;
-        fake.batch(reply(200, batch_json(&results)))
-            .minimal_records(&id);
-        let purls = ["pkg:swift/github.com/Apple/Swift-NIO@2.29.0"];
-        let report = run(&fake.client(false), vec![component(purls[0])]).unwrap();
-        assert_eq!(report.findings.len(), 1);
-        assert_eq!((report.checked, report.packages.len()), (1, 1));
-        assert_eq!(report.findings[0].packages, [0]);
+fn a_package_is_found_once_by_either_spelling() {
+    let purls = [
+        "pkg:swift/github.com/Apple/Swift-NIO@2.29.0",
+        "pkg:golang/github.com/Masterminds/vcs@v1.13.1",
+    ];
+    for purl in purls {
+        for vulnerable in [&[0][..], &[1], &[0, 1]] {
+            let fake = Fake::default();
+            let id = ["X-1".to_owned()];
+            let mut results = [(&[][..], None), (&[][..], None)];
+            for i in vulnerable {
+                results[*i].0 = &id;
+            }
+            fake.batch(reply(200, batch_json(&results)))
+                .minimal_records(&id);
+            let report = run(&fake.client(false), vec![component(purl)]).unwrap();
+            assert_eq!(report.findings.len(), 1, "{purl}");
+            assert_eq!((report.checked, report.packages.len()), (1, 1));
+            assert_eq!(report.findings[0].packages, [0]);
+        }
     }
 }
 

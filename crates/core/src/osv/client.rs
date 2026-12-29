@@ -79,7 +79,8 @@ impl Default for Options {
 /// without qualifiers and subpath (canonical form, so npm names keep their
 /// case), or by the name OSV uses (see [`LookedUp::queries`]). For Go, the
 /// ecosystem, name and version are sent instead of the purl, because OSV
-/// ignores the case of the name only in a purl.
+/// converts the name in a Go purl to lowercase and then misses records with
+/// capitals.
 /// Names and versions that look like a local path or a URL are not sent
 /// ([`SkipReason::NotPublished`]).
 ///
