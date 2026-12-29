@@ -84,8 +84,10 @@ jobs:
         include:
           - { target: x86_64-unknown-linux-musl,  os: ubuntu-24.04 }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
-          - { target: aarch64-apple-darwin,       os: macos-15 }
-          - { target: x86_64-apple-darwin,        os: macos-15-intel }
+          # Not built until GitHub assigns macOS runners to this repository:
+          # aarch64-apple-darwin (macos-15), x86_64-apple-darwin (macos-15-intel).
+          # Add them to the SBOM loop, EXPECTED_FILES, docs/releasing.md and the
+          # README too.
           - { target: x86_64-pc-windows-msvc,     os: windows-2025 }
     env:
       TARGET: ${{ matrix.target }}
@@ -103,6 +105,17 @@ jobs:
       - name: Install musl tools
         if: contains(matrix.target, 'linux-musl')
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends file musl-tools
+      # Before the build, because a missing license text must stop the job.
+      - name: Collect third-party licenses
+        run: |
+          set -euo pipefail
+          mkdir -p target
+          args=(--target "$TARGET" --output target/THIRD-PARTY-LICENSES.txt)
+          python=python3
+          if [[ "$TARGET" == *windows* ]]; then python=python; fi
+          # The same project as the musl that Rust links; Rust ships no copy.
+          if [[ "$TARGET" == *linux-musl ]]; then args+=(--musl-copyright /usr/share/doc/musl/copyright); fi
+          "$python" -I .github/scripts/third_party_licenses.py "${args[@]}"
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         if: ${{ !contains(matrix.target, 'windows') }}
         with:
@@ -171,7 +184,7 @@ jobs:
           set -euo pipefail
           name="hullmark-${VERSION}-${TARGET}"
           mkdir -p "pkg/$name" dist
-          cp LICENSE README.md CHANGELOG.md "pkg/$name/"
+          cp LICENSE README.md CHANGELOG.md target/THIRD-PARTY-LICENSES.txt "pkg/$name/"
           if [[ "$TARGET" == *windows* ]]; then
             cp "target/$TARGET/release/hullmark.exe" "pkg/$name/"
             (cd pkg && 7z a -tzip "../dist/$name.zip" "$name" >/dev/null)
@@ -180,6 +193,21 @@ jobs:
             # COPYFILE_DISABLE keeps macOS tar from adding ._ metadata files.
             COPYFILE_DISABLE=1 tar -C pkg -czf "dist/$name.tar.gz" "$name"
           fi
+      - name: Check the licenses in the archive
+        run: |
+          set -euo pipefail
+          name="hullmark-${VERSION}-${TARGET}"
+          mkdir unpacked
+          if [[ "$TARGET" == *windows* ]]; then
+            7z x -ounpacked "dist/$name.zip" >/dev/null
+          else
+            tar -C unpacked -xzf "dist/$name.tar.gz"
+          fi
+          for f in LICENSE target/THIRD-PARTY-LICENSES.txt; do
+            packed="unpacked/$name/${f##*/}"
+            [ -s "$packed" ] || { echo "$packed is missing or empty"; exit 1; }
+            cmp "$f" "$packed"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: part-bin-${{ matrix.target }}
@@ -213,7 +241,7 @@ jobs:
           # The SBOM timestamp is the commit time, so reruns give the same file.
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           export SOURCE_DATE_EPOCH
-          for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-msvc; do
+          for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-msvc; do
             # cargo-cyclonedx 0.5 writes CycloneDX 1.3 unless asked otherwise,
             # and one file per workspace member, next to its Cargo.toml.
             cargo cyclonedx --manifest-path Cargo.toml --format json --spec-version 1.6 \
@@ -246,7 +274,15 @@ jobs:
           merge-multiple: true
       - name: SHA-256
         working-directory: dist
-        run: sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+        env:
+          # One archive and one SBOM per target.
+          EXPECTED_FILES: 6
+        run: |
+          set -euo pipefail
+          files=(*)
+          # Parts of an earlier attempt can have expired before a rerun.
+          [ "${#files[@]}" -eq "$EXPECTED_FILES" ] || { printf 'Expected %s files, found:\n' "$EXPECTED_FILES"; printf '%s\n' "${files[@]}"; exit 1; }
+          sha256sum -- "${files[@]}" > SHA256SUMS && cat SHA256SUMS
       # Tag builds are always attested. Manual runs are attested only on main,
       # so that no attestation exists for code that was not reviewed.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
