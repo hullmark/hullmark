@@ -912,7 +912,7 @@ mod fake_syft {
         let (err, checked) = vulns(&[("pubspec.yaml", pubspec)], "");
         assert!(err.contains("the SBOM lacks Dart"), "{err}");
         assert!(
-            checked.contains("lists only the product itself"),
+            checked.contains("lists only Dart or Flutter projects"),
             "{checked}"
         );
         let vcpkg = r#"{"name":"a","version":"1.0.0","dependencies":["curl"]}"#;
