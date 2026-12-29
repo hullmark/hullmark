@@ -95,7 +95,7 @@ fn format_name(summary: &Summary) -> String {
 fn direct(summary: &Summary) -> String {
     match summary.direct_dependencies {
         Some(n) if summary.direct_dependencies_estimated => {
-            format!("{n} (estimated from the dependency graph)")
+            format!("{n} (estimated)")
         }
         Some(n) => n.to_string(),
         None => "unknown".to_owned(),

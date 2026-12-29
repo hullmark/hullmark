@@ -291,7 +291,7 @@ impl Purl {
         let mut name = decode(name)?;
         let mut subpath = subpath.map(decode_segments).transpose()?;
         if namespace.is_none()
-            && subpath.is_none()
+            && subpath.as_deref().is_none_or(str::is_empty)
             && let Some((pod, subspec)) = split_subspec(ty, &name)
         {
             subpath = Some(subspec.to_owned());

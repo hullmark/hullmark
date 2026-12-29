@@ -388,7 +388,12 @@ pub(crate) fn aliases(m: &Match) -> (Vec<&str>, String) {
     let is_cve = |id: &&str| (id.get(..4)).is_some_and(|p| p.eq_ignore_ascii_case("CVE-"));
     let all = || m.aliases.iter().map(String::as_str);
     let mut shown: Vec<&str> = all().filter(is_cve).collect();
-    shown.sort_by_key(|id| !m.known_exploited.cve_ids.iter().any(|cve| cve == id));
+    shown.sort_by_key(|id| {
+        !m.known_exploited
+            .cve_ids
+            .iter()
+            .any(|cve| cve.eq_ignore_ascii_case(id))
+    });
     shown.truncate(ALIASES_SHOWN);
     if shown.is_empty() {
         shown.extend(all().next());

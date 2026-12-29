@@ -18,7 +18,7 @@ wrote 3 components to sbom.cdx.json
 $ hullmark sbom inspect sbom.cdx.json
 Format:                CycloneDX 1.7
 Components:            3
-Direct dependencies:   2 (estimated from the dependency graph)
+Direct dependencies:   2 (estimated)
 Without a package URL: 0
 Without a version:     0
 Without a license:     1
