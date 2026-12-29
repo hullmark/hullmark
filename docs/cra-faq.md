@@ -51,7 +51,7 @@ It can, if all of these are true:
 - **It connects:** its intended purpose or reasonably foreseeable use includes a direct or indirect, logical or physical data connection to a device or network (Article 2(1)). "Indirect" and "reasonably foreseeable" make this broad.
 - **It is made available on the EU market:** supplied for distribution or use in the EU in the course of a commercial activity, paid or free of charge (Article 3(21) and 3(22)). Where the product is made available decides this, not where you are established.
 - **No exclusion applies:** the CRA does not apply to products covered by the EU rules on medical devices, in vitro diagnostics, motor vehicle type-approval, certified civil aviation products and marine equipment (Article 2(2) to 2(4)), to products developed or modified exclusively for national security or defence or specifically designed to process classified information, or to identical spare parts (Article 2(6) and 2(7)).
-  - **By delegated act:** the Commission may limit or exclude further products (Article 2(5)). Delegated Regulation (EU) 2025/1535 excludes two- or three-wheel vehicles and quadricycles under Regulation (EU) No 168/2013, except L1e vehicles designed to pedal. We found no other such act on 23 December 2026.
+  - **By delegated act:** the Commission may limit or exclude further products (Article 2(5)). Delegated Regulation (EU) 2025/1535 excludes two- or three-wheel vehicles and quadricycles under Regulation (EU) No 168/2013, except L1e vehicles designed to pedal. We found no other such act on 26 December 2026.
   - **Vehicle components:** under the guidance, a component for these vehicles, or for motor vehicles under type-approval, is excluded only if it is made exclusively for them (points 241 to 246).
 
 Your role matters too. Most duties fall on the manufacturer: whoever develops or manufactures the product, or has it developed, and markets it under its own name or trademark (Article 3(13)). Whoever substantially modifies a product and makes it available is treated as a manufacturer (Article 22). Importers and distributors have their own duties (Articles 19 to 21).
@@ -87,12 +87,12 @@ Sources: CRA Article 3(22), recital 15; Guidance points 61 and 62, example 14.
 
 Free and open-source software that its manufacturer does not monetise is not supplied in a commercial activity (recital 18). How it is developed or financed does not decide this by itself (recital 18), and hosting it on a public repository or package manager is not by itself making it available (recital 20).
 
-- **Open core:** the guidance treats a paid edition as placed on the market and a free community edition as not placed on the market (point 52). Answer the questions for the edition you assess.
+- **Open core:** the guidance treats a paid edition as placed on the market and a free community edition as not placed on the market (point 52). If a legal person, such as a company, supplies the community edition, the guidance says it has the duties of an open-source software steward for that edition (points 53 and 76); they apply from 11 December 2027. Answer the questions for the edition you assess.
 - **Paid support:** support offered as a separate, optional service next to software that anyone can download freely does not by itself make the software commercial; a paid edition, or support bundled with access at a price above cost recovery, does (Guidance points 52 and 55 to 58).
-- **Open-source software stewards:** a legal person, such as a foundation, that is not the manufacturer but systematically supports, on a sustained basis, the development of free and open-source software intended for commercial activities, and ensures its viability, has a lighter set of duties (Article 3(14), Article 24) and is not subject to administrative fines (Article 64(10)(b)).
+- **Open-source software stewards:** a legal person, such as a foundation, that is not the manufacturer but systematically supports, on a sustained basis, the development of free and open-source software intended for commercial activities, and ensures its viability, has a lighter set of duties from 11 December 2027 (Article 3(14), Article 24, Article 71(2)) and is not subject to administrative fines (Article 64(10)(b)).
 - **Components you use:** if you are a manufacturer and integrate open-source components, you exercise due diligence (Article 13(5)). If you find a vulnerability in a component, you report it to whoever makes or maintains the component, address and remediate it, and share the fix if you developed one (Article 13(6)).
 
-Sources: CRA Articles 3(14), 13(5), 13(6), 24, 64(10)(b), recitals 18 to 20; Guidance points 52 and 55 to 58.
+Sources: CRA Articles 3(14), 13(5), 13(6), 24, 64(10)(b), recitals 18 to 20; Guidance points 52, 53, 55 to 58 and 76.
 
 ## What about SaaS and my own backend?
 
@@ -154,7 +154,7 @@ Yes, if the CRA applies to your product, from 11 December 2027 (Article 71(2)). 
 - You do not have to publish it (Annex II, point 9; recital 77).
 - If your product relies on your own backend (remote data processing), that backend is part of the product (Article 3(1) and 3(2)), so the SBOM should cover it too.
 - Hullmark reads CycloneDX and SPDX JSON SBOMs and generates CycloneDX with Syft.
-- The Commission may set the format and elements of the SBOM by implementing act (Article 13(24)). We found no such act in the EU Publications Office database on 23 December 2026.
+- The Commission may set the format and elements of the SBOM by implementing act (Article 13(24)). We found no such act in the EU Publications Office database on 26 December 2026.
 
 Sources: CRA Articles 3(1), 3(2), 13(24), 71(2), Annex I Part II point 1, Annex II point 9, Annex VII point 8, recital 77.
 
@@ -180,7 +180,7 @@ Products whose core functionality falls into a category of Annex III (important,
 
 Classification follows the core functionality (Article 7(1)). Integrating such a product as a component does not by itself subject the host product to the conformity assessment procedures for important or critical products: an app that embeds a web view is not, for that reason alone, a browser. Commission Implementing Regulation [(EU) 2025/2392](https://eur-lex.europa.eu/eli/reg_impl/2025/2392/oj/eng) gives the binding technical description of each category; read it before you decide.
 
-A class I product may use internal control (module A, a self-assessment) only where harmonised standards, common specifications or a European cybersecurity certification scheme at level "substantial" or higher have been applied in full; otherwise it uses module B (EU-type examination) with module C (conformity to type), or module H (full quality assurance), under Article 32(2). Class II products need third-party assessment or certification (Article 32(3)). Free and open-source software in Annex III may use any route if its technical documentation is public when it is placed on the market (Article 32(5)).
+A class I product may use internal control (module A, a self-assessment) only where harmonised standards, common specifications or a European cybersecurity certification scheme at level "substantial" or higher have been applied in full; otherwise it uses module B (EU-type examination) with module C (conformity to type), or module H (full quality assurance), under Article 32(2). On 26 December 2026 we found no harmonised standard cited in the Official Journal, no common specifications and no recognised certification scheme that would allow internal control for these products. Class II products need third-party assessment or certification (Article 32(3)). Free and open-source software in Annex III may use any route if its technical documentation is public when it is placed on the market (Article 32(5)).
 
 Sources: CRA Articles 7(1), 32, Annexes III and IV; Implementing Regulation (EU) 2025/2392.
 
@@ -235,4 +235,4 @@ It has no telemetry, and what it sends over the network is described in [privacy
 
 ---
 
-Last updated: 25 December 2026. We checked the Regulation text on 24 December 2026, and the guidance, the ENISA FAQ and Delegated Regulation (EU) 2025/1535 between 8 and 23 December 2026.
+Last updated: 26 December 2026. We checked the Regulation text on 24 December 2026, and last checked the passages we cite from the guidance, the ENISA FAQ and Delegated Regulation (EU) 2025/1535 on 26 December 2026.
