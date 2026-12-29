@@ -1298,7 +1298,12 @@ fn a_spdx_sbom_without_problems_gives_no_warning() {
         assert!(out.stderr.is_empty(), "{format}: {:?}", out.stderr);
         let shown = match format {
             "json" => out.stdout.contains("\"warnings\": []"),
-            "sarif" => out.stdout.contains("\"toolExecutionNotifications\": []"),
+            "sarif" => {
+                !out.stdout.contains("\"level\": \"warning\"")
+                    && out
+                        .stdout
+                        .contains("not checked: pkg:npm/app@1.0.0 (the product")
+            }
             "markdown" => !out.stdout.contains("Warning"),
             _ => out
                 .stdout

@@ -67,7 +67,7 @@ wrote 1 component to sbom.json
 | Composer: `composer.json` | `composer.lock` |
 | Bundler: `Gemfile` | `Gemfile.lock` |
 | Cargo: `Cargo.toml` | `Cargo.lock` |
-| vcpkg: `vcpkg.json` | none: Syft lists only the project itself |
+| vcpkg: `vcpkg.json` | none: Syft lists only the project itself, and Hullmark does not look up vcpkg packages in OSV yet |
 
 No warning does not mean that the SBOM is complete:
 
@@ -121,17 +121,21 @@ A `requirements.txt` written by hand usually names only the packages that you us
 
 ### npm development dependencies
 
-Syft leaves out npm development dependencies (`devDependencies` and what only they need) by default. If you use a bundler, code from them can still end up in your product. When the SBOM contains npm packages, or the directory an npm, Yarn, pnpm or Bun lock file, a note says so, unless `--quiet` is given or the SBOM lists every declared development dependency, as with pnpm.
+Syft leaves out npm development dependencies (`devDependencies` and what only they need) by default. If you use a bundler, code from them can still end up in your product. When the SBOM contains npm packages, or the directory an npm, Yarn, pnpm or Bun lock file, a note says so, unless `--quiet` is given, the SBOM lists every declared development dependency, as with pnpm, or the warning below is shown.
 
 Electron is usually declared as a development dependency, but the app ships with it, including Chromium and Node.js. If a `package.json` with a lock file names `electron` and the SBOM lacks it, there is a warning, also with `--quiet`:
 
 ```text
-warning: the SBOM lacks the Electron run time of package.json, so `hullmark vulns` cannot check it: it ships with the app, but Syft leaves out npm development dependencies by default. Set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again. If it is still missing, update the lock file.
+warning: the SBOM lacks Electron, which package.json uses, so `hullmark vulns` cannot check it: it ships with the app, but Syft leaves out npm development dependencies by default. Set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again. If it is still missing, update the lock file.
 ```
 
-There is no such warning for other run times, such as NW.js.
+There is no such warning:
 
-Set the variable below to `true` to include them, or to `false` to only hide the note:
+- for other run times, such as NW.js;
+- if the SBOM lists Electron for one project and another one lacks it;
+- for a `package.json` with a lock file that is not valid JSON or is larger than 1 MiB.
+
+Set the variable below to `true` to include development dependencies, or to `false` to only hide the note (the Electron warning stays):
 
 ```sh
 SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true hullmark sbom generate . -o sbom.cdx.json

@@ -122,19 +122,15 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), Cl
     for warning in &warnings {
         stderr::line(format!("warning: {warning}"));
     }
-    let mut gaps = Vec::new();
     if args.target.is_dir() {
         let quiet = settings.verbosity == Verbosity::Quiet;
-        gaps = gaps::report(&args.target, &sbom, quiet);
+        warnings.extend(gaps::report(&args.target, &sbom, quiet));
     }
-    // The warnings about the directory say more.
-    if gaps.is_empty()
-        && let Some(warning) = gaps::no_dependencies(&sbom)
-    {
+    // Also after other warnings: they can be about another project.
+    if let Some(warning) = gaps::no_dependencies(&sbom) {
         stderr::line(format!("warning: {warning}"));
-        gaps.push(warning);
+        warnings.push(warning);
     }
-    warnings.append(&mut gaps);
     Ok((sbom, warnings))
 }
 
@@ -420,7 +416,7 @@ pub(crate) fn no_findings(report: &VulnReport) -> &'static str {
     match report.summary.checked {
         0 => "",
         1 if report.may_list_only_the_product => {
-            "OSV has no record for the only package that was checked. If it is your own product, none of its dependencies was checked.\n"
+            "No OSV record affects the only package that was checked. If it is your own product, none of its dependencies was checked.\n"
         }
         _ => "No known vulnerabilities in the checked components.\n",
     }

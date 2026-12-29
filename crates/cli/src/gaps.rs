@@ -26,8 +26,10 @@ pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) -> Vec<String> {
     }
     // Whoever has set the variable, to any value, knows about it.
     let decided = std::env::var_os(NPM_DEV_ENV).is_some_and(|v| !v.is_empty());
+    // The warning about Electron names the variable too.
+    let named = (search.unlocked.iter()).any(|u| u.manager == Manager::Electron);
     let npm = search.npm_lock || (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Npm);
-    if !quiet && !decided && npm && !search.npm_dev_listed {
+    if !quiet && !decided && !named && npm && !search.npm_dev_listed {
         stderr::line(format!(
             "note: Syft leaves out npm development dependencies (devDependencies) by default. If any of them end up in your product, or if you use Yarn workspaces, where Syft can then also miss run-time dependencies, set the environment variable {NPM_DEV_ENV}=true and run this again"
         ));
@@ -56,14 +58,13 @@ fn warning(unlocked: &Unlocked) -> String {
         n => format!(" and {n} more projects"),
     };
     let project = escape_for_log_line(&unlocked.example.display().to_string());
-    let (what, them) = if unlocked.manager == Manager::Electron {
-        ("the Electron run time".to_owned(), "it")
+    let (lacks, them) = if unlocked.manager == Manager::Electron {
+        let use_ = if unlocked.others == 0 { "uses" } else { "use" };
+        (format!("{name}, which {project}{more} {use_}"), "it")
     } else {
-        (format!("{name} dependencies"), "them")
+        (format!("{name} dependencies of {project}{more}"), "them")
     };
-    format!(
-        "the SBOM lacks {what} of {project}{more}, so `hullmark vulns` cannot check {them}: {reason}. {fix}"
-    )
+    format!("the SBOM lacks {lacks}, so `hullmark vulns` cannot check {them}: {reason}. {fix}")
 }
 
 /// A warning if nothing shows that `sbom` lists any dependency: it has only
@@ -81,7 +82,7 @@ pub fn no_dependencies(sbom: &Sbom) -> Option<String> {
         );
     }
     sbom.may_list_only_the_product().then(|| {
-        "the SBOM lists only one package (GitHub Actions not counted). If it is your own product, its dependencies are missing and were not checked"
+        "the SBOM lists only one package (GitHub Actions not counted). If it is your own product, any dependencies it has are missing and were not checked: make sure that their lock file exists, and create the SBOM again"
             .to_owned()
     })
 }
@@ -142,7 +143,7 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
         Manager::Vcpkg => (
             "vcpkg",
             "Syft reads only the name and version of the project from vcpkg.json",
-            "Add them to the SBOM yourself: vcpkg writes a vcpkg.spdx.json with the version of each package it installs.",
+            "Hullmark does not look up vcpkg packages in OSV either, so check the advisories of each project. To complete the SBOM, add them from the vcpkg.spdx.json that vcpkg writes for each package it installs.",
         ),
         Manager::Electron => (
             "Electron",
@@ -174,6 +175,8 @@ mod tests {
         assert!(warning(&unlocked).contains("package.json and 1 more project, so "));
         unlocked.others = 2;
         assert!(warning(&unlocked).contains("package.json and 2 more projects, so "));
+        unlocked.manager = Manager::Electron;
+        assert!(warning(&unlocked).contains("package.json and 2 more projects use, so "));
     }
 
     #[test]

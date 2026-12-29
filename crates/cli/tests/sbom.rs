@@ -820,10 +820,13 @@ mod fake_syft {
         let app = r#"{"devDependencies": {"electron": "^22.0.0"}}"#;
         std::fs::write(fake.dir.path("project/package.json"), app).unwrap();
         std::fs::write(fake.dir.path("project/package-lock.json"), "{}").unwrap();
-        let warning = "the SBOM lacks the Electron run time of package.json, so `hullmark vulns` cannot check it: it ships with the app, but Syft leaves out npm development dependencies by default. Set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again. If it is still missing, update the lock file.";
-        let output = fake.run(&["sbom", "generate", "project", "-q"]);
-        assert_eq!(output.status.code(), Some(0));
-        assert_eq!(text(&output.stderr), format!("warning: {warning}\n"));
+        let warning = "the SBOM lacks Electron, which package.json uses, so `hullmark vulns` cannot check it: it ships with the app, but Syft leaves out npm development dependencies by default. Set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again. If it is still missing, update the lock file.";
+        // It names the variable, so the note about it is left out.
+        for quiet in [&[][..], &["-q"]] {
+            let output = fake.run(&[&["sbom", "generate", "project"], quiet].concat());
+            assert_eq!(output.status.code(), Some(0));
+            assert_eq!(text(&output.stderr), format!("warning: {warning}\n"));
+        }
         for format in ["json", "markdown", "sarif"] {
             let args = ["--format", format, "vulns", "project", "--offline", "-q"];
             let output = fake.run(&[&args[..], &["--cache-dir", "c"]].concat());
@@ -833,6 +836,26 @@ mod fake_syft {
             let out = text(&output.stdout).replace('\\', "");
             assert_eq!(out.matches(warning).count(), 1, "{format}: {out}");
         }
+    }
+
+    /// Another warning about the directory does not hide that the only
+    /// package may be the project itself.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_only_package_gives_a_warning_next_to_others() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(
+            r#"echo '{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"type":"file","name":"project"}},"components":[{"type":"library","name":"app","version":"1.0.0","purl":"pkg:npm/app@1.0.0"}]}'"#,
+        );
+        std::fs::write(fake.dir.path("project/build.gradle.kts"), "").unwrap();
+        // Without cached data the lookup fails, after the warnings.
+        let output = fake.run(&["vulns", "project", "--offline", "--cache-dir", "c", "-q"]);
+        let err = text(&output.stderr);
+        assert!(err.contains(GRADLE_WARNING), "{err}");
+        assert!(
+            err.contains("warning: the SBOM lists only one package ("),
+            "{err}"
+        );
     }
 
     /// Syft lists the development dependencies of pnpm projects.
@@ -889,7 +912,7 @@ mod fake_syft {
         let app = r#"{"name":"a","version":"1.0.0","devDependencies":{"electron":"^22.0.0"}}"#;
         let files = [("package.json", app), ("package-lock.json", lock)];
         let (err, checked) = vulns(&files, "");
-        assert!(err.contains("the SBOM lacks the Electron"), "{err}");
+        assert!(err.contains("the SBOM lacks Electron"), "{err}");
         assert!(checked.contains("lists only one package"), "{checked}");
         let (err, _) = vulns(&files, "true");
         assert_eq!(err, "wrote 2 components to s.json\n");

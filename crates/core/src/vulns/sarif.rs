@@ -22,6 +22,8 @@ const FINGERPRINT: &str = "hullmark/vulnerability-package/v1";
 /// The only key GitHub code scanning matches alerts by. Without it, GitHub
 /// derives one from the source line, which is the same for all our results.
 const GITHUB_FINGERPRINT: &str = "primaryLocationLineHash";
+/// Most components that the note about the product names.
+const PRODUCTS_NAMED: usize = 5;
 
 impl VulnReport {
     /// The report as a SARIF 2.1.0 log, pretty-printed with a final
@@ -31,8 +33,8 @@ impl VulnReport {
     /// One rule per OSV ID and one result per row; withdrawn records are
     /// left out. `invocations[0].toolExecutionNotifications` holds the
     /// warnings about the SBOM and warns about components that were not
-    /// checked (other than the product the SBOM describes) and an
-    /// unavailable KEV catalog. Every result points to `artifact_uri`, the
+    /// checked and an unavailable KEV catalog; components not checked because
+    /// they are the product are in an entry of level `note`. Every result points to `artifact_uri`, the
     /// SBOM file (a relative URI reference, see section 3.4.3 of the
     /// specification).
     /// The level is `error` for critical, high and known exploited
@@ -123,7 +125,8 @@ impl<F: Fn(&Match) -> Value> Serialize for Each<'_, F> {
 
 /// Warnings for `invocations[0].toolExecutionNotifications`: those about the
 /// SBOM, how many components were checked, how many were not and why (in a
-/// fixed order), and an unavailable KEV catalog.
+/// fixed order), and an unavailable KEV catalog; then a note that names the
+/// components skipped as the product.
 fn notifications(report: &VulnReport) -> Vec<Value> {
     let t = &report.summary;
     let mut texts = report.sbom_warnings.clone();
@@ -151,9 +154,25 @@ fn notifications(report: &VulnReport) -> Vec<Value> {
     if let Some(error) = &report.kev.error {
         texts.push(format!("CISA KEV flags unavailable: {error}"));
     }
-    (texts.iter())
-        .map(|t| json!({"level": "warning", "message": {"text": message_text(t)}}))
-        .collect()
+    let entry =
+        |level, text: &str| json!({"level": level, "message": {"text": message_text(text)}});
+    let mut entries: Vec<Value> = texts.iter().map(|t| entry("warning", t)).collect();
+    // Named, so that a dependency taken for the product does not go unnoticed.
+    let products = || (report.not_checked.iter()).filter(|n| n.reason == SkipReason::Product);
+    let mut labels: Vec<String> = products().take(PRODUCTS_NAMED).map(|n| n.label()).collect();
+    if !labels.is_empty() {
+        let rest = products().count() - labels.len();
+        if rest > 0 {
+            labels.push(format!("{rest} more"));
+        }
+        let text = format!(
+            "not checked: {} ({})",
+            labels.join(", "),
+            reason_text(SkipReason::Product)
+        );
+        entries.push(entry("note", &text));
+    }
+    entries
 }
 
 fn rule(m: &Match) -> Value {

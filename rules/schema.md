@@ -214,8 +214,8 @@ file named `security.txt` must also pass the format checks of RFC 9116 (an
 (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3), and the file must list
 at least one component besides the product itself and the GitHub Actions that
 Syft finds in workflows. The project that Syft scanned often counts as a
-component, because Syft does not mark it (except for Dart, where the check
-recognises it). An SBOM in a format that
+component, because Syft does not mark it; the check recognises only Dart and
+Flutter projects. An SBOM in a format that
 Hullmark recognises but does not read also passes, and the report says that
 its content was not checked: CycloneDX XML (by the root element `bom` and its
 namespace), CycloneDX JSON of other versions (by `bomFormat` and

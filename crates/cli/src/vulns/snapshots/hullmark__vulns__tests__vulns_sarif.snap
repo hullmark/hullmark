@@ -27,6 +27,12 @@ expression: sarif
               "message": {
                 "text": "1 component not checked: distribution packages are not checked yet"
               }
+            },
+            {
+              "level": "note",
+              "message": {
+                "text": "not checked: pkg:npm/app@1.0.0 (the product this SBOM describes)"
+              }
             }
           ]
         }
