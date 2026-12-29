@@ -55,9 +55,8 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          # Intel: arm64 runners are often short; the release workflow starts
-          # the arm64 binary.
-          - macos-15-intel
+          # Add macos-15-intel when GitHub assigns macOS runners to this
+          # repository.
           - windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
