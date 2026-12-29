@@ -565,7 +565,11 @@ fn sarif_invocation_reports_what_was_not_checked() {
         .as_array()
         .unwrap()
         .iter())
-    .inspect(|n| assert_eq!(n["level"], "warning"))
+    .inspect(|n| {
+        let text = n["message"]["text"].as_str().unwrap();
+        let level = ["warning", "note"][usize::from(text.contains("the product"))];
+        assert_eq!(n["level"], level);
+    })
     .map(|n| n["message"]["text"].as_str().unwrap())
     .collect();
     assert_eq!(
@@ -575,8 +579,24 @@ fn sarif_invocation_reports_what_was_not_checked() {
             "1 component not checked: no package URL",
             "1 component not checked: distribution packages are not checked yet",
             "CISA KEV flags unavailable: offline",
+            "not checked: pkg:npm/app@1.0.0 (the product this SBOM describes)",
         ]
     );
+    // Many of them do not make the log long.
+    let mut many = sbom();
+    let product = many.components[3].clone();
+    let mut osv = report();
+    osv.skipped = (0..7)
+        .map(|component| Skipped {
+            component,
+            reason: SkipReason::Product,
+        })
+        .collect();
+    many.components = vec![product; 7];
+    let r = VulnReport::build(&many, &osv, Kev::Catalog(&catalog())).unwrap();
+    let app = "pkg:npm/app@1.0.0, ".repeat(5);
+    let note = format!("not checked: {app}2 more (the product this SBOM describes)");
+    assert!(r.to_sarif("a.json").contains(&note));
 }
 
 #[test]

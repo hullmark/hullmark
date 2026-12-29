@@ -20,7 +20,7 @@ impl Project {
 
     /// The manifests reported, as `(manager, example, others)`.
     fn search(&self) -> Vec<(Manager, String, usize)> {
-        let search = find_unlocked(&self.0);
+        let search = find_unlocked(&self.0, &Sbom::default());
         assert!(search.complete);
         list(search)
     }
@@ -166,6 +166,117 @@ fn manifests_without_dependencies_are_fine() {
         &[("package.json", "{")],
         &[(Manager::Npm, "package.json", 0)],
     );
+}
+
+fn sbom(purls: &[&str]) -> Sbom {
+    let component =
+        |purl: &&str| crate::sbom::Component::from_purl(crate::purl::Purl::parse(purl).unwrap());
+    Sbom {
+        components: purls.iter().map(component).collect(),
+        ..Sbom::default()
+    }
+}
+
+#[test]
+fn electron_is_reported_unless_the_sbom_lists_it() {
+    const APP: &str = r#"{"dependencies": {"electron-updater": "4"}, "devDependencies": {"electron": "^22.0.0"}}"#;
+    let find = |files: &[(&str, &str)], purls: &[&str]| {
+        list(find_unlocked(
+            &Project::new("electron", files).0,
+            &sbom(purls),
+        ))
+    };
+    let electron = |n| [(Manager::Electron, "package.json".to_owned(), n)];
+    let app = [("package.json", APP), ("package-lock.json", "{}")];
+    assert_eq!(find(&app, &["pkg:npm/electron-updater@4.0.0"]), electron(0));
+    assert_eq!(find(&app, &["pkg:npm/electron@22.0.0"]), []);
+    let two = [("a/package.json", APP), ("a/yarn.lock", "")];
+    assert_eq!(find(&[app, two].concat(), &[]), electron(1));
+    let nightly = APP.replace("\"electron\"", "\"electron-nightly\"");
+    let nightly = [("package.json", &*nightly), app[1]];
+    assert_eq!(find(&nightly, &["pkg:npm/electron@22.0.0"]), electron(0));
+    assert_eq!(find(&nightly, &["pkg:npm/electron-nightly@22.0.0"]), []);
+    // A project without a lock file needs that first.
+    let npm = [(Manager::Npm, "package.json".to_owned(), 0)];
+    assert_eq!(find(&app[..1], &[]), npm);
+    let tool = r#"{"name": "electron", "devDependencies": {"electron-builder": "24"}}"#;
+    for other in [tool, "{", r#"{"devDependencies": ["electron"]}"#, "[]"] {
+        let files = [("package.json", other), ("package-lock.json", "{}")];
+        assert_eq!(find(&files, &[]), [], "{other}");
+    }
+}
+
+#[test]
+fn npm_development_dependencies_are_looked_up_in_the_sbom() {
+    let listed = |manifest: &str, purls: &[&str]| {
+        let files = [("package.json", manifest), ("pnpm-lock.yaml", "")];
+        find_unlocked(&Project::new("npm-dev", &files).0, &sbom(purls)).npm_dev_listed
+    };
+    let two = r#"{"devDependencies": {"@a/b": "1", "c": "1", "own": "workspace:*"}}"#;
+    assert!(listed(two, &["pkg:npm/%40a/b@1.0.0", "pkg:npm/c@1.0.0"]));
+    assert!(!listed(two, &["pkg:npm/c@1.0.0"]));
+    assert!(!listed(NPM, &["pkg:npm/lodash@4.17.20"]));
+    assert!(!listed("{", &[]));
+}
+
+#[test]
+fn vcpkg_dependencies_are_reported_unless_the_sbom_lists_them() {
+    let manifest = r#"{"name": "plugin", "dependencies": ["curl", {"name": "libpng"}]}"#;
+    let own = "pkg:vcpkg/plugin@1.0.0";
+    let find = |path: &str, text: &str, purls: &[&str]| {
+        !find_unlocked(&Project::new("vcpkg", &[(path, text)]).0, &sbom(purls))
+            .unlocked
+            .is_empty()
+    };
+    assert!(find("vcpkg.json", manifest, &[own]));
+    assert!(find("vcpkg.json", "{", &[]));
+    assert!(find(
+        "vcpkg.json",
+        manifest,
+        &[own, "pkg:vcpkg/libpng@1.6.37"]
+    ));
+    // Another configuration of Syft can list them.
+    let all = [own, "pkg:vcpkg/libpng@1.6.37", "pkg:vcpkg/curl@8.0.0"];
+    assert!(!find("vcpkg.json", manifest, &all));
+    for none in [
+        r#"{"name": "plugin"}"#,
+        r#"{"dependencies": [{"name": "vcpkg-cmake", "host": true}]}"#,
+    ] {
+        assert!(!find("vcpkg.json", none, &[]), "{none}");
+    }
+    // The packages of vcpkg itself, often a submodule.
+    for path in ["vcpkg/ports/curl/vcpkg.json", "ports/curl/vcpkg.json"] {
+        assert!(!find(path, manifest, &[]), "{path}");
+    }
+}
+
+#[test]
+fn local_dart_packages_are_locked_with_the_app() {
+    const PACKAGE: &str = "dependencies:\n  http: ^1.0.0\n";
+    let lock = "packages:\n  ui_kit:\n    description:\n      path: \"packages/ui_kit\"\n      relative: true\n    source: path\n  shared:\n    description:\n      path: \"../shared\"\n    source: path\n";
+    let app = [
+        ("app/pubspec.yaml", PACKAGE),
+        ("app/pubspec.lock", lock),
+        ("app/packages/ui_kit/pubspec.yaml", PACKAGE),
+        ("shared/pubspec.yaml", PACKAGE),
+    ];
+    check("dart", &app, &[]);
+    let other = ("app/packages/other/pubspec.yaml", PACKAGE);
+    check(
+        "dart",
+        &[&app[..], &[other]].concat(),
+        &[(Manager::Dart, other.0, 0)],
+    );
+    // The lock file of another project does not cover it.
+    let moved = [app[0], ("lib/pubspec.lock", lock)];
+    check("dart", &moved, &[(Manager::Dart, "app/pubspec.yaml", 0)]);
+    // A package from Git has a path in its own repository.
+    let from_git = lock.replace("source: path", "source: git");
+    let from_git = [app[0], ("app/pubspec.lock", &*from_git), app[2]];
+    check("dart", &from_git, &[(Manager::Dart, app[2].0, 0)]);
+    let outside = lock.replace("packages/ui_kit", "../../app");
+    let outside = [app[0], ("pubspec.lock", &*outside)];
+    check("dart", &outside, &[(Manager::Dart, "app/pubspec.yaml", 0)]);
 }
 
 #[test]
@@ -319,7 +430,7 @@ fn installed_packages_and_build_output_are_skipped() {
     }
     // The searched directory itself may have such a name.
     let project = Project::new("skip-root", &[("build/package.json", NPM)]);
-    let search = find_unlocked(&project.0.join("build"));
+    let search = find_unlocked(&project.0.join("build"), &Sbom::default());
     assert_eq!(list(search), [(Manager::Npm, "package.json".to_owned(), 0)]);
 }
 
@@ -337,15 +448,15 @@ fn a_search_that_hits_a_limit_is_incomplete() {
         entries,
         ..Limits::default()
     };
-    let search = find_with(&project.0, &limits(2, 4));
+    let search = find_with(&project.0, &Sbom::default(), &limits(2, 4));
     assert!(search.complete);
     assert_eq!(list(search), all);
     for (depth, entries) in [(1, 4), (2, 3)] {
-        let search = find_with(&project.0, &limits(depth, entries));
+        let search = find_with(&project.0, &Sbom::default(), &limits(depth, entries));
         assert!(!search.complete);
         assert_eq!(list(search), one);
     }
-    let search = find_unlocked(&project.0.join("missing"));
+    let search = find_unlocked(&project.0.join("missing"), &Sbom::default());
     assert!(!search.complete && search.unlocked.is_empty());
 }
 
@@ -363,7 +474,7 @@ fn links_are_not_followed_and_unreadable_directories_do_not_fail() {
     fs::set_permissions(&no, fs::Permissions::from_mode(0o000)).unwrap();
     // Root can read it anyway.
     let readable = fs::read_dir(&no).is_ok();
-    let search = find_unlocked(&project.0);
+    let search = find_unlocked(&project.0, &Sbom::default());
     fs::set_permissions(&no, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(search.complete, readable);
     assert_eq!(list(search), expected);
@@ -384,7 +495,7 @@ fn reading_and_paths_have_a_budget() {
             paths,
             ..Limits::default()
         };
-        find_with(&project.0, &limits)
+        find_with(&project.0, &Sbom::default(), &limits)
     };
     let cargo = (Manager::Cargo, "Cargo.toml".to_owned(), 0);
     let npm = (Manager::Npm, "app/package.json".to_owned(), 0);
@@ -407,7 +518,7 @@ fn reading_and_paths_have_a_budget() {
         read: 5,
         ..Limits::default()
     };
-    let search = find_with(&project.0, &limits);
+    let search = find_with(&project.0, &Sbom::default(), &limits);
     assert!(!search.complete && search.unlocked.is_empty());
 }
 
@@ -417,7 +528,7 @@ fn too_many_swift_packages_end_the_search() {
         .map(|i| format!("url:\"{i}\"\n"))
         .collect();
     let project = Project::new("swift-names", &[("App.xcodeproj/project.pbxproj", &urls)]);
-    let search = find_unlocked(&project.0);
+    let search = find_unlocked(&project.0, &Sbom::default());
     assert!(!search.complete && search.unlocked.is_empty());
 }
 
@@ -549,8 +660,9 @@ fn a_gradle_settings_file_starts_a_build_of_its_own() {
 
 #[test]
 fn an_npm_lock_file_is_reported() {
-    let has_lock =
-        |files: &[(&str, &str)]| find_unlocked(&Project::new("npm-lock", files).0).npm_lock;
+    let has_lock = |files: &[(&str, &str)]| {
+        find_unlocked(&Project::new("npm-lock", files).0, &Sbom::default()).npm_locks > 0
+    };
     assert!(has_lock(&[
         ("web/package.json", NPM),
         ("web/yarn.lock", "")
@@ -691,7 +803,7 @@ fn looking_into_a_virtual_environment_counts_as_entries() {
                 entries,
                 ..Limits::default()
             };
-            let search = find_with(&project.0, &limits);
+            let search = find_with(&project.0, &Sbom::default(), &limits);
             assert_eq!(search.complete, entries >= 4, "{venv} {entries}");
             assert_eq!(list(search), [], "{venv} {entries}");
         }
@@ -763,7 +875,7 @@ fn a_search_cut_short_reports_nothing_false() {
         ],
     );
     let find = |limits: &Limits| {
-        let search = find_with(&project.0, limits);
+        let search = find_with(&project.0, &Sbom::default(), limits);
         assert_eq!(list(search.clone()), []);
         search.complete
     };
@@ -800,7 +912,7 @@ fn an_unreadable_directory_does_not_hide_a_gradle_build() {
     let project = Project::new("no-access", &[("build.gradle", ""), ("data/x", "")]);
     let data = project.0.join("data");
     fs::set_permissions(&data, fs::Permissions::from_mode(0o000)).unwrap();
-    let search = find_unlocked(&project.0);
+    let search = find_unlocked(&project.0, &Sbom::default());
     fs::set_permissions(&data, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(
         list(search),

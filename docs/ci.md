@@ -106,7 +106,7 @@ This also finds placeholders in commented-out `security.txt` lines such as `# Po
 |---:|---|---|
 | 0 | Success | Continue. |
 | 1 | Findings above the threshold | `vulns --fail-on` found a record at or above a threshold, or the score is below `check --fail-under`. Review the findings or the gaps. |
-| 2 | Usage or configuration error | Fix the command, the options or `hullmark.toml`; running again will not help. Also returned for an invalid or unsupported SBOM, a missing Syft, `vulns --fail-on` when no component could be checked, and an invalid or missing answers file for `check`. |
+| 2 | Usage or configuration error | Fix the command, the options or `hullmark.toml`; running again will not help. Also returned for an invalid or unsupported SBOM, a missing Syft, `vulns --fail-on` when no dependency could be checked, and an invalid or missing answers file for `check`. |
 | 3 | Network or I/O error | A file could not be read or written, Syft failed or timed out, or a lookup failed. A retry may help. |
 
 The full list is in [exit codes](exit-codes.md). Errors go to standard error as a message and a hint:
@@ -238,7 +238,7 @@ jobs:
 - **Upload after exit code 1.** By default GitHub skips the remaining steps once a step fails, so the report would be missing exactly when there are findings. The `if:` condition uploads it for exit codes 0 and 1, and the job still fails on 1. After 2 or 3 the report can be empty, so it is not uploaded.
 - **Permissions.** Only this job gets `security-events: write`. Keep the workflow default at `contents: read`.
 - **No `--offline` on `vulns`.** With it, the lookup would use only what the cache already holds.
-- **Dependencies missing from the SBOM.** Only `sbom generate`, and `vulns` with a directory, warn about projects without a lock file, whose dependencies are not in the SBOM. `vulns` with an SBOM file and `check` do not repeat these warnings, so read the log of the step that creates the SBOM. See [What the SBOM may miss](commands/sbom.md#what-the-sbom-may-miss).
+- **Dependencies missing from the SBOM.** Only `sbom generate`, and `vulns` with a directory, warn about projects without a lock file, whose dependencies are not in the SBOM. `vulns` with an SBOM file and `check` do not repeat these warnings (`vulns` warns only if the SBOM lists nothing but the product, a single package, or a Dart project without packages from a `pubspec.lock`), so read the log of the step that creates the SBOM. See [What the SBOM may miss](commands/sbom.md#what-the-sbom-may-miss).
 - **Alert location.** Every alert points to `sbom.cdx.json`, not to a line in your code or lockfile.
 
 ## Run the readiness checklist

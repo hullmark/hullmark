@@ -461,6 +461,14 @@ pub struct VulnReport {
     /// [`VulnReport::add_sbom_warnings`].
     #[serde(skip)]
     pub sbom_warnings: Vec<String>,
+    /// How many of the components looked up can be dependencies: see
+    /// [`Sbom::may_be_dependency`]. If it is 0, nothing is known about the
+    /// dependencies of the product.
+    #[serde(skip)]
+    pub dependencies_checked: usize,
+    /// See [`Sbom::may_list_only_the_product`].
+    #[serde(skip)]
+    pub may_list_only_the_product: bool,
 }
 
 impl VulnReport {
@@ -568,6 +576,10 @@ impl VulnReport {
                 error: Some(error.to_owned()),
             },
         };
+        let skipped: BTreeSet<usize> = report.skipped.iter().map(|s| s.component).collect();
+        let dependencies_checked = (sbom.components.iter().enumerate())
+            .filter(|(i, c)| !skipped.contains(i) && sbom.may_be_dependency(c))
+            .count();
         let summary = totals(sbom, report, &findings, &not_checked, &kev);
         Ok(Self {
             schema_version: VULNS_SCHEMA_VERSION,
@@ -577,6 +589,8 @@ impl VulnReport {
             not_checked,
             warnings: report.warnings.clone(),
             sbom_warnings: Vec::new(),
+            dependencies_checked,
+            may_list_only_the_product: sbom.may_list_only_the_product(),
         })
     }
 

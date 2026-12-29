@@ -5,8 +5,10 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use hullmark_core::Error;
+use hullmark_core::purl::Purl;
 use hullmark_core::sbom::{
-    Limits, MAX_FIELD_LEN, MAX_LIST_ITEMS, MAX_NESTING, MAX_WARNINGS, Sbom, Warning,
+    Component, Limits, MAX_FIELD_LEN, MAX_LIST_ITEMS, MAX_NESTING, MAX_WARNINGS, Origin, Sbom,
+    Warning,
 };
 use proptest::prelude::*;
 
@@ -2063,4 +2065,240 @@ fn the_product_is_not_its_own_direct_dependency() {
         .map(|c| (c.name.as_str(), c.direct))
         .collect();
     assert_eq!(direct, [("a", Some(true)), ("app", Some(false))]);
+}
+
+/// CycloneDX, SPDX 2.2 and SPDX 2.3, as Syft 1.57 writes them for the
+/// directory `app`. `packages` are package URLs, the metadata type and the
+/// `sourceInfo` with the location.
+fn syft_directory(packages: &[(&str, &str, &str)]) -> [String; 3] {
+    let name =
+        |purl: &str| Purl::parse(purl).map_or_else(|_| "x".to_owned(), |p| p.name().to_owned());
+    let components: Vec<String> = (packages.iter())
+        .map(|(purl, ty, info)| {
+            let location = info.rsplit(": ").next().unwrap_or_default();
+            format!(
+                r#"{{"type":"library","name":"{}","purl":"{purl}","properties":[{{"name":"syft:package:metadataType","value":"{ty}"}},{{"name":"syft:location:0:path","value":"{location}"}}]}}"#,
+                name(purl)
+            )
+        })
+        .collect();
+    let cyclonedx = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.7","metadata":{{"component":{{"bom-ref":"d","type":"file","name":"app"}}}},"components":[{}]}}"#,
+        components.join(",")
+    );
+    let spdx = |version: &str, purpose: &str| {
+        let packages: Vec<String> = (packages.iter())
+            .map(|(purl, _, info)| {
+                format!(
+                    r#"{{"SPDXID":"SPDXRef-Package-{0}","name":"{0}","sourceInfo":"acquired package info from {info}","externalRefs":[{{"referenceType":"purl","referenceLocator":"{purl}"}}]}},"#,
+                    name(purl)
+                )
+            })
+            .collect();
+        format!(
+            r#"{{"spdxVersion":"SPDX-{version}","packages":[{}{{"name":"app","SPDXID":"SPDXRef-DocumentRoot-Directory-app"{purpose}}}],"relationships":[{{"spdxElementId":"SPDXRef-DOCUMENT","relatedSpdxElement":"SPDXRef-DocumentRoot-Directory-app","relationshipType":"DESCRIBES"}}]}}"#,
+            packages.concat()
+        )
+    };
+    [
+        cyclonedx,
+        spdx("2.2", ""),
+        spdx("2.3", r#","primaryPackagePurpose":"FILE""#),
+    ]
+}
+
+const DART_PROJECT: (&str, &str, &str) = (
+    "pkg:pub/habit_app@1.4.0",
+    "dart-pubspec",
+    "pubspec manifest: /pubspec.yaml",
+);
+const NPM_PACKAGE: (&str, &str, &str) = (
+    "pkg:npm/lodash@4.17.20",
+    "javascript-npm-package-lock-entry",
+    "installed node module manifest file: /package-lock.json",
+);
+
+#[test]
+fn the_dart_project_in_a_directory_is_the_product() {
+    let nested = (
+        "pkg:pub/ui_kit@1.0.0",
+        "dart-pubspec",
+        "pubspec manifest: /packages/ui_kit/pubspec.yaml",
+    );
+    let locked = (
+        "pkg:pub/http@0.13.2",
+        "dart-pubspec-lock-entry",
+        "pubspec manifest: /pubspec.lock",
+    );
+    for doc in syft_directory(&[DART_PROJECT, nested, locked, NPM_PACKAGE]) {
+        let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let products: Vec<&str> = (sbom.components.iter())
+            .filter(|c| sbom.is_product(c))
+            .map(|c| c.name.as_str())
+            .collect();
+        // Not the local package: it can be a copy of a published one.
+        assert_eq!(products, ["habit_app"], "{doc}");
+        let dependencies: Vec<&str> = (sbom.components.iter())
+            .filter(|c| sbom.may_be_dependency(c))
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(dependencies, ["http", "lodash"], "{doc}");
+        assert!(!sbom.lacks_dart_dependencies(), "{doc}");
+        assert_eq!(sbom.components.len(), 4, "{doc}");
+        assert!(!sbom.may_list_only_the_product());
+        // Not if the SBOM is about something else than a directory.
+        let doc = (doc.replace(r#""type":"file""#, r#""type":"container""#))
+            .replace("DocumentRoot-Directory", "DocumentRoot-Image")
+            .replace("FILE", "CONTAINER");
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        let dart = |c: &&Component| c.name == "habit_app";
+        let dart = sbom.components.iter().find(dart).unwrap();
+        assert!(!sbom.is_product(dart), "{doc}");
+    }
+    for doc in syft_directory(&[nested, NPM_PACKAGE]) {
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        assert!(sbom.lacks_dart_dependencies(), "{doc}");
+        assert!(!sbom.components.iter().any(|c| sbom.is_product(c)));
+    }
+    for doc in syft_directory(&[NPM_PACKAGE]) {
+        assert!(!parse(doc.as_bytes()).unwrap().0.lacks_dart_dependencies());
+    }
+}
+
+/// Only what Syft writes about the manifest itself makes a package the
+/// product, which is not looked up.
+#[test]
+fn a_path_alone_does_not_make_a_dart_package_the_product() {
+    let of = |ty: &str, name: &str, path: &str| {
+        let doc = syft_directory(&[(DART_PROJECT.0, ty, path), NPM_PACKAGE])[0]
+            .replace("syft:package:metadataType", name);
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        let dart = |c: &&Component| c.name == "habit_app";
+        sbom.components.iter().find(dart).unwrap().origin
+    };
+    let name = "syft:package:metadataType";
+    assert_eq!(of("dart-pubspec", name, "/pubspec.yaml"), Origin::Project);
+    for path in ["/packages/a/pubspec.yaml", "pubspec.yaml", ""] {
+        assert_eq!(of("dart-pubspec", name, path), Origin::DartPackage);
+    }
+    for (ty, name) in [
+        ("dart-pubspec-lock-entry", name),
+        ("dart-pubspec", "anything"),
+        ("", name),
+    ] {
+        assert_eq!(of(ty, name, "/pubspec.yaml"), Origin::Other);
+    }
+    // Name and value must be in the same property.
+    let bare = r#"["syft:package:metadataType","dart-pubspec"]"#;
+    let split =
+        r#"[{"name":"syft:package:metadataType","value":"x"},{"name":"y","value":"dart-pubspec"}]"#;
+    for properties in [bare, split] {
+        let doc = format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{{"component":{{"type":"file","name":"."}}}},"components":[{{"type":"library","name":"http","purl":"pkg:pub/http@0.13.0","properties":{properties}}}]}}"#
+        );
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        assert_eq!(sbom.components[0].origin, Origin::Other, "{properties}");
+    }
+}
+
+#[test]
+fn spdx_dart_packages_with_a_lock_file_are_dependencies() {
+    let both = "pubspec manifest: /a/pubspec.yaml, /b/pubspec.yaml";
+    for (info, origin) in [
+        ("pubspec manifest: /pubspec.yaml", Origin::Project),
+        (both, Origin::DartPackage),
+        ("pubspec manifest: /pubspec.lock", Origin::Other),
+        (
+            "pubspec manifest: /pubspec.lock, /a/pubspec.yaml",
+            Origin::Other,
+        ),
+        ("another manifest: /pubspec.yaml", Origin::Other),
+    ] {
+        let [_, old, new] = syft_directory(&[(DART_PROJECT.0, "", info)]);
+        for doc in [old, new] {
+            let (sbom, _) = parse(doc.as_bytes()).unwrap();
+            assert_eq!(sbom.components[0].origin, origin, "{info}");
+        }
+    }
+}
+
+/// Only the directory that the document describes is left out: a package
+/// with such an SPDXID must not vanish.
+#[test]
+fn spdx_packages_named_like_the_scanned_directory_are_kept() {
+    let [_, spdx_2_2, _] = syft_directory(&[NPM_PACKAGE]);
+    let other = r#""packages":[{"SPDXID":"SPDXRef-DocumentRoot-File-openssl","name":"openssl","versionInfo":"1.0.1f"},"#;
+    let doc = spdx_2_2.replace(r#""packages":["#, other);
+    let (sbom, _) = parse(doc.as_bytes()).unwrap();
+    let names: Vec<&str> = sbom.components.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["lodash", "openssl"]);
+    // Nor one with another purpose, even if the document describes it.
+    let doc = spdx_2_2.replace(
+        r#""name":"app","#,
+        r#""name":"app","primaryPackagePurpose":"APPLICATION","#,
+    );
+    assert_eq!(parse(doc.as_bytes()).unwrap().0.components.len(), 2);
+}
+
+#[test]
+fn the_only_package_of_a_directory_may_be_the_product() {
+    let action = (
+        "pkg:github/actions/checkout@v4",
+        "github-actions-use-statement",
+        "GitHub Actions workflow file or composite action file: /.github/workflows/ci.yml",
+    );
+    let alone = syft_directory(&[NPM_PACKAGE]);
+    for doc in alone.iter().chain(&syft_directory(&[NPM_PACKAGE, action])) {
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        // It can be a real dependency: it is not excluded from anything.
+        assert!(!sbom.components.iter().any(|c| sbom.is_product(c)));
+        assert!(sbom.may_list_only_the_product(), "{doc}");
+    }
+    // A Flutter app and the npm project of its back end, for example.
+    for doc in syft_directory(&[NPM_PACKAGE, DART_PROJECT]) {
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        assert!(sbom.may_list_only_the_product(), "{doc}");
+    }
+    // A package from the lock file is a dependency.
+    let locked = (
+        "pkg:pub/http@0.13.2",
+        "dart-pubspec-lock-entry",
+        "pubspec manifest: /pubspec.lock",
+    );
+    for doc in syft_directory(&[DART_PROJECT, locked]) {
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        assert!(!sbom.may_list_only_the_product(), "{doc}");
+    }
+    for doc in syft_directory(&[DART_PROJECT]) {
+        let (sbom, _) = parse(doc.as_bytes()).unwrap();
+        assert!(sbom.is_product(&sbom.components[0]) && !sbom.may_list_only_the_product());
+    }
+    for doc in syft_directory(&[]) {
+        let (sbom, warnings) = parse(doc.as_bytes()).unwrap();
+        assert!(sbom.components.is_empty() && !sbom.may_list_only_the_product());
+        assert_eq!(warnings[0].message(), "the SBOM lists no components");
+    }
+}
+
+/// Only the notes of Syft are looked for in these fields: they may hold
+/// anything.
+#[test]
+fn unexpected_properties_are_ignored() {
+    for value in [
+        "null",
+        "1",
+        "[[{\"value\":[1.5,true,null]}]]",
+        "{\"a\":-1}",
+        "\"/pubspec.yaml\"",
+    ] {
+        let component = format!(
+            r#"{{"type":"library","name":"a","purl":"pkg:npm/a@1.0.0","properties":{value},"properties":{value}}}"#
+        );
+        let (sbom, _) = parse(cdx(&[&component]).as_bytes()).unwrap();
+        assert_eq!(sbom.components[0].origin, Origin::Other, "{value}");
+        let package = format!(r#"[{{"SPDXID":"SPDXRef-a","name":"a","sourceInfo":{value}}}]"#);
+        let (sbom, _) = parse(spdx(&package, "[]").as_bytes()).unwrap();
+        assert!(!sbom.is_product(&sbom.components[0]), "{value}");
+    }
 }

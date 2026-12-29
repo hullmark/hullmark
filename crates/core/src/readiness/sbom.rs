@@ -27,7 +27,7 @@ pub enum UnreadFormat {
 }
 
 /// Reads an SBOM as `sbom inspect` does. It must list a component besides
-/// the product.
+/// the product and steps of the build.
 ///
 /// `Ok(Some(format))` means that the file says it is an SBOM in a format we
 /// do not read, so its content is not checked.
@@ -55,11 +55,10 @@ pub(super) fn examine(bytes: &[u8]) -> Result<Option<UnreadFormat>, ProblemKind>
 }
 
 /// Whether the SBOM lists nothing besides the product, which a CycloneDX
-/// file can repeat in `components`.
+/// file can repeat in `components`, Dart packages without their dependencies
+/// and steps of the build in GitHub Actions.
 fn only_the_product(sbom: &Sbom) -> bool {
-    sbom.components
-        .iter()
-        .all(|c| c.is_product || sbom.product.as_ref().is_some_and(|p| p.matches(c)))
+    !(sbom.components.iter()).any(|c| sbom.may_be_dependency(c))
 }
 
 /// Whether the root element is `bom`, with any prefix, and its start tag

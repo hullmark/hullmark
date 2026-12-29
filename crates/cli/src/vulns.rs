@@ -99,9 +99,9 @@ pub fn run(args: &VulnsArgs, settings: &Settings) -> Result<Exit, CliError> {
 }
 
 /// Reads the SBOM file, or generates an SBOM for a directory with Syft.
-/// Also returns the warnings from reading it and about dependencies that the
-/// SBOM of the directory lacks; they are printed here, also with `--quiet`,
-/// before the lookup can fail.
+/// Also returns the warnings from reading it and about dependencies that it
+/// lacks; they are printed here, also with `--quiet`, before the lookup can
+/// fail.
 fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), CliError> {
     let limits = args.size.limits();
     let (sbom, warnings) = if args.target.is_dir() {
@@ -125,6 +125,11 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), Cl
     if args.target.is_dir() {
         let quiet = settings.verbosity == Verbosity::Quiet;
         warnings.extend(gaps::report(&args.target, &sbom, quiet));
+    }
+    // Also after other warnings: they can be about another project.
+    if let Some(warning) = gaps::no_dependencies(&sbom) {
+        stderr::line(format!("warning: {warning}"));
+        warnings.push(warning.to_owned());
     }
     Ok((sbom, warnings))
 }
@@ -243,14 +248,15 @@ fn check(
             "warning: --fail-on kev could not be checked (CISA KEV unavailable); exiting with 1 because another threshold is reached".to_owned(),
         );
     }
-    let exit = if !fail_on.is_empty() && result.summary.checked == 0 {
-        Err(CliError::NothingChecked)
-    } else {
-        match verdict {
-            Verdict::Pass => Ok(Exit::Ok),
-            Verdict::Fail => Ok(Exit::Findings),
-            Verdict::KevUnavailable => Err(CliError::KevUnavailable),
+    let exit = match verdict {
+        Verdict::Pass | Verdict::KevUnavailable
+            if !fail_on.is_empty() && result.dependencies_checked == 0 =>
+        {
+            Err(CliError::NothingChecked)
         }
+        Verdict::Pass => Ok(Exit::Ok),
+        Verdict::Fail => Ok(Exit::Findings),
+        Verdict::KevUnavailable => Err(CliError::KevUnavailable),
     };
     Ok(Output {
         stdout,
@@ -405,6 +411,21 @@ pub(crate) fn aliases(m: &Match) -> (Vec<&str>, String) {
     (shown, rest)
 }
 
+/// The line for a report without findings; empty if nothing was checked.
+/// The only package of an SBOM can be the product itself.
+pub(crate) fn no_findings(report: &VulnReport) -> &'static str {
+    match report.dependencies_checked {
+        0 if report.summary.checked == 0 => "",
+        0 => {
+            "No OSV record affects the local Dart packages. None of their dependencies was checked.\n"
+        }
+        1 if report.may_list_only_the_product => {
+            "No OSV record affects the only package that was checked. If it is your own product, none of its dependencies was checked.\n"
+        }
+        _ => "No known vulnerabilities in the checked components.\n",
+    }
+}
+
 /// The components that were not checked for one reason.
 pub(crate) struct NotCheckedGroup {
     pub(crate) reason: &'static str,
@@ -502,9 +523,7 @@ fn table(report: &VulnReport) -> String {
         ]);
     }
     if report.findings.is_empty() {
-        if report.summary.checked > 0 {
-            out.push_str("No known vulnerabilities in the checked components.\n");
-        }
+        out.push_str(no_findings(report));
     } else {
         let mut widths = [0usize; 7];
         for row in &rows {

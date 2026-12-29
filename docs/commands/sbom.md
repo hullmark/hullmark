@@ -47,7 +47,7 @@ An SBOM from `sbom generate` lists what Syft finds in the files of the directory
 
 ### Projects without a lock file
 
-For most package managers, Syft reads lock files only. `sbom generate`, and `vulns` with a directory, warn about projects that have dependencies but no lock file that Syft reads. Gradle builds and Podfiles always count as having dependencies, and so do manifests that cannot be read. There is one warning per package manager, with one project as an example. Warnings go to standard error, also with `--quiet`, and do not change the exit code:
+For most package managers, Syft reads lock files only. `sbom generate`, and `vulns` with a directory, warn about projects that have dependencies but no lock file that Syft reads. Gradle builds and Podfiles always count as having dependencies, and so do manifests that cannot be read. There is one warning per package manager, and one for [Electron](#npm-development-dependencies), with one project as an example. Warnings go to standard error, also with `--quiet`, and do not change the exit code:
 
 ```console
 $ hullmark sbom generate android-app -o sbom.json
@@ -67,6 +67,7 @@ wrote 1 component to sbom.json
 | Composer: `composer.json` | `composer.lock` |
 | Bundler: `Gemfile` | `Gemfile.lock` |
 | Cargo: `Cargo.toml` | `Cargo.lock` |
+| vcpkg: `vcpkg.json` | none: Syft lists only the project itself, and Hullmark does not look up vcpkg packages in OSV yet |
 
 No warning does not mean that the SBOM is complete:
 
@@ -74,7 +75,8 @@ No warning does not mean that the SBOM is complete:
 - The content of most lock files is not checked: an empty, damaged or outdated one goes unnoticed. For Swift, every package must be pinned by name; for requirements files and Gradle, see the next two points. A virtual environment (`.venv`, `venv`) can be outdated as well: it counts as soon as any package is installed in it.
 - One exact version is enough for a requirements file, although Syft skips its other entries. Exact means a single `name==version`: entries such as `name>=1,==1.5`, `name==1.*` and `name==$VERSION` do not count. A requirements file without exact versions gets no warning if it contains a line of plain text. Files with `dev`, `docs`, `lint` or `test` as a word in the name do not count as lock files. Syft does not follow `-r`, and it reads an included file only if its name contains `requirements`.
 - One `gradle.lockfile` with libraries of the app is enough for a whole Gradle build (a directory with a settings file). If only some of its app modules are locked, there is no warning about the others.
-- A package in a directory below a workspace root counts as part of the workspace, even if the workspace does not list it.
+- A package in a directory below a workspace root counts as part of the workspace, even if the workspace does not list it. A local Dart package is covered by any `pubspec.lock` that lists its directory.
+- `vulns` with an SBOM file knows less than with a directory: it warns about a Dart or Flutter project only if the SBOM has no package from any `pubspec.lock`. If one of two apps has a lock file, it says nothing about the other one.
 - Directories such as `.git`, `node_modules`, `vendor`, `Pods`, `build`, `dist` and `target` are not searched, and symbolic links are not followed. Only a lock file may be a link: a relative one that points directly to a file in the scanned directory.
 - The search ends at 24 levels of directories, 200000 entries, 64 MiB of paths or 256 MiB read. A warning says so if a limit is reached or a directory cannot be read.
 
@@ -114,13 +116,33 @@ Syft does not read `build.gradle`, version catalogs (`libs.versions.toml`) or `v
   hullmark vulns build/reports/cyclonedx/bom.json
   ```
 
+### Python requirements files
+
+A `requirements.txt` written by hand usually names only the packages that you use directly. Syft lists what the file names and nothing else, so the packages that those need in turn are missing from the SBOM, without a warning. Files written by `pip freeze` or `pip-compile` name them all. Use such a file, or a lock file from the table above.
+
 ### npm development dependencies
 
-Syft leaves out npm development dependencies (`devDependencies` and what only they need) by default. If you use a bundler, code from them can still end up in your product. When the SBOM contains npm packages, or the directory an npm, Yarn, pnpm or Bun lock file, a note says so, unless `--quiet` is given. Set the variable below to `true` to include them, or to `false` to only hide the note:
+Syft leaves out npm development dependencies (`devDependencies` and what only they need) by default. If you use a bundler, code from them can still end up in your product. When the SBOM contains npm packages, or the directory an npm, Yarn, pnpm or Bun lock file, a note says so, unless `--quiet` is given. With only one such lock file, the note is also left out if the SBOM lists every declared development dependency, as with pnpm, or if the warning below is shown.
+
+Electron is usually declared as a development dependency, but the app ships with it, including Chromium and Node.js. If a `package.json` with a lock file names `electron` or `electron-nightly` and the SBOM lacks it, there is a warning, also with `--quiet`:
+
+```text
+warning: the SBOM lacks Electron, which package.json uses, so `hullmark vulns` cannot check it: it ships with the app, but Syft leaves out npm development dependencies by default. Set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again. If it is still missing, update the lock file.
+```
+
+There is no such warning:
+
+- for other run times, such as NW.js;
+- if the SBOM lists Electron for one project and another one lacks it;
+- for a `package.json` with a lock file that is not valid JSON or is larger than 1 MiB.
+
+Set the variable below to `true` to include development dependencies, or to `false` to only hide the note (the Electron warning stays):
 
 ```sh
 SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true hullmark sbom generate . -o sbom.cdx.json
 ```
+
+Without the variable, the SBOM of npm workspaces that have only development dependencies lists nothing but your own packages. Syft does not mark them, so `vulns` checks them like dependencies and can report no vulnerabilities although no dependency was checked; only the note points to this.
 
 With Yarn workspaces, always set it to `true`. Without it, Syft 1.57 can also leave out packages needed at run time, for example when a development tool of the root package needs them too. In our test with a large Yarn monorepo, about 200 of 3,200 run-time packages were missing and the result varied between runs; with the variable, none of them were missing.
 
@@ -142,14 +164,14 @@ Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 
 - the format and its version;
 - the number of components, and how many there are per ecosystem (package URL type), most common first (see below);
-- components without a package URL or without a version: the count and the first 10 names. `UNKNOWN`, which Syft writes when it finds no version, counts as no version;
+- components without a package URL or without a version: the count and the first 10 names. `UNKNOWN`, which Syft writes when it finds no version, counts as no version. A version outside the package URL counts here, but [`vulns`](vulns.md) needs it in the package URL itself;
 - the number of components without any license (often high for an SBOM from Syft, since most lock files contain no licenses);
 - the number of direct dependencies, or `unknown` if the SBOM does not say. A number that Hullmark inferred is marked as estimated (see below);
 - warnings found while reading the SBOM, such as components that were skipped because they have neither a name nor a valid package URL.
 
 In SPDX, the product itself is one of the packages and counts as a component. In CycloneDX it counts only if `components` lists it too. The parts of a CycloneDX product (`metadata.component.components`) count as components too, except those with the product's own package URL and version, as cargo-cyclonedx writes for binaries and libraries. A component listed twice counts twice: for example in both `metadata.component.components` and `components`, or, in an SBOM from Syft, a package found in two lock files.
 
-Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If there is no subject, or the subject is a directory and declares no dependencies, as in SBOMs that Syft creates for a directory, Hullmark infers them from the dependency graph between the components. A directory is a CycloneDX component of type `file`, or in SPDX a described package with `primaryPackagePurpose` `FILE` or a described element that is not a package. The inference works like this:
+Direct dependencies are the ones the SBOM's subject declares: the dependencies of CycloneDX `metadata.component`, or of the only package an SPDX document describes (`DEPENDS_ON` and the `*_DEPENDENCY_OF` relationships, in any scope; `CONTAINS` is not a dependency). If there is no subject, or the subject is a directory and declares no dependencies, as in SBOMs that Syft creates for a directory, Hullmark infers them from the dependency graph between the components. A directory is a CycloneDX component of type `file`, or in SPDX a described package with `primaryPackagePurpose` `FILE` (in SPDX 2.2, which lacks this field, the package that Syft writes for the directory) or a described element that is not a package. The inference works like this:
 
 - components that depend on others but that no component depends on are taken to be the projects in the directory, such as `demo-web` in an npm project; they are not counted as direct or transitive;
 - what these components depend on is direct, for example the packages listed in `package.json` or `Cargo.toml`;
@@ -163,7 +185,7 @@ This is a heuristic, not information from the SBOM, and the number can be wrong.
 
 `FILE` must be a regular file; directories, FIFOs and devices are rejected. Files larger than `--max-size` (default 50 MiB) are rejected; the other [safety limits](../exit-codes.md#sboms-that-are-rejected) stay in force.
 
-Names come from the SBOM, which is untrusted input. In every format, control and invisible characters are escaped and CI service messages are broken up (see [exit codes](../exit-codes.md#text-from-files)); Markdown output also escapes Markdown punctuation.
+Names come from the SBOM, which is untrusted input. In every format, control and invisible characters are escaped and CI service messages are broken up (see [exit codes](../exit-codes.md#text-from-files)); Markdown output also escapes Markdown punctuation. Names that look like a local path or an address, which can hold a password, are shortened in every format, JSON included; if nothing is left, `(name not shown: it is a path or an address)` stands for the name.
 
 The output format follows the global `--format` option.
 

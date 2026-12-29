@@ -84,7 +84,7 @@ pub enum ProblemKind {
     Utf16,
     /// XML that is not a CycloneDX SBOM, such as a Maven `bom.xml`.
     OtherXml,
-    /// An SBOM that lists no components, or only the product itself.
+    /// An SBOM that lists no components, or only the product itself and GitHub Actions.
     NoComponents,
     /// A `security.txt` file that is not UTF-8.
     NotUtf8,
@@ -136,7 +136,7 @@ impl Repo {
     /// For an `sbom` check, the file may have up to [`MAX_CHECKED_SBOM_SIZE`]
     /// bytes and only has to be an SBOM that
     /// [`crate::sbom::Sbom::from_json_bytes`] reads and that lists a
-    /// component besides the product. A file in an [`UnreadFormat`] passes
+    /// component besides the product and GitHub Actions. A file in an [`UnreadFormat`] passes
     /// with [`CheckResult::unchecked`] if no other file passes.
     pub fn run(&self, check: &Check, now: SystemTime) -> CheckResult {
         let (paths, needle) = match check {

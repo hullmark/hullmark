@@ -429,6 +429,12 @@ fn hostile_sbom_text_is_escaped_in_every_format() {
     assert!(out.stderr.iter().any(|l| l.starts_with("warning: 0 of 4")));
     let err = out.exit.unwrap_err();
     assert!(matches!(err, CliError::NothingChecked), "{err}");
+    // That comes first: trying again when the KEV catalog is there would not
+    // help.
+    let argv = ["hullmark", "vulns", "x.json", "--fail-on", "kev"];
+    let out = check_argv(Fake::new().kev(404, b""), &argv, &file);
+    let err = out.exit.unwrap_err();
+    assert!(matches!(err, CliError::NothingChecked), "{err}");
     assert_eq!(err.exit(), Exit::Usage);
 }
 
@@ -857,6 +863,179 @@ fn only_local_packages_is_nothing_checked() {
     assert_eq!(err.exit(), Exit::Usage);
 }
 
+/// Checks `doc` with `--fail-on medium`; OSV answers with `results`. Also
+/// returns the warnings about the SBOM.
+#[allow(clippy::panic)] // test helper
+fn check_document(doc: &str, format: &str, results: &str) -> (Output, Vec<String>) {
+    let dir = TempDir::new();
+    let path = dir.0.join("sbom.json");
+    std::fs::write(&path, doc).unwrap();
+    let argv = ["hullmark", "--format", format, "vulns", "--fail-on"];
+    let argv = argv.into_iter().chain(["medium", path.to_str().unwrap()]);
+    let cli = Cli::try_parse_from(argv).unwrap();
+    let Command::Vulns(vulns) = &cli.command else {
+        panic!("not vulns");
+    };
+    let settings = resolve(&cli.global, &Config::default()).unwrap();
+    let (sbom, warnings) = load(vulns, &settings).unwrap();
+    let fake = Fake::new();
+    let batch = format!(r#"{{"results":[{results}]}}"#).into_bytes();
+    (fake.replies.lock().unwrap()).insert(QUERYBATCH_URL.to_owned(), (200, batch));
+    let client = Client::with_transport(Box::new(fake), settings.offline).with_sleep(|_| {});
+    let output = check(&client, &sbom, &warnings, vulns, &settings).unwrap();
+    (output, warnings)
+}
+
+/// An SBOM as Syft writes it for a directory.
+fn directory(components: &[String]) -> String {
+    format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.7","metadata":{{"component":{{"type":"file","name":"fl2"}}}},"components":[{}]}}"#,
+        components.join(",")
+    )
+}
+
+/// The same packages in SPDX 2.2: name, package URL and `sourceInfo`.
+fn spdx_directory(packages: &[(&str, &str, &str)]) -> String {
+    let packages: String = (packages.iter())
+        .map(|(name, purl, info)| {
+            format!(
+                r#"{{"SPDXID":"SPDXRef-{name}","name":"{name}","sourceInfo":"acquired package info from {info}","externalRefs":[{{"referenceType":"purl","referenceLocator":"{purl}"}}]}},"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"spdxVersion":"SPDX-2.2","documentDescribes":["SPDXRef-DocumentRoot-Directory-fl2"],"packages":[{packages}{{"name":"fl2","SPDXID":"SPDXRef-DocumentRoot-Directory-fl2"}}]}}"#
+    )
+}
+
+/// A package as Syft finds it in a `pubspec.yaml` or `pubspec.lock`.
+fn dart(name: &str, version: &str, path: &str) -> String {
+    let ty = if path.ends_with(".lock") {
+        "dart-pubspec-lock-entry"
+    } else {
+        "dart-pubspec"
+    };
+    format!(
+        r#"{{"type":"library","name":"{name}","version":"{version}","purl":"pkg:pub/{name}@{version}","properties":[{{"name":"syft:package:metadataType","value":"{ty}"}},{{"name":"syft:location:0:path","value":"{path}"}}]}}"#
+    )
+}
+
+fn tray_app() -> String {
+    from_purl("tray-app", "pkg:npm/tray-app@1.0.0")
+}
+
+#[test]
+fn a_project_without_its_dependencies_is_not_reported_as_checked() {
+    let app = dart("habit_app", "1.4.0", "/pubspec.yaml");
+    let ui_kit = dart("ui_kit", "1.0.0", "/packages/ui_kit/pubspec.yaml");
+    let only_dart = "the SBOM lists only Dart or Flutter projects, no dependencies.";
+    let (out, warnings) = check_document(&directory(std::slice::from_ref(&app)), "table", "");
+    assert!(matches!(out.exit, Err(CliError::NothingChecked)));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with(only_dart), "{warnings:?}");
+    insta::assert_snapshot!("only_the_project_table", out.stdout);
+    // A local package is looked up, but says nothing about dependencies.
+    let spdx = spdx_directory(&[
+        (
+            "habit_app",
+            "pkg:pub/habit_app@1.4.0",
+            "pubspec manifest: /pubspec.yaml",
+        ),
+        (
+            "ui_kit",
+            "pkg:pub/ui_kit@1.0.0",
+            "pubspec manifest: /packages/ui_kit/pubspec.yaml",
+        ),
+    ]);
+    for doc in [&directory(&[app, ui_kit]), &spdx] {
+        for format in ["table", "markdown"] {
+            let (out, warnings) = check_document(doc, format, "{}");
+            assert!(matches!(out.exit, Err(CliError::NothingChecked)), "{doc}");
+            assert!(warnings[0].starts_with(only_dart), "{warnings:?}");
+            assert!(!out.stdout.contains("No known vulnerabilities"));
+            assert!(
+                out.stdout
+                    .contains("None of their dependencies was checked.")
+            );
+        }
+    }
+}
+
+/// A copy of a published package in the project can be vulnerable.
+#[test]
+fn nested_dart_packages_are_looked_up() {
+    let found = r#"{"vulns":[{"id":"GHSA-35jh-r3h4-6jhm"}]}"#;
+    let nested = dart("http", "0.13.0", "/third_party/http/pubspec.yaml");
+    let app = dart("app", "1.0.0", "/pubspec.yaml");
+    let locked = dart("path", "1.8.0", "/pubspec.lock");
+    let spdx = spdx_directory(&[(
+        "http",
+        "pkg:pub/http@0.13.0",
+        "pubspec manifest: /third_party/http/pubspec.yaml",
+    )]);
+    for (doc, results) in [
+        (directory(std::slice::from_ref(&nested)), found.to_owned()),
+        (spdx, found.to_owned()),
+        // Next to npm packages, which come first in the request.
+        (
+            directory(&[app.clone(), nested.clone(), tray_app()]),
+            format!("{{}},{found}"),
+        ),
+        (directory(&[app, nested, locked]), format!("{found},{{}}")),
+    ] {
+        let (out, _) = check_document(&doc, "table", &results);
+        assert_eq!(exit(&out), Exit::Findings, "{doc}");
+        assert!(out.stdout.contains("GHSA-35jh-r3h4-6jhm"));
+    }
+}
+
+/// A Flutter app without a lock file next to an npm project.
+#[test]
+fn missing_dart_dependencies_are_a_warning_next_to_other_packages() {
+    let app = dart("app", "1.0.0", "/pubspec.yaml");
+    let lodash = from_purl("lodash", "pkg:npm/lodash@4.17.21");
+    let warning = "the SBOM lists a Dart or Flutter project, but no packages from a pubspec.lock.";
+    let spdx = spdx_directory(&[
+        (
+            "app",
+            "pkg:pub/app@1.0.0",
+            "pubspec manifest: /pubspec.yaml",
+        ),
+        (
+            "tray-app",
+            "pkg:npm/tray-app@1.0.0",
+            "installed node module manifest file: /functions/package-lock.json",
+        ),
+    ]);
+    for doc in [directory(&[app.clone(), tray_app()]), spdx] {
+        let (out, warnings) = check_document(&doc, "table", "{}");
+        assert!(warnings[0].starts_with(warning), "{warnings:?}");
+        assert!(!out.stdout.contains("No known vulnerabilities"), "{doc}");
+    }
+    let doc = directory(&[app.clone(), tray_app(), lodash.clone()]);
+    let (_, warnings) = check_document(&doc, "table", "{},{}");
+    assert!(warnings[0].starts_with(warning), "{warnings:?}");
+    let locked = dart("path", "1.8.0", "/pubspec.lock");
+    let doc = directory(&[app, locked, lodash]);
+    let (out, warnings) = check_document(&doc, "table", "{},{}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(exit(&out), Exit::Ok);
+    assert!(out.stdout.contains("No known vulnerabilities"));
+}
+
+/// The only package can be a real one, so it is checked, but not called clean.
+#[test]
+fn the_only_package_of_a_directory_is_checked_with_a_warning() {
+    for format in ["table", "markdown"] {
+        let (out, warnings) = check_document(&directory(&[tray_app()]), format, "{}");
+        assert_eq!(exit(&out), Exit::Ok);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].starts_with("the SBOM lists only one package ("));
+        assert!(!out.stdout.contains("No known vulnerabilities"));
+        insta::assert_snapshot!(format!("the_only_package_{format}"), out.stdout);
+    }
+}
+
 #[test]
 fn an_empty_sbom_gives_no_reasons() {
     let out = check_components(&[], &[]);
@@ -1251,7 +1430,12 @@ fn a_spdx_sbom_without_problems_gives_no_warning() {
         assert!(out.stderr.is_empty(), "{format}: {:?}", out.stderr);
         let shown = match format {
             "json" => out.stdout.contains("\"warnings\": []"),
-            "sarif" => out.stdout.contains("\"toolExecutionNotifications\": []"),
+            "sarif" => {
+                !out.stdout.contains("\"level\": \"warning\"")
+                    && out
+                        .stdout
+                        .contains("not checked: pkg:npm/app@1.0.0 (the product")
+            }
             "markdown" => !out.stdout.contains("Warning"),
             _ => out
                 .stdout

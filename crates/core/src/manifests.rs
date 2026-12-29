@@ -17,6 +17,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use crate::file::{ReadError, read_limited};
+use crate::sbom::Sbom;
 
 /// Levels of directories searched below the root.
 pub const MAX_DEPTH: usize = 24;
@@ -67,7 +68,7 @@ const SKIPPED_DIRS: [&str; 27] = [
     "venv",
 ];
 
-/// A package manager whose lock files Syft reads.
+/// What an SBOM can lack: the dependencies of a package manager, or Electron.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Manager {
     Gradle,
@@ -81,6 +82,11 @@ pub enum Manager {
     Composer,
     Bundler,
     Cargo,
+    /// Syft reads `vcpkg.json`, but only for the project itself.
+    Vcpkg,
+    /// The Electron run time. Apps declare it as a development dependency,
+    /// which Syft leaves out, although it ships with them.
+    Electron,
 }
 
 /// Projects of one package manager whose dependencies Syft does not see.
@@ -102,16 +108,22 @@ pub struct Search {
     /// `false` if a limit was reached or a directory could not be read, so
     /// that there may be more.
     pub complete: bool,
-    /// Whether there is a lock file of npm, Yarn, pnpm or Bun. With
+    /// The number of lock files of npm, Yarn, pnpm and Bun. With
     /// development dependencies only, an SBOM from Syft can have no npm
     /// component although there is one.
-    pub npm_lock: bool,
+    pub npm_locks: usize,
+    /// Whether npm development dependencies are declared and the SBOM lists
+    /// all of them, as with pnpm.
+    pub npm_dev_listed: bool,
 }
 
 /// Searches `root` for manifests that declare dependencies but have no lock
-/// file that Syft reads. Problems do not fail the search: directories that
-/// cannot be read make it incomplete, and a manifest that cannot be read or
-/// parsed counts as declaring dependencies.
+/// file that Syft reads. `sbom` is the SBOM that Syft made for `root`:
+/// Electron, npm development dependencies and vcpkg packages are looked up in
+/// it. Problems do not fail the search: directories that cannot be read make
+/// it incomplete, and a manifest that cannot be read or parsed counts as
+/// declaring dependencies. A `package.json` like that with a lock file says
+/// nothing about Electron.
 ///
 /// A lock file belongs to a manifest if it lies in the same directory. In
 /// addition:
@@ -122,6 +134,7 @@ pub struct Search {
 ///   build file, is one build with everything below it except other builds.
 ///   One `gradle.lockfile` with a compile or runtime classpath covers it,
 ///   since modules without dependencies of their own often have none;
+/// - Dart: anywhere, if it lists the package as a local one (`path`);
 /// - Swift: anywhere, if it pins every package the manifest names, since the
 ///   packages of an app are pinned in its Xcode project;
 /// - NuGet: also below the project, where the build writes `*.deps.json`;
@@ -131,8 +144,8 @@ pub struct Search {
 ///
 /// Nothing is said about a manifest whose lock file may lie in a directory
 /// that was not searched because of a limit.
-pub fn find_unlocked(root: &Path) -> Search {
-    find_with(root, &Limits::default())
+pub fn find_unlocked(root: &Path, sbom: &Sbom) -> Search {
+    find_with(root, sbom, &Limits::default())
 }
 
 struct Limits {
@@ -153,15 +166,18 @@ impl Default for Limits {
     }
 }
 
-fn find_with(root: &Path, limits: &Limits) -> Search {
+fn find_with(root: &Path, sbom: &Sbom, limits: &Limits) -> Search {
     let (files, walked) = walk(root, limits);
     let reader = Reader {
         root,
         left: Cell::new(limits.read),
         exhausted: Cell::new(false),
     };
+    let listed = Listed::new(sbom);
+    let mut unlocked = files.unlocked(&reader, &listed);
+    let npm_dev_listed = files.check_npm(&reader, &listed, &mut unlocked);
     let mut found: BTreeMap<Manager, (PathBuf, usize)> = BTreeMap::new();
-    for (manager, manifest) in files.unlocked(&reader) {
+    for (manager, manifest) in unlocked {
         found
             .entry(manager)
             .and_modify(|(_, others)| *others += 1)
@@ -177,7 +193,35 @@ fn find_with(root: &Path, limits: &Limits) -> Search {
     Search {
         unlocked,
         complete: walked && !reader.exhausted.get(),
-        npm_lock: files.locks.iter().any(|lock| lock.manager == Manager::Npm),
+        npm_locks: (files.locks.iter())
+            .filter(|lock| lock.manager == Manager::Npm)
+            .count(),
+        npm_dev_listed,
+    }
+}
+
+/// The packages of an SBOM by package URL type and name.
+struct Listed(BTreeSet<(String, String)>);
+
+impl Listed {
+    fn new(sbom: &Sbom) -> Self {
+        let purls = sbom.components.iter().filter_map(|c| c.purl.as_ref());
+        Self(
+            purls
+                .filter(|purl| ["npm", "vcpkg"].contains(&purl.ty()))
+                .map(|purl| {
+                    let name = match purl.namespace() {
+                        Some(namespace) => format!("{namespace}/{}", purl.name()),
+                        None => purl.name().to_owned(),
+                    };
+                    (purl.ty().to_owned(), name)
+                })
+                .collect(),
+        )
+    }
+
+    fn has(&self, ty: &str, name: &str) -> bool {
+        self.0.contains(&(ty.to_owned(), name.to_owned()))
     }
 }
 
@@ -405,6 +449,7 @@ fn manifest(name: &str) -> Option<Manager> {
         "composer.json" => Manager::Composer,
         "Gemfile" => Manager::Bundler,
         "Cargo.toml" => Manager::Cargo,
+        "vcpkg.json" => Manager::Vcpkg,
         _ if [".csproj", ".fsproj", ".vbproj"]
             .iter()
             .any(|e| name.ends_with(e)) =>
@@ -553,7 +598,7 @@ impl Files {
     /// The manifests that declare dependencies without a lock file, the
     /// least deeply nested ones first. Stops when `reader` is exhausted:
     /// without the content nothing can be said.
-    fn unlocked(&self, reader: &Reader<'_>) -> Vec<(Manager, &Path)> {
+    fn unlocked(&self, reader: &Reader<'_>, listed: &Listed) -> Vec<(Manager, &Path)> {
         // `None` if the manifest cannot be read.
         let mut swift: BTreeMap<&Path, Option<BTreeSet<String>>> = BTreeMap::new();
         let mut names_left = MAX_SWIFT_NAMES;
@@ -575,6 +620,12 @@ impl Files {
         let mut swift_pins: BTreeSet<String> = BTreeSet::new();
         // Directories of the lock files that list dependencies.
         let mut locked: BTreeSet<(Manager, &Path)> = BTreeSet::new();
+        let dart: BTreeSet<&Path> = (self.manifests.iter())
+            .filter(|(manager, _)| *manager == Manager::Dart)
+            .map(|(_, path)| parent(path))
+            .collect();
+        // Directories of the Dart packages that a lock file has as local ones.
+        let mut dart_local: BTreeSet<PathBuf> = BTreeSet::new();
         // Requirements files without exact versions, by project directory.
         let mut unpinned: BTreeMap<&Path, &Path> = BTreeMap::new();
         for lock in &self.locks {
@@ -588,6 +639,11 @@ impl Files {
                 Manager::Swift => {
                     swift_pins.extend(pins(&text()).filter(|p| wanted.contains(p.as_str())));
                 }
+                Manager::Dart => dart_local.extend(
+                    (local_dart_packages(&text()))
+                        .filter_map(|path| join(dir, path))
+                        .filter(|path| dart.contains(path.as_path())),
+                ),
                 Manager::Python if lock.path.extension().is_some_and(|e| e == "txt") => {
                     if dir.ends_with("requirements") {
                         dir = parent(dir);
@@ -650,6 +706,9 @@ impl Files {
                         .is_some_and(|(m, lock_dir)| *m == manager && lock_dir.starts_with(dir));
                     !below && declares_dependencies(manager, path, reader)
                 }
+                Manager::Vcpkg => (reader.read(path, MAX_MANIFEST))
+                    .is_none_or(|text| lacks_vcpkg_dependencies(path, &text, listed)),
+                Manager::Dart if dart_local.contains(dir) => false,
                 _ => {
                     let covered = dir.ancestors().any(|lock_dir| {
                         locked.contains(&(manager, lock_dir))
@@ -680,6 +739,48 @@ impl Files {
         );
         unlocked.sort_by_key(|(_, path)| path.components().count());
         unlocked
+    }
+
+    /// Adds the npm projects that use Electron to `unlocked` if the SBOM lacks
+    /// it. Those that are there for want of a lock file are not read again.
+    /// Returns [`Search::npm_dev_listed`].
+    fn check_npm<'a>(
+        &'a self,
+        reader: &Reader<'_>,
+        listed: &Listed,
+        unlocked: &mut Vec<(Manager, &'a Path)>,
+    ) -> bool {
+        let without_lock: BTreeSet<&Path> = unlocked.iter().map(|(_, path)| *path).collect();
+        let (mut declared, mut missing) = (false, false);
+        for (_, path) in self.manifests.iter().filter(|(m, _)| *m == Manager::Npm) {
+            if without_lock.contains(path.as_path()) {
+                continue;
+            }
+            let json = (reader.read(path, MAX_MANIFEST)).and_then(|text| parse_json(&text));
+            let Some(json) = json else {
+                missing = true;
+                continue;
+            };
+            let packages = |key| json.get(key).and_then(serde_json::Value::as_object);
+            for (name, version) in packages("devDependencies").into_iter().flatten() {
+                let version = version.as_str().unwrap_or_default();
+                if !["workspace:", "link:", "file:"]
+                    .iter()
+                    .any(|p| version.starts_with(p))
+                {
+                    declared = true;
+                    missing |= !listed.has("npm", name);
+                }
+            }
+            let lacks = |name: &str| {
+                !listed.has("npm", name)
+                    && (NPM_KINDS.iter()).any(|k| packages(k).is_some_and(|p| p.contains_key(name)))
+            };
+            if ["electron", "electron-nightly"].into_iter().any(lacks) {
+                unlocked.push((Manager::Electron, path));
+            }
+        }
+        declared && !missing
     }
 
     /// The directories of Gradle builds, each with its first build file.
@@ -739,11 +840,7 @@ fn declares_dependencies(manager: Manager, path: &Path, reader: &Reader<'_>) -> 
         (text.lines()).any(|line| prefixes.iter().any(|p| line.trim_start().starts_with(p)))
     };
     match manager {
-        Manager::Npm => json_has(
-            &text,
-            &["dependencies", "devDependencies", "optionalDependencies"],
-            |_| true,
-        ),
+        Manager::Npm => json_has(&text, &NPM_KINDS, |_| true),
         // `php` and `ext-*` are not packages.
         Manager::Composer => json_has(&text, &["require", "require-dev"], |k| k.contains('/')),
         Manager::Dart => (text.lines())
@@ -752,14 +849,81 @@ fn declares_dependencies(manager: Manager, path: &Path, reader: &Reader<'_>) -> 
         Manager::NuGet => text.contains("<PackageReference"),
         Manager::Python => (text.parse::<toml::Table>()).map_or(true, |t| python_dependencies(&t)),
         Manager::Cargo => (text.parse::<toml::Table>()).map_or(true, |t| cargo_dependencies(&t)),
-        Manager::Gradle | Manager::CocoaPods | Manager::Swift => true,
+        Manager::Gradle
+        | Manager::CocoaPods
+        | Manager::Swift
+        | Manager::Vcpkg
+        | Manager::Electron => true,
     }
+}
+
+/// The objects of a `package.json` that name packages to install.
+const NPM_KINDS: [&str; 3] = ["dependencies", "devDependencies", "optionalDependencies"];
+
+fn parse_json(text: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
+}
+
+/// Whether the `vcpkg.json` in `path` names packages for the product and the
+/// SBOM does not list all of them. Those of vcpkg itself and of its packages
+/// (`ports`) are not manifests of the product.
+fn lacks_vcpkg_dependencies(path: &Path, text: &str, listed: &Listed) -> bool {
+    let of_vcpkg = |c: Component<'_>| {
+        ["ports", "vcpkg", "vcpkg_installed"].contains(&&*c.as_os_str().to_string_lossy())
+    };
+    if path.components().any(of_vcpkg) {
+        return false;
+    }
+    let Some(json) = parse_json(text) else {
+        return true;
+    };
+    let mut names = (json.get("dependencies").and_then(|d| d.as_array()))
+        .into_iter()
+        .flatten()
+        // Tools for the build.
+        .filter(|d| d.get("host").and_then(serde_json::Value::as_bool) != Some(true))
+        .filter_map(|d| d.as_str().or_else(|| d.get("name")?.as_str()));
+    names.any(|name| !listed.has("vcpkg", name))
+}
+
+/// The paths of the local packages in a `pubspec.lock`. Packages from Git can
+/// have a `path` too, in the repository they come from.
+fn local_dart_packages(lock: &str) -> impl Iterator<Item = &str> {
+    let mut path = None;
+    lock.lines().filter_map(move |line| {
+        let field = line.trim_start();
+        // A new package: two spaces and its name.
+        if line.len() - field.len() <= 2 {
+            path = None;
+        } else if let Some(value) = field.strip_prefix("path: ") {
+            path = Some(value.trim().trim_matches('"'));
+        } else if field.trim_end() == "source: path" {
+            return path.take();
+        }
+        None
+    })
+}
+
+/// `relative`, a path with `/`, below `dir`; `None` if it leaves the root.
+fn join(dir: &Path, relative: &str) -> Option<PathBuf> {
+    let mut path = dir.to_path_buf();
+    for part in relative.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if !path.pop() {
+                    return None;
+                }
+            }
+            name => path.push(name),
+        }
+    }
+    Some(path)
 }
 
 /// Whether one of the objects `keys` has a member accepted by `is_package`.
 fn json_has(text: &str, keys: &[&str], is_package: fn(&str) -> bool) -> bool {
-    let text = text.trim_start_matches('\u{feff}');
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(text) else {
+    let Some(json) = parse_json(text) else {
         return true;
     };
     (keys.iter())
