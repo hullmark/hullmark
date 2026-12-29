@@ -4,7 +4,7 @@ Release builds run only in GitHub Actions (`.github/workflows/release.yml`), nev
 
 ## What a release contains
 
-For each target (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`):
+For each target (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-pc-windows-msvc`; on macOS, build from source):
 
 - `hullmark-<version>-<target>.tar.gz` (`.zip` for Windows) with the binary, `LICENSE`, `README.md` and `CHANGELOG.md`;
 - `hullmark-<version>-<target>.cdx.json`, a CycloneDX 1.6 JSON SBOM of the Cargo dependencies for that target (made with `cargo-cyclonedx`).
@@ -19,7 +19,6 @@ Check the SHA-256 checksum. Run this in the folder with the downloaded files:
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS        # Linux
-shasum -a 256 --ignore-missing -c SHA256SUMS    # macOS
 ```
 
 On Windows (PowerShell), compare the output with the line in `SHA256SUMS`:
