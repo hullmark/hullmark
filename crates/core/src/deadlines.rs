@@ -39,7 +39,7 @@ pub enum Event {
 
 /// The kind of an [`Event`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "snake_case")]
 pub enum EventType {
     /// An actively exploited vulnerability.
     Vulnerability,
@@ -67,7 +67,7 @@ impl From<Timestamp> for Moment {
 
 /// A report to submit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "snake_case")]
 pub enum Step {
     /// The early warning.
     EarlyWarning,
@@ -77,9 +77,10 @@ pub enum Step {
     FinalReport,
 }
 
-/// The event a period runs from.
+/// The event a period runs from. In JSON, the name of the field of
+/// [`Deadlines`] that holds its time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "snake_case")]
 pub enum RunsFrom {
     /// The manufacturer became aware.
     Aware,
@@ -91,7 +92,7 @@ pub enum RunsFrom {
 
 /// The latest time or day for a [`Step`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Due {
     /// An exact time.
     Time(Moment),

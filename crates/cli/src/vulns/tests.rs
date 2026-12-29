@@ -181,6 +181,77 @@ fn table_snapshot() {
     assert_eq!(exit(&out), Exit::Ok);
 }
 
+/// The alias cells of GHSA-35jh-r3h4-6jhm in the table and in Markdown if
+/// OSV gives it `aliases`; JSON must list all of them.
+fn alias_cells(aliases: &[&str]) -> (String, String) {
+    let id = "GHSA-35jh-r3h4-6jhm";
+    let record = String::from_utf8(fixture(&format!("http/osv/{id}.json"))).unwrap();
+    let (start, rest) = record.split_once("\"aliases\":").unwrap();
+    let (_, end) = rest.split_once(']').unwrap();
+    let body = format!("{start}\"aliases\":{aliases:?}{end}").into_bytes();
+    let line = |format, text: &str| {
+        let fake = Fake::new();
+        (fake.replies.lock().unwrap()).insert(format!("{VULNS_URL}{id}"), (200, body.clone()));
+        let out = run(&fake, &["--format", format]).stdout;
+        if format == "json" {
+            for alias in aliases {
+                assert!(out.contains(&format!("\"{alias}\"")), "{alias}: {out}");
+            }
+        }
+        out.lines().find(|l| l.contains(text)).unwrap().to_owned()
+    };
+    line("json", id);
+    let table = line("table", id);
+    let table = table.split_once(id).unwrap().1.split_once(" high").unwrap();
+    let markdown = line("markdown", &format!("vulnerability/{id}"));
+    let markdown = markdown.split(" | ").nth(3).unwrap();
+    (table.0.trim().to_owned(), markdown.to_owned())
+}
+
+#[test]
+fn tables_show_few_aliases() {
+    let cells = |table: &str, markdown: &str| (table.to_owned(), markdown.to_owned());
+    // The order in the record does not matter.
+    for aliases in [
+        [
+            "CVE-2023-44487",
+            "BIT-nginx-1",
+            "GO-2023-2102",
+            "BIT-envoy-1",
+        ],
+        [
+            "BIT-envoy-1",
+            "GO-2023-2102",
+            "BIT-nginx-1",
+            "CVE-2023-44487",
+        ],
+    ] {
+        let expected = cells("CVE-2023-44487 +3", "CVE\\-2023\\-44487 \\+3");
+        assert_eq!(alias_cells(&aliases), expected);
+    }
+    // At most two CVE IDs, with the one in the KEV catalog first.
+    let many = ["CVE-2020-1", "CVE-2020-2", "CVE-2020-3", "CVE-2021-44228"];
+    let expected = cells(
+        "CVE-2021-44228, CVE-2020-1 +2",
+        "CVE\\-2021\\-44228, CVE\\-2020\\-1 \\+2",
+    );
+    assert_eq!(alias_cells(&many), expected);
+    // Also if the record writes that ID in lower case.
+    let lower = ["CVE-2020-1", "CVE-2020-2", "cve-2021-44228"];
+    let expected = cells(
+        "cve-2021-44228, CVE-2020-1 +1",
+        "cve\\-2021\\-44228, CVE\\-2020\\-1 \\+1",
+    );
+    assert_eq!(alias_cells(&lower), expected);
+    let two = cells("CVE-2020-1, CVE-2020-2", "CVE\\-2020\\-1, CVE\\-2020\\-2");
+    assert_eq!(alias_cells(&many[..2]), two);
+    // Without a CVE ID, the first alias.
+    let expected = cells("GO-1 +1", "GO\\-1 \\+1");
+    assert_eq!(alias_cells(&["PYSEC-1", "GO-1"]), expected);
+    assert_eq!(alias_cells(&["GO-1"]), cells("GO-1", "GO\\-1"));
+    assert_eq!(alias_cells(&[]), cells("-", "\\-"));
+}
+
 #[test]
 fn json_snapshot() {
     let out = run(&Fake::new(), &["--format", "json"]);
@@ -417,16 +488,36 @@ fn offline_uses_the_cache_of_an_earlier_run() {
     };
     let flags = ["--format", "json", "--offline"];
     let second = run_with(&offline, &flags, Some(&cache));
-    // The same results; only the warnings about cached data differ.
-    let results = |out: &Output| out.stdout.split("\"warnings\"").next().unwrap().to_owned();
-    assert_eq!(results(&first), results(&second));
-    assert!(second.stdout.contains("using cached data from api.osv.dev"));
+    // The data is recent: the same report, and only notes.
+    assert_eq!(first.stdout, second.stdout);
     let stderr = second.stderr.join("\n");
     for host in ["api.osv.dev", "www.cisa.gov"] {
         assert!(
-            stderr.contains(&format!("warning: using cached data from {host}")),
+            stderr.contains(&format!("note: using recent cached data from {host}")),
             "{stderr}"
         );
+    }
+    let quiet = [&flags[..], &["--quiet"]].concat();
+    let third = run_with(&offline, &quiet, Some(&cache));
+    assert_eq!(first.stdout, third.stdout);
+    let stderr = third.stderr.join("\n");
+    assert!(!stderr.contains("cached data"), "{stderr}");
+
+    // Data that has expired: warnings, also with --quiet and in the report.
+    for file in std::fs::read_dir(&cache).unwrap() {
+        let path = file.unwrap().path();
+        let text = String::from_utf8(std::fs::read(&path).unwrap()).unwrap();
+        let (start, rest) = text.split_once("fetched ").unwrap();
+        let (time, rest) = rest.split_once('\n').unwrap();
+        let time = time.parse::<u64>().unwrap() - 30 * 3600;
+        std::fs::write(&path, format!("{start}fetched {time}\n{rest}")).unwrap();
+    }
+    let fourth = run_with(&offline, &quiet, Some(&cache));
+    assert!(fourth.stdout.contains("using cached data from api.osv.dev"));
+    let stderr = fourth.stderr.join("\n");
+    for host in ["api.osv.dev", "www.cisa.gov"] {
+        let line = format!("warning: using cached data from {host} that is 30 hours old");
+        assert!(stderr.contains(&line), "{stderr}");
     }
 }
 

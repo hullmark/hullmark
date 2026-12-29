@@ -809,6 +809,7 @@ impl Builder {
             last.push(message);
         }
         (self.warnings).extend(last.into_iter().map(|message| Warning { message }));
+        let mut direct_estimated = false;
         if !self.direct_keys.is_empty() {
             for (component, key) in self.components.iter_mut().zip(&self.keys) {
                 // A component without a key cannot be in the graph.
@@ -818,11 +819,13 @@ impl Builder {
             }
         } else if let Some(graph) = &self.graph {
             graph.mark(&self.keys, &mut self.components);
+            direct_estimated = self.components.iter().any(|c| c.direct.is_some());
         }
         let mut sbom = Sbom {
             format: Some(format),
             components: self.components,
             product: None,
+            direct_estimated,
         };
         sbom.sort();
         (sbom, self.warnings)

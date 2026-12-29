@@ -31,7 +31,13 @@ expression: "inspect(&fixture(name), format)"
     "count": 0,
     "names": []
   },
-  "without_license": 1,
+  "without_license": {
+    "count": 1,
+    "names": [
+      "no-ref"
+    ]
+  },
   "direct_dependencies": 2,
+  "direct_dependencies_estimated": false,
   "warnings": []
 }

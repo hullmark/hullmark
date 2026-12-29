@@ -93,9 +93,13 @@ fn format_name(summary: &Summary) -> String {
 }
 
 fn direct(summary: &Summary) -> String {
-    summary
-        .direct_dependencies
-        .map_or_else(|| "unknown".to_owned(), |n| n.to_string())
+    match summary.direct_dependencies {
+        Some(n) if summary.direct_dependencies_estimated => {
+            format!("{n} (estimated)")
+        }
+        Some(n) => n.to_string(),
+        None => "unknown".to_owned(),
+    }
 }
 
 /// The key figures. Values are counts or names we choose; nothing from
@@ -107,7 +111,7 @@ fn rows(s: &Summary) -> [(&'static str, String); 6] {
         ("Direct dependencies", direct(s)),
         ("Without a package URL", s.without_purl.count.to_string()),
         ("Without a version", s.without_version.count.to_string()),
-        ("Without a license", s.without_license.to_string()),
+        ("Without a license", s.without_license.count.to_string()),
     ]
 }
 

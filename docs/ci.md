@@ -18,7 +18,7 @@ wrote 3 components to sbom.cdx.json
 $ hullmark sbom inspect sbom.cdx.json
 Format:                CycloneDX 1.7
 Components:            3
-Direct dependencies:   2
+Direct dependencies:   2 (estimated)
 Without a package URL: 0
 Without a version:     0
 Without a license:     1
@@ -123,7 +123,7 @@ hint: pass the path of a CycloneDX or SPDX JSON file
 
 These options control the lookups:
 
-- **`--offline`**: no requests, only cached data of any age. Missing OSV data is an error (exit code 3). A missing KEV catalog is only a warning, except with `--fail-on kev`: then the exit code is 3 if OSV has records for the SBOM and no other threshold is reached.
+- **`--offline`**: no requests, only cached data of any age, with a warning if it is 24 hours old or older. Missing OSV data is an error (exit code 3). A missing KEV catalog is only a warning, except with `--fail-on kev`: then the exit code is 3 if OSV has records for the SBOM and no other threshold is reached.
 - **`--cache-dir PATH`**: where responses are cached (default: the system cache directory). Without `--offline`, they are fetched again after 24 hours.
 - **`--no-cache`**: ask the services on every run. It cannot be combined with `--cache-dir` or `--offline`.
 
@@ -256,17 +256,17 @@ $ hullmark check --answers cra-answers.toml --fail-under 20 > check.txt
 wrote CRA-READINESS.md
 $ echo $?
 1
-$ grep Score check.txt
-Score: 4 of 30 applicable rules met (13%).
 ```
 
-The report is written before the threshold is checked, so a failing job still has it. An existing `CRA-READINESS.md` is not replaced (exit code 2): if you commit the report, or the workspace is reused, pass `--force`, or `--no-output` to only print it. This step adds the report to the job summary of GitHub Actions and fails if the score is too low:
+Here the score is 13%, so the step fails. The text in `check.txt` is for people and [can change](stability.md) in any version. Do not search it for the score in a script; let `--fail-under` decide. A new version can also change the score, so pin the version of Hullmark.
+
+The report is written before the threshold is checked, so a failing job still has it. An existing `CRA-READINESS.md` is not replaced (exit code 2): if you commit the report, or the workspace is reused, pass `--force`, or `--no-report` to only print it. This step adds the report to the job summary of GitHub Actions and fails if the score is too low:
 
 ```yaml
       - name: Check CRA readiness
         run: |
           hullmark check --answers cra-answers.toml --fail-under 20 \
-            --format markdown --no-output >> "$GITHUB_STEP_SUMMARY"
+            --format markdown --no-report >> "$GITHUB_STEP_SUMMARY"
 ```
 
 Start with a threshold just below your current score and raise it as you close gaps. The score supports self-assessment; it does not show that the product meets the CRA.

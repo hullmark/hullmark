@@ -88,7 +88,7 @@ A warning appears in two cases:
 
 - Informing users (Article 14(8)) and intermediate reports requested by a CSIRT (Article 14(6)): the Regulation sets no number of hours or days for them.
 - Whether a later report is still needed. The notification and the final report are not required if the information was already provided (Article 14(2) and 14(4)).
-- The due dates on ENISA's reporting platform, which can differ from the ones here. For the 72-hour notification, its [FAQ](https://www.enisa.europa.eu/node/19439) (question 26, read on 23 December 2026) describes 48 hours after the early warning was submitted and says this will change. If the dates differ, aim for the earlier one.
+- The due dates on ENISA's reporting platform, which can differ from the ones here. For the 72-hour notification, its [FAQ](https://www.enisa.europa.eu/node/19439) ("How are the 72-hour and Final Report counters calculated?", updated 17 November 2026, read on 26 December 2026) describes 48 hours after the early warning was submitted and says this will change. The platform was upgraded to version 1.6 on 15 December 2026; we found no statement on whether that changed the due date. If the dates differ, aim for the earlier one.
 
 See the [CRA FAQ](../cra-faq.md#what-are-the-24-hour-72-hour-and-14-day-notifications) for what each report is about.
 
@@ -100,7 +100,7 @@ The object has `type`, the entered times (`aware`, `measure_available`, `notifie
 
 ```json
 {
-  "step": "early-warning",
+  "step": "early_warning",
   "limit": "24 hours",
   "runs_from": "aware",
   "reference": "Article 14(4)(a)",
@@ -112,10 +112,12 @@ The object has `type`, the entered times (`aware`, `measure_available`, `notifie
 }
 ```
 
+`step` is `early_warning`, `notification` or `final_report`. `runs_from` is the name of the top-level field with the start of the period: `aware`, `measure_available` or `notified`.
+
 `due.kind` is one of:
 
 - `time`: with `utc` and `local`;
 - `date`: with `date`, `counted_from` and `possible_extension` (the Monday after a weekend date, or `null`);
-- `start-not-given`: the time of the event named in `runs_from` (`measure-available` or `notified`) was not entered.
+- `start_not_given`: the time from which the period runs was not entered, so the field named in `runs_from` is `null`.
 
 `--format markdown` prints the same content as the table, for a ticket or an incident log. `--format sarif` is not supported.
