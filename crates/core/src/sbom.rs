@@ -40,6 +40,9 @@ pub struct Sbom {
     /// between the components, because the SBOM does not say what the
     /// product depends on. It can then be wrong.
     pub direct_estimated: bool,
+    /// Whether the SBOM is about a scanned directory (or file), as those of
+    /// Syft, and not about a package.
+    pub of_directory: bool,
 }
 
 /// The product an SBOM describes. Values come from the SBOM and are
@@ -130,6 +133,26 @@ impl SbomFormat {
 }
 
 impl Sbom {
+    /// Whether `component` is the product itself, not a dependency: the SBOM
+    /// marks it ([`Component::is_product`]), it matches the product
+    /// ([`Product::matches`]), or it is the project in the scanned directory
+    /// ([`Origin::Project`]).
+    pub fn is_product(&self, component: &Component) -> bool {
+        component.is_product
+            || component.origin == Origin::Project
+            || (self.product.as_ref()).is_some_and(|product| product.matches(component))
+    }
+
+    /// Whether the SBOM of a directory lists only one package, steps of the
+    /// build aside, without telling whether that is the product or a
+    /// dependency: Syft lists an npm project itself like its dependencies,
+    /// for example.
+    pub fn may_list_only_the_product(&self) -> bool {
+        let mut packages = (self.components.iter()).filter(|c| c.origin != Origin::CiStep);
+        let only = packages.next().filter(|_| packages.next().is_none());
+        self.of_directory && only.is_some_and(|c| c.purl.is_some() && !self.is_product(c))
+    }
+
     /// Sorts components, and the licenses and hashes of each component,
     /// and removes duplicate licenses and hashes, so that output does not
     /// depend on the order of the input file.
@@ -175,6 +198,23 @@ pub struct Component {
     /// describes. Further components with that `bom-ref` or SPDXID are not
     /// marked, and a reading warning counts them.
     pub is_product: bool,
+    /// What Syft notes about where it found the component.
+    pub origin: Origin,
+}
+
+/// Where Syft found a component, if that shows that it is no dependency of
+/// the product. Taken from the CycloneDX `properties` and the SPDX
+/// `sourceInfo` that Syft writes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Origin {
+    /// Anywhere else, or another tool made the SBOM.
+    #[default]
+    Other,
+    /// The `pubspec.yaml` at the root of the scanned directory: the Dart or
+    /// Flutter project itself.
+    Project,
+    /// A GitHub Actions workflow or a composite action: a step of the build.
+    CiStep,
 }
 
 impl Component {
@@ -189,6 +229,7 @@ impl Component {
             hashes: Vec::new(),
             direct: None,
             is_product: false,
+            origin: Origin::Other,
         }
     }
 

@@ -183,7 +183,7 @@ A declarative description of an automatic check of the repository, run by
 |---|---|---|
 | `"file_exists"` | `paths` | one of the files exists |
 | `"file_contains"` | `paths`, `text`, optional `ignore_case`, `heading` | one of the files contains `text` (literal, one line of at most 200 characters) |
-| `"sbom"` | `paths` | one of the files is an SBOM with at least one component besides the product, or in a recognised format that is not read (see below) |
+| `"sbom"` | `paths` | one of the files is an SBOM with at least one component besides the product and GitHub Actions, or in a recognised format that is not read (see below) |
 
 `file_contains` matches case-sensitively unless `ignore_case = true`, which
 matches ASCII letters in any case (`text = "Contact:"` then also finds the
@@ -212,7 +212,10 @@ file named `security.txt` must also pass the format checks of RFC 9116 (an
 
 `sbom` reads a file of at most 50 MiB like `hullmark sbom inspect`
 (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3), and the file must list
-at least one component besides the product itself. An SBOM in a format that
+at least one component besides the product itself and the GitHub Actions that
+Syft finds in workflows. The project that Syft scanned often counts as a
+component, because Syft does not mark it (except for Dart, where the check
+recognises it). An SBOM in a format that
 Hullmark recognises but does not read also passes, and the report says that
 its content was not checked: CycloneDX XML (by the root element `bom` and its
 namespace), CycloneDX JSON of other versions (by `bomFormat` and

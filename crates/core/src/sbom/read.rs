@@ -10,7 +10,7 @@ use serde::de::{self, DeserializeOwned};
 
 use super::graph::{self, Graph};
 use super::mentions::{Mentions, Pattern};
-use super::{Component, Ecosystem, Hash, HashAlgorithm, Sbom, SbomFormat, cyclonedx, spdx};
+use super::{Component, Ecosystem, Hash, HashAlgorithm, Origin, Sbom, SbomFormat, cyclonedx, spdx};
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited};
 use crate::purl::{Purl, PurlError};
@@ -410,7 +410,30 @@ pub(super) struct RawComponent {
     /// Licenses, hashes and package URL references skipped beyond
     /// [`MAX_LIST_ITEMS`].
     pub skipped_items: usize,
+    /// Whether the component matches [`SyftOrigin`].
+    pub has_origin: bool,
 }
+
+/// What Syft writes about packages that are no dependencies, in CycloneDX
+/// `properties` and in SPDX `sourceInfo` (Syft 1.57): the location of the
+/// manifest of a Dart project, and for a step of a GitHub Actions workflow
+/// the type of the metadata or a description.
+pub(super) struct SyftOrigin;
+
+impl Pattern for SyftOrigin {
+    fn matches(text: &str) -> bool {
+        const INFO: &str = "acquired package info from ";
+        text == DART_PROJECT
+            || text == "github-actions-use-statement"
+            || (text.strip_prefix(INFO)).is_some_and(|info| {
+                info == "pubspec manifest: /pubspec.yaml"
+                    || info.starts_with("GitHub Actions workflow file or composite action file: ")
+            })
+    }
+}
+
+/// The manifest at the root of the scanned directory.
+const DART_PROJECT: &str = "/pubspec.yaml";
 
 /// Counts elements against the [`Limits`], validates components and
 /// collects warnings while a document is read.
@@ -429,6 +452,8 @@ pub(super) struct Builder {
     /// Whether an element with the product's key was skipped. Then no later
     /// one with this key is the product: it would not be checked.
     pub(super) product_skipped: bool,
+    /// Whether the SBOM is about a directory that was scanned.
+    pub(super) of_directory: bool,
     /// Keys of direct dependencies; empty if the SBOM does not say.
     direct_keys: BTreeSet<String>,
     /// The graph between components, if it is read (see [`graph`]).
@@ -457,6 +482,7 @@ impl Builder {
             product_key: None,
             product_parts: 0..0,
             product_skipped: false,
+            of_directory: false,
             direct_keys: BTreeSet::new(),
             graph: None,
             retained: 0,
@@ -738,6 +764,14 @@ impl Builder {
                 raw.skipped_items
             ));
         }
+        if raw.has_origin {
+            component.origin = match component.ecosystem {
+                Ecosystem::Pub if self.of_directory => Origin::Project,
+                Ecosystem::Unknown => Origin::CiStep,
+                Ecosystem::Other(ref ty) if ty == "github" => Origin::CiStep,
+                _ => Origin::Other,
+            };
+        }
         // Up to 64 entries were pushed one by one; keep only what is used.
         component.licenses.shrink_to_fit();
         component.hashes.shrink_to_fit();
@@ -826,6 +860,7 @@ impl Builder {
             components: self.components,
             product: None,
             direct_estimated,
+            of_directory: self.of_directory,
         };
         sbom.sort();
         (sbom, self.warnings)

@@ -428,6 +428,39 @@ fn an_sbom_of_only_the_product_is_a_gap() {
     assert!(dir.run(&check).passed.is_some());
 }
 
+/// Syft lists the actions that the workflows of a repository use.
+#[test]
+fn steps_of_the_build_are_no_components_of_the_product() {
+    let dir = TestDir::new();
+    let check = sbom(&["sbom.json"]);
+    let cyclonedx = |components: &str| {
+        format!(r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{components}]}}"#)
+    };
+    let syft = r#""properties":[{"name":"syft:package:metadataType","value":"github-actions-use-statement"}]"#;
+    let action = format!(
+        r#"{{"type":"library","name":"actions/checkout","purl":"pkg:github/actions/checkout@v4",{syft}}}"#
+    );
+    let local = format!(r#"{{"type":"library","name":"./.github/actions/x",{syft}}}"#);
+    let steps = format!("{action},{local}");
+    let spdx = r#"{"spdxVersion":"SPDX-2.3","packages":[{"SPDXID":"SPDXRef-a","name":"actions/checkout",
+"sourceInfo":"acquired package info from GitHub Actions workflow file or composite action file: /.github/workflows/ci.yml",
+"externalRefs":[{"referenceType":"purl","referenceLocator":"pkg:github/actions/checkout@v4"}]}]}"#;
+    for text in [cyclonedx(&steps), spdx.to_owned()] {
+        dir.write("sbom.json", &text);
+        assert_eq!(
+            kinds(&dir.run(&check)),
+            [ProblemKind::NoComponents],
+            "{text}"
+        );
+    }
+    // A library that someone took from GitHub is a component.
+    let library = r#"{"type":"library","name":"zlib","purl":"pkg:github/madler/zlib@v1.3.1"}"#;
+    for text in [cyclonedx(library), cyclonedx(&format!("{steps},{library}"))] {
+        dir.write("sbom.json", &text);
+        assert!(dir.run(&check).passed.is_some(), "{text}");
+    }
+}
+
 #[test]
 fn xml_counts_only_with_a_cyclonedx_root_element() {
     let dir = TestDir::new();

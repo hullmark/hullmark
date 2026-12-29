@@ -1,0 +1,13 @@
+---
+source: crates/cli/src/vulns/tests.rs
+expression: out.stdout
+---
+## Known vulnerabilities
+
+> **Warning:** the SBOM lists only one package (GitHub Actions not counted). If it is your own product, its dependencies are missing and were not checked
+
+OSV has no record for the only package that was checked. If it is your own product, none of its dependencies was checked.
+
+**Summary:** 0 OSV records \(aliases not merged\) affect 0 of 1 checked components\: 0 critical\, 0 high\, 0 medium\, 0 low\, 0 none\, 0 unknown severity\; 0 known exploited \(CISA KEV\)\.
+
+_Made with Hullmark from OSV and the CISA KEV catalog. It helps you prepare; it is not legal advice or a certification._

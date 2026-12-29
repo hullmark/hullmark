@@ -461,6 +461,9 @@ pub struct VulnReport {
     /// [`VulnReport::add_sbom_warnings`].
     #[serde(skip)]
     pub sbom_warnings: Vec<String>,
+    /// See [`Sbom::may_list_only_the_product`].
+    #[serde(skip)]
+    pub may_list_only_the_product: bool,
 }
 
 impl VulnReport {
@@ -577,6 +580,7 @@ impl VulnReport {
             not_checked,
             warnings: report.warnings.clone(),
             sbom_warnings: Vec::new(),
+            may_list_only_the_product: sbom.may_list_only_the_product(),
         })
     }
 

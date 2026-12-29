@@ -169,8 +169,7 @@ pub struct Skipped {
 #[cfg_attr(test, derive(Deserialize))] // lets a test list all variants
 pub enum SkipReason {
     /// It is the product the SBOM describes (see
-    /// [`crate::sbom::Component::is_product`] and
-    /// [`crate::sbom::Product::matches`]).
+    /// [`crate::sbom::Sbom::is_product`]).
     Product,
     /// It has no valid package URL.
     NoPurl,

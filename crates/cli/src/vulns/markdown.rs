@@ -7,7 +7,7 @@ use hullmark_core::{escape_for_markdown, escape_for_markdown_prose};
 
 use super::{
     NotCheckedGroup, aliases, count_suffix, id_cell, kev_cell, more, names_and_versions,
-    not_checked_groups, severity_cell,
+    no_findings, not_checked_groups, severity_cell,
 };
 
 /// The report as Markdown. Every text is escaped with
@@ -33,9 +33,7 @@ pub(super) fn markdown(report: &VulnReport) -> String {
         );
     }
     if report.findings.is_empty() {
-        if report.summary.checked > 0 {
-            out.push_str("No known vulnerabilities in the checked components.\n");
-        }
+        out.push_str(no_findings(report));
     } else {
         out.push_str(
             "| Component | Version | Vulnerability | Aliases | Severity | KEV | Fixed in |\n",

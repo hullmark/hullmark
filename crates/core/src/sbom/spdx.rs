@@ -10,6 +10,8 @@
 //!   SPDXID is marked; others are counted in a warning.
 //! - Packages with `primaryPackagePurpose` `FILE` describe files, not
 //!   packages, and are skipped, like CycloneDX components of type `file`.
+//!   So is the package that Syft writes for the scanned directory, which has
+//!   no purpose in SPDX 2.2 (see [`is_syft_directory`]).
 //!
 //! `licenseConcluded` and `licenseDeclared` are both kept, except
 //! `NOASSERTION` and `NONE`; `checksums` become hashes. The package URL is
@@ -52,9 +54,10 @@ use std::fmt;
 use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
+use super::mentions::Mentions;
 use super::read::{
-    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, SNIPPET_CHARS, entry_cost, invalid_purl,
-    stream,
+    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, SNIPPET_CHARS, SyftOrigin, entry_cost,
+    invalid_purl, stream,
 };
 use super::stream::{BoundedList, Each, Element, MapElement, OrNull, SeenFields};
 use crate::error::{Error, Result};
@@ -63,6 +66,17 @@ use crate::shown::quoted_name;
 
 /// The SPDX identifier of the document itself.
 const DOCUMENT_ID: &str = "SPDXRef-DOCUMENT";
+
+/// Whether `id` is the SPDXID that Syft gives the scanned directory or file.
+/// SPDX 2.2 has no `primaryPackagePurpose` to tell it from a package.
+fn is_syft_directory(id: &str) -> bool {
+    [
+        "SPDXRef-DocumentRoot-Directory-",
+        "SPDXRef-DocumentRoot-File-",
+    ]
+    .iter()
+    .any(|start| id.starts_with(start))
+}
 
 /// Relationship types that declare that the related element is a
 /// dependency of the element (`x DEPENDENCY_OF product`).
@@ -96,6 +110,7 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<()> {
         _ => None,
     };
     builder.product_key.clone_from(&root);
+    builder.of_directory = root.as_deref().is_some_and(is_syft_directory);
     stream(bytes, builder, |deserializer, builder| {
         let mut document = Document {
             builder,
@@ -338,10 +353,12 @@ enum PackageField {
     LicenseDeclared,
     Checksums,
     PrimaryPackagePurpose,
+    SourceInfo,
     #[serde(other)]
     Other,
 }
 
+/// The fields that must not be repeated; `sourceInfo` may be.
 const PACKAGE_FIELDS: [&str; 8] = [
     "SPDXID",
     "name",
@@ -377,7 +394,7 @@ impl MapElement for Packages<'_> {
         let (mut purls, mut purpose) = (Vec::new(), None::<String>);
         let mut seen = SeenFields::default();
         while let Some(key) = map.next_key()? {
-            if key != PackageField::Other {
+            if !matches!(key, PackageField::SourceInfo | PackageField::Other) {
                 seen.check(key as usize, &PACKAGE_FIELDS)?;
             }
             match key {
@@ -404,12 +421,16 @@ impl MapElement for Packages<'_> {
                     raw.skipped_items += skipped;
                 }
                 PackageField::PrimaryPackagePurpose => purpose = map.next_value()?,
+                PackageField::SourceInfo => {
+                    raw.has_origin |= map.next_value::<Mentions<SyftOrigin>>()?.0;
+                }
                 PackageField::Other => {
                     map.next_value::<IgnoredAny>()?;
                 }
             }
         }
-        if purpose.as_deref() == Some("FILE") {
+        let is_directory = purls.is_empty() && raw.key.as_deref().is_some_and(is_syft_directory);
+        if purpose.as_deref() == Some("FILE") || is_directory {
             self.builder.skip(raw.key.as_deref());
             return Ok(());
         }

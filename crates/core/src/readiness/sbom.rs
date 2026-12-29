@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use super::repo::{ProblemKind, contains};
 use crate::error::Error;
-use crate::sbom::{MAX_SBOM_SIZE, Sbom, names_spdx3};
+use crate::sbom::{MAX_SBOM_SIZE, Origin, Sbom, names_spdx3};
 
 /// Largest SBOM an `sbom` check reads, in bytes: the default limit of the
 /// SBOM reader.
@@ -27,7 +27,7 @@ pub enum UnreadFormat {
 }
 
 /// Reads an SBOM as `sbom inspect` does. It must list a component besides
-/// the product.
+/// the product and steps of the build.
 ///
 /// `Ok(Some(format))` means that the file says it is an SBOM in a format we
 /// do not read, so its content is not checked.
@@ -55,11 +55,9 @@ pub(super) fn examine(bytes: &[u8]) -> Result<Option<UnreadFormat>, ProblemKind>
 }
 
 /// Whether the SBOM lists nothing besides the product, which a CycloneDX
-/// file can repeat in `components`.
+/// file can repeat in `components`, and steps of the build in GitHub Actions.
 fn only_the_product(sbom: &Sbom) -> bool {
-    sbom.components
-        .iter()
-        .all(|c| c.is_product || sbom.product.as_ref().is_some_and(|p| p.matches(c)))
+    (sbom.components.iter()).all(|c| sbom.is_product(c) || c.origin == Origin::CiStep)
 }
 
 /// Whether the root element is `bom`, with any prefix, and its start tag

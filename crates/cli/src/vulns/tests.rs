@@ -857,6 +857,64 @@ fn only_local_packages_is_nothing_checked() {
     assert_eq!(err.exit(), Exit::Usage);
 }
 
+/// An SBOM as Syft writes it for a directory with one package, checked with
+/// `--fail-on medium`; OSV has no records.
+#[allow(clippy::panic)] // test helper
+fn check_directory(component: &str, format: &str) -> (Output, Vec<String>) {
+    let dir = TempDir::new();
+    let path = dir.0.join("sbom.json");
+    let doc = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.7","metadata":{{"component":{{"type":"file","name":"fl2"}}}},"components":[{component}]}}"#
+    );
+    std::fs::write(&path, doc).unwrap();
+    let argv = [
+        "hullmark",
+        "--format",
+        format,
+        "vulns",
+        "--fail-on",
+        "medium",
+    ];
+    let argv = argv.into_iter().chain([path.to_str().unwrap()]);
+    let cli = Cli::try_parse_from(argv).unwrap();
+    let Command::Vulns(vulns) = &cli.command else {
+        panic!("not vulns");
+    };
+    let settings = resolve(&cli.global, &Config::default()).unwrap();
+    let (sbom, warnings) = load(vulns, &settings).unwrap();
+    let fake = Fake::new();
+    let clean = br#"{"results":[{}]}"#.to_vec();
+    (fake.replies.lock().unwrap()).insert(QUERYBATCH_URL.to_owned(), (200, clean));
+    let client = Client::with_transport(Box::new(fake), settings.offline).with_sleep(|_| {});
+    let output = check(&client, &sbom, &warnings, vulns, &settings).unwrap();
+    (output, warnings)
+}
+
+#[test]
+fn a_project_without_its_dependencies_is_not_reported_as_checked() {
+    let project = r#"{"type":"library","name":"habit_app","version":"1.4.0+12","purl":"pkg:pub/habit_app@1.4.0%2B12","properties":[{"name":"syft:package:metadataType","value":"dart-pubspec"},{"name":"syft:location:0:path","value":"/pubspec.yaml"}]}"#;
+    let (out, warnings) = check_directory(project, "table");
+    assert!(matches!(out.exit, Err(CliError::NothingChecked)));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("the SBOM lists only the product itself"));
+    insta::assert_snapshot!("only_the_project_table", out.stdout);
+}
+
+/// The only package can be a real one, so it is checked, but not called clean.
+#[test]
+fn the_only_package_of_a_directory_is_checked_with_a_warning() {
+    let package =
+        r#"{"type":"library","name":"tray-app","version":"1.0.0","purl":"pkg:npm/tray-app@1.0.0"}"#;
+    for format in ["table", "markdown"] {
+        let (out, warnings) = check_directory(package, format);
+        assert_eq!(exit(&out), Exit::Ok);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].starts_with("the SBOM lists only one package ("));
+        assert!(!out.stdout.contains("No known vulnerabilities"));
+        insta::assert_snapshot!(format!("the_only_package_{format}"), out.stdout);
+    }
+}
+
 #[test]
 fn an_empty_sbom_gives_no_reasons() {
     let out = check_components(&[], &[]);

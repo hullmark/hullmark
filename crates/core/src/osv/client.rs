@@ -81,7 +81,7 @@ impl Default for Options {
 /// Names and versions that look like a local path or a URL are not sent
 /// ([`SkipReason::NotPublished`]).
 ///
-/// The product the SBOM describes (see [`crate::sbom::Product::matches`]) and
+/// The product the SBOM describes (see [`Sbom::is_product`]) and
 /// components that are not looked up (see [`SkipReason`]) are listed in
 /// [`Report::skipped`]; if more than one component matches the product, a
 /// warning says so, and so does a component marked as the product by its
@@ -183,9 +183,7 @@ pub fn count_lookups(sbom: &Sbom) -> usize {
 /// What to ask OSV about `component` of `sbom` (without the index of the
 /// component), or why it is skipped.
 fn lookup_purl(sbom: &Sbom, component: &Component) -> std::result::Result<LookedUp, SkipReason> {
-    let product = component.is_product
-        || (sbom.product.as_ref()).is_some_and(|product| product.matches(component));
-    if product {
+    if sbom.is_product(component) {
         return Err(SkipReason::Product);
     }
     osv_purl(component)

@@ -142,7 +142,8 @@ pub enum Check {
         heading: bool,
     },
     /// One of the files is an SBOM that lists at least one component besides
-    /// the product, or an SBOM in a format that is recognised but not read.
+    /// the product and GitHub Actions, or an SBOM in a format that is
+    /// recognised but not read.
     Sbom {
         /// Candidate paths (1 to 16).
         paths: Vec<String>,

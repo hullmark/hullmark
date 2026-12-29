@@ -28,16 +28,16 @@ expression: out
 - `hullmark sbom generate -o sbom.cdx.json` creates an SBOM with Syft; run it in the project directory.
 == no components
   [high] vuln.sbom: Software bill of materials
-      sbom.json: lists no components other than the product; create it from the directory that has the product's lockfiles
+      sbom.json: lists no components other than the product and GitHub Actions; create it from the directory that has the product's lockfiles
       See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
 ### Software bill of materials (`vuln.sbom`, high severity)
-- `sbom.json`: lists no components other than the product; create it from the directory that has the product's lockfiles
+- `sbom.json`: lists no components other than the product and GitHub Actions; create it from the directory that has the product's lockfiles
 == only the product
   [high] vuln.sbom: Software bill of materials
-      sbom.json: lists no components other than the product; create it from the directory that has the product's lockfiles
+      sbom.json: lists no components other than the product and GitHub Actions; create it from the directory that has the product's lockfiles
       See Regulation (EU) 2024/2847: Article 13(24), Annex I, Part II(1), Annex II(9), Annex VII(2)(b), Annex VII(8).
 ### Software bill of materials (`vuln.sbom`, high severity)
-- `sbom.json`: lists no components other than the product; create it from the directory that has the product's lockfiles
+- `sbom.json`: lists no components other than the product and GitHub Actions; create it from the directory that has the product's lockfiles
 == truncated
   [high] vuln.sbom: Software bill of materials
       sbom.json: invalid SBOM: EOF while parsing a string at line 57 column 26 (Hullmark reads CycloneDX JSON 1.4 to 1.7 and SPDX JSON 2.2 and 2.3)

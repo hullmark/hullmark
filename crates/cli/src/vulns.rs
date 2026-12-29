@@ -99,9 +99,9 @@ pub fn run(args: &VulnsArgs, settings: &Settings) -> Result<Exit, CliError> {
 }
 
 /// Reads the SBOM file, or generates an SBOM for a directory with Syft.
-/// Also returns the warnings from reading it and about dependencies that the
-/// SBOM of the directory lacks; they are printed here, also with `--quiet`,
-/// before the lookup can fail.
+/// Also returns the warnings from reading it and about dependencies that it
+/// lacks; they are printed here, also with `--quiet`, before the lookup can
+/// fail.
 fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), CliError> {
     let limits = args.size.limits();
     let (sbom, warnings) = if args.target.is_dir() {
@@ -122,10 +122,19 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), Cl
     for warning in &warnings {
         stderr::line(format!("warning: {warning}"));
     }
+    let mut gaps = Vec::new();
     if args.target.is_dir() {
         let quiet = settings.verbosity == Verbosity::Quiet;
-        warnings.extend(gaps::report(&args.target, &sbom, quiet));
+        gaps = gaps::report(&args.target, &sbom, quiet);
     }
+    // The warnings about the directory say more.
+    if gaps.is_empty()
+        && let Some(warning) = gaps::no_dependencies(&sbom)
+    {
+        stderr::line(format!("warning: {warning}"));
+        gaps.push(warning);
+    }
+    warnings.append(&mut gaps);
     Ok((sbom, warnings))
 }
 
@@ -405,6 +414,18 @@ pub(crate) fn aliases(m: &Match) -> (Vec<&str>, String) {
     (shown, rest)
 }
 
+/// The line for a report without findings; empty if nothing was checked.
+/// The only package of an SBOM can be the product itself.
+pub(crate) fn no_findings(report: &VulnReport) -> &'static str {
+    match report.summary.checked {
+        0 => "",
+        1 if report.may_list_only_the_product => {
+            "OSV has no record for the only package that was checked. If it is your own product, none of its dependencies was checked.\n"
+        }
+        _ => "No known vulnerabilities in the checked components.\n",
+    }
+}
+
 /// The components that were not checked for one reason.
 pub(crate) struct NotCheckedGroup {
     pub(crate) reason: &'static str,
@@ -502,9 +523,7 @@ fn table(report: &VulnReport) -> String {
         ]);
     }
     if report.findings.is_empty() {
-        if report.summary.checked > 0 {
-            out.push_str("No known vulnerabilities in the checked components.\n");
-        }
+        out.push_str(no_findings(report));
     } else {
         let mut widths = [0usize; 7];
         for row in &rows {

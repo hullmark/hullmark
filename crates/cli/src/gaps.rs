@@ -6,7 +6,7 @@ use hullmark_core::escape_for_log_line;
 use hullmark_core::manifests::{
     MAX_DEPTH, MAX_ENTRIES, MAX_READ, Manager, Search, Unlocked, find_unlocked,
 };
-use hullmark_core::sbom::{Ecosystem, Sbom};
+use hullmark_core::sbom::{Ecosystem, Origin, Sbom};
 
 use crate::stderr;
 
@@ -14,12 +14,12 @@ use crate::stderr;
 const NPM_DEV_ENV: &str = "SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES";
 
 /// Prints what `sbom`, which Syft made for `dir`, leaves out: warnings
-/// about projects without a lock file, also with `quiet`, because the
-/// vulnerability check cannot see their dependencies, and a note about npm
+/// about projects without a lock file and about Electron, also with `quiet`,
+/// because the vulnerability check cannot see them, and a note about npm
 /// development dependencies. Returns the warnings, escaped and without
 /// `warning: `.
 pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) -> Vec<String> {
-    let search = find_unlocked(dir);
+    let search = find_unlocked(dir, sbom);
     let warnings = warnings(&search);
     for warning in &warnings {
         stderr::line(format!("warning: {warning}"));
@@ -27,7 +27,7 @@ pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) -> Vec<String> {
     // Whoever has set the variable, to any value, knows about it.
     let decided = std::env::var_os(NPM_DEV_ENV).is_some_and(|v| !v.is_empty());
     let npm = search.npm_lock || (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Npm);
-    if !quiet && !decided && npm {
+    if !quiet && !decided && npm && !search.npm_dev_listed {
         stderr::line(format!(
             "note: Syft leaves out npm development dependencies (devDependencies) by default. If any of them end up in your product, or if you use Yarn workspaces, where Syft can then also miss run-time dependencies, set the environment variable {NPM_DEV_ENV}=true and run this again"
         ));
@@ -55,10 +55,35 @@ fn warning(unlocked: &Unlocked) -> String {
         1 => " and 1 more project".to_owned(),
         n => format!(" and {n} more projects"),
     };
+    let project = escape_for_log_line(&unlocked.example.display().to_string());
+    let (what, them) = if unlocked.manager == Manager::Electron {
+        ("the Electron run time".to_owned(), "it")
+    } else {
+        (format!("{name} dependencies"), "them")
+    };
     format!(
-        "the SBOM lacks {name} dependencies of {}{more}, so `hullmark vulns` cannot check them: {reason}. {fix}",
-        escape_for_log_line(&unlocked.example.display().to_string())
+        "the SBOM lacks {what} of {project}{more}, so `hullmark vulns` cannot check {them}: {reason}. {fix}"
     )
+}
+
+/// A warning if nothing shows that `sbom` lists any dependency: it has only
+/// the product, or one package that can be the product. Syft lists most
+/// projects without marking them, so the SBOM of a project without a lock
+/// file can look like one whose dependencies were checked.
+pub fn no_dependencies(sbom: &Sbom) -> Option<String> {
+    let mut packages = (sbom.components.iter())
+        .filter(|c| c.origin != Origin::CiStep)
+        .peekable();
+    if packages.peek().is_some() && packages.all(|c| sbom.is_product(c)) {
+        return Some(
+            "the SBOM lists only the product itself, no dependencies. If the product has any, make sure that their lock file exists, and create the SBOM again"
+                .to_owned(),
+        );
+    }
+    sbom.may_list_only_the_product().then(|| {
+        "the SBOM lists only one package (GitHub Actions not counted). If it is your own product, its dependencies are missing and were not checked"
+            .to_owned()
+    })
 }
 
 /// The name of the package manager, why Syft finds nothing, and what to do.
@@ -114,6 +139,16 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
             "Syft needs Cargo.lock, which is missing",
             "Run `cargo generate-lockfile`, or scan the directory that has the lock file.",
         ),
+        Manager::Vcpkg => (
+            "vcpkg",
+            "Syft reads only the name and version of the project from vcpkg.json",
+            "Add them to the SBOM yourself: vcpkg writes a vcpkg.spdx.json with the version of each package it installs.",
+        ),
+        Manager::Electron => (
+            "Electron",
+            "it ships with the app, but Syft leaves out npm development dependencies by default",
+            "Set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again. If it is still missing, update the lock file.",
+        ),
     }
 }
 
@@ -147,6 +182,7 @@ mod tests {
             unlocked: Vec::new(),
             complete: true,
             npm_lock: false,
+            npm_dev_listed: false,
         };
         assert!(warnings(&search).is_empty());
         search.complete = false;

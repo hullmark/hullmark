@@ -4,8 +4,9 @@
 //! SBOM tools can write an address with a password, or a path of the machine
 //! that made the SBOM, into any of them (Syft names a pnpm package
 //! `lib@https://user:password`). Reports and warnings end up in public CI
-//! logs, so these parts are left out. JSON reports keep the values of the SBOM,
-//! except in warnings. The results are not escaped.
+//! logs, so these parts are left out. Of the JSON output, only that of `vulns`
+//! keeps the values of the SBOM, except in warnings; `sbom inspect` leaves
+//! these parts out in every format. The results are not escaped.
 
 use std::net::Ipv4Addr;
 

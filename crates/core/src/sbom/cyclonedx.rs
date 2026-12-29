@@ -38,8 +38,9 @@ use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use super::graph::BUFFERED_COST;
+use super::mentions::Mentions;
 use super::read::{
-    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, entry_cost, from_json, stream,
+    Builder, MAX_FIELD_LEN, MAX_LIST_ITEMS, RawComponent, SyftOrigin, entry_cost, from_json, stream,
 };
 use super::stream::{BoundedList, OrNull, References, SeenFields};
 use super::{Product, is_unknown_version};
@@ -111,10 +112,12 @@ pub(super) fn read(bytes: &[u8], builder: &mut Builder) -> Result<Option<Product
     let directory_root = root
         .as_ref()
         .is_none_or(|r| r.ty.as_deref() == Some("file"));
+    let of_directory = root.is_some() && directory_root;
     let product = root.as_ref().and_then(Root::product);
     // An empty `bom-ref` identifies nothing: it is treated as missing.
     let root = root.and_then(|r| r.bom_ref).filter(|r| !r.is_empty());
     builder.product_key.clone_from(&root);
+    builder.of_directory = of_directory;
     stream(bytes, builder, |deserializer, builder| {
         deserializer.deserialize_map(Document {
             builder,
@@ -332,10 +335,13 @@ enum Field {
     Licenses,
     Hashes,
     Components,
+    Properties,
     #[serde(other)]
     Other,
 }
 
+/// The fields that must not be repeated. `properties` may be: they only say
+/// where Syft found a component.
 const FIELDS: [&str; 9] = [
     "type",
     "bom-ref",
@@ -369,7 +375,7 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
         let (mut ty, mut group) = (None::<String>, None::<String>);
         let mut seen = SeenFields::default();
         while let Some(key) = map.next_key()? {
-            if key != Field::Other {
+            if !matches!(key, Field::Properties | Field::Other) {
                 seen.check(key as usize, &FIELDS)?;
             }
             match key {
@@ -406,6 +412,9 @@ impl<'de> Visitor<'de> for ComponentSeed<'_> {
                     product: self.product,
                     depth: self.depth + 1,
                 }))?,
+                Field::Properties => {
+                    raw.has_origin |= map.next_value::<Mentions<SyftOrigin>>()?.0;
+                }
                 Field::Other => {
                     map.next_value::<IgnoredAny>()?;
                 }
