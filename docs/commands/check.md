@@ -5,7 +5,7 @@ Run the CRA readiness checklist for a project: answer the questions about your p
 The checklist helps you prepare and supports self-assessment. It is not legal advice, and the report does not by itself show that a product meets the Regulation. The report says so at the beginning and at the end.
 
 ```text
-hullmark check [DIR] [--answers FILE] [--init-answers FILE] [-o FILE | --no-output]
+hullmark check [DIR] [--answers FILE] [--init-answers FILE] [--report FILE | --no-report]
                [--force] [--rules-dir DIR] [--fail-under N]
 ```
 
@@ -14,8 +14,8 @@ hullmark check [DIR] [--answers FILE] [--init-answers FILE] [-o FILE | --no-outp
 | `DIR` | Project directory whose files are checked (default: the current directory). |
 | `--answers FILE` | Read the answers from a file instead of asking. Use this in CI. |
 | `--init-answers FILE` | Write a template answers file with every question and its possible answers, all set to `unsure`, then stop. |
-| `-o, --output FILE` | Write the Markdown report to FILE (default: `CRA-READINESS.md` in the current directory). It must not be the answers file. |
-| `--no-output` | Do not write the Markdown report. |
+| `--report FILE` | Write the Markdown report to FILE, in addition to the result on standard output (default: `CRA-READINESS.md` in the current directory). It must not be the answers file. |
+| `--no-report` | Do not write the Markdown report. |
 | `--force` | Replace existing files (the report or the template). Without it, an existing file is an error and nothing is written. |
 | `--rules-dir DIR` | Add or replace rules with the `*.toml` files in DIR (see [the rule schema](../../rules/schema.md)). Every added or replaced rule is listed in the report with the name of its file in that directory. Rules are never read from the project or from `hullmark.toml`. |
 | `--fail-under N` | Exit with 1 if the score is below N percent (0 to 100). Without it, `check` exits with 0 even when there are gaps. |
@@ -45,6 +45,8 @@ The file has one table, `[answers]`, from question ids to answer ids:
 
 The file is read as untrusted input: at most 256 KiB, UTF-8 TOML. An unknown question, an answer the question does not have, a repeated key, a value that is not a string or any key outside `[answers]` is an error (exit code 2); the message names the expected answers. Every question accepts `unsure`. For questions that offer the answer "Not sure yet", such as all scope and category questions, it is that answer. It keeps the rules that depend on the question applicable, so open questions do not hide obligations. For other questions it means "not answered yet".
 
+The id of a question or an answer is not reused with another meaning. We plan that a version that removes an id still accepts it in an answers file, with a warning.
+
 ## Score
 
 The report shows, for example, "Score: 4 of 30 applicable rules met (13%)": 30 scored rules apply given your answers, and 4 of them are met.
@@ -63,6 +65,8 @@ How the score is counted:
 - **May apply**: scored rules whose applicability depends on unanswered scope questions are listed separately.
 
 The percentage is the number of met rules divided by the number of applicable rules plus those that may apply, rounded down. Unanswered scope questions therefore cannot raise it. `--fail-under N` compares the percentage with N. If no scored rule applies or may apply, the report says so instead of showing a score, and `--fail-under` counts it as 100. Gaps are sorted by severity (high first), then by id.
+
+A new version of Hullmark can add or change rules, and then the same answers and files can give another score. If you use `--fail-under`, pin the version.
 
 ## Automatic checks
 

@@ -6,7 +6,8 @@ use std::io::{BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use clap::Args;
+use clap::builder::UnknownArgumentValueParser;
+use clap::{Arg, ArgAction, Args};
 use hullmark_core::readiness::{self, Repo, UNSURE};
 use hullmark_core::rules::{Answers, Applicability, Rule};
 use hullmark_core::{OutputFormat, RuleSet, escape_for_terminal};
@@ -20,7 +21,27 @@ use crate::stderr;
 /// Longest line read as an answer in the questionnaire.
 const MAX_ANSWER_LINE: u64 = 1024;
 
+/// `-o` and `--output`, as in `sbom generate`, are errors that suggest
+/// `--report`: `check` prints its result to standard output as well.
+/// Without the entry for `--no-output`, clap would suggest `--output` for it.
+fn output_options() -> [Arg; 3] {
+    let unknown = |id, instead| {
+        Arg::new(id)
+            .value_name("FILE")
+            .hide(true)
+            .value_parser(UnknownArgumentValueParser::suggest_arg(instead))
+    };
+    [
+        unknown("unknown_o", "--report").short('o'),
+        unknown("unknown_output", "--report").long("output"),
+        unknown("unknown_no_output", "--no-report")
+            .long("no-output")
+            .action(ArgAction::SetTrue),
+    ]
+}
+
 #[derive(Debug, Args)]
+#[command(args = output_options())]
 pub struct CheckArgs {
     /// Project directory to check
     #[arg(value_name = "DIR", default_value = ".")]
@@ -31,16 +52,16 @@ pub struct CheckArgs {
     answers: Option<PathBuf>,
 
     /// Write a template answers file with every question to FILE, and stop
-    #[arg(long, value_name = "FILE", conflicts_with_all = ["answers", "fail_under", "output", "no_output"])]
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["answers", "fail_under", "report", "no_report"])]
     init_answers: Option<PathBuf>,
 
     /// Write the Markdown report to FILE
-    #[arg(short, long, value_name = "FILE", default_value = "CRA-READINESS.md")]
-    output: PathBuf,
+    #[arg(long, value_name = "FILE", default_value = "CRA-READINESS.md")]
+    report: PathBuf,
 
     /// Do not write the Markdown report
-    #[arg(long, conflicts_with = "output")]
-    no_output: bool,
+    #[arg(long, conflicts_with = "report")]
+    no_report: bool,
 
     /// Replace existing files
     #[arg(long)]
@@ -82,9 +103,9 @@ pub fn run(args: &CheckArgs, settings: &Settings) -> Result<Exit, CliError> {
         OutputFormat::Sarif => return Err(CliError::FormatNotSupported("check", "sarif")),
     };
     let repo = Repo::open(&args.dir)?;
-    let output = (!args.no_output).then_some(args.output.as_path());
+    let report_path = (!args.no_report).then_some(args.report.as_path());
     // Checked before the questions, so that no answers are lost.
-    if let Some(path) = output {
+    if let Some(path) = report_path {
         if let Some(answers) = &args.answers
             && same_file(answers, path)
         {
@@ -100,7 +121,7 @@ pub fn run(args: &CheckArgs, settings: &Settings) -> Result<Exit, CliError> {
         None => return Err(CliError::NoAnswers),
     };
     let report = readiness::evaluate(&rules, &answers, &repo, SystemTime::now());
-    if let Some(path) = output {
+    if let Some(path) = report_path {
         write_atomic(
             path,
             render::markdown(&rules, &report).as_bytes(),
@@ -108,7 +129,7 @@ pub fn run(args: &CheckArgs, settings: &Settings) -> Result<Exit, CliError> {
         )?;
     }
     emit(render(&rules, &report).as_bytes())?;
-    if let Some(path) = output.filter(|_| !quiet) {
+    if let Some(path) = report_path.filter(|_| !quiet) {
         stderr::line(format!("wrote {}", shown(path)));
     }
     Ok(match args.fail_under {

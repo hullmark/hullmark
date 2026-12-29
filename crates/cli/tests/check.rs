@@ -147,7 +147,7 @@ fn template_answers_keep_every_obligation() {
     let project = Project::new();
     let output = project.run(&["--init-answers", "answers.toml"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    let output = project.run(&["--answers", "answers.toml", "--no-output"]);
+    let output = project.run(&["--answers", "answers.toml", "--no-report"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(!project.path("CRA-READINESS.md").exists());
     let terminal = stdout(&output);
@@ -158,7 +158,7 @@ fn template_answers_keep_every_obligation() {
         "answers.toml",
         "--format",
         "markdown",
-        "--no-output",
+        "--no-report",
     ]);
     insta::assert_snapshot!("all-unsure-report", stdout(&output));
 }
@@ -169,7 +169,7 @@ fn web_only_service_is_outside_the_checklist() {
     let output = project.run(&[
         "--answers",
         &answers("saas.toml"),
-        "--output",
+        "--report",
         "report.md",
         "--fail-under",
         "100",
@@ -202,7 +202,7 @@ fn empty_files_are_gaps_with_a_fitting_hint() {
     for name in ["SECURITY.md", "README.md", ".well-known/security.txt"] {
         project.write(name, "\n");
     }
-    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-report"]);
     let terminal = stdout(&output);
     for text in [
         "      SECURITY.md: the file is empty\n      hullmark init drafts SECURITY.md",
@@ -222,7 +222,7 @@ fn a_problem_names_its_file_once() {
         ".well-known/security.txt",
         "Contact: mailto:security@example.com\nExpires: 2020-01-01T00:00:00Z\n",
     );
-    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-report"]);
     let terminal = stdout(&output);
     assert!(
         terminal.contains("      .well-known/security.txt: line 2: "),
@@ -235,7 +235,7 @@ fn fail_under_sets_the_exit_code() {
     let project = Project::new();
     let paid = answers("paid-eu-partial.toml");
     for (threshold, code) in [("16", 0), ("17", 1), ("0", 0)] {
-        let output = project.run(&["--answers", &paid, "--no-output", "--fail-under", threshold]);
+        let output = project.run(&["--answers", &paid, "--no-report", "--fail-under", threshold]);
         assert_eq!(output.status.code(), Some(code), "{threshold}");
         assert!(stdout(&output).contains("Score: 5 of 30"));
     }
@@ -253,7 +253,7 @@ fn drafts_from_init_are_gaps() {
         "Reply within [REPLACE: number] days.\n## Support period\n",
     );
     project.write(".well-known/security.txt", &security_txt(400));
-    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-report"]);
     let terminal = stdout(&output);
     assert!(
         terminal.contains("SECURITY.md: still contains \"[REPLACE:\" placeholders;"),
@@ -350,7 +350,7 @@ fn an_sbom_in_utf_16_says_how_to_fix_it() {
         .flat_map(u16::to_le_bytes)
         .collect();
     assert!(std::fs::write(project.path("sbom.json"), bytes).is_ok());
-    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-report"]);
     let terminal = stdout(&output);
     assert!(
         terminal.contains(
@@ -393,7 +393,7 @@ fn missing_text_and_files_say_what_to_write() {
     let project = Project::new();
     project.write("SECURITY.md", "Support period: until 2031-12.\n");
     std::fs::remove_file(project.path(".well-known/security.txt")).unwrap_or_default();
-    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-report"]);
     let terminal = stdout(&output);
     for text in [
         "SECURITY.md: does not have a Markdown heading that starts with \"Support period\" (for example \"## Support period\")",
@@ -405,7 +405,7 @@ fn missing_text_and_files_say_what_to_write() {
     for name in ["SECURITY.md", "README.md"] {
         std::fs::remove_file(project.path(name)).unwrap_or_default();
     }
-    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-report"]);
     let terminal = stdout(&output);
     assert!(
         terminal.contains("One of them should have a Markdown heading that starts with"),
@@ -501,7 +501,7 @@ fn the_report_never_replaces_the_answers() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let before = project.read("answers.toml");
     for path in ["answers.toml", "./.well-known/../answers.toml"] {
-        let args = ["--answers", "answers.toml", "-o", path];
+        let args = ["--answers", "answers.toml", "--report", path];
         for args in [&args[..], &[&args[..], &["--force"]].concat()] {
             let output = project.run(args);
             assert_eq!(output.status.code(), Some(2), "{args:?}");
@@ -511,9 +511,37 @@ fn the_report_never_replaces_the_answers() {
     }
     assert_eq!(project.read("answers.toml"), before);
     // The template and the report are different runs.
-    let output = project.run(&["--init-answers", "other.toml", "-o", "report.md"]);
+    let output = project.run(&["--init-answers", "other.toml", "--report", "report.md"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(!project.path("other.toml").exists());
+}
+
+/// `-o` means "instead of standard output" in `sbom generate`; `check` has
+/// `--report` and points to it.
+#[test]
+fn output_options_are_errors_that_name_the_report_options() {
+    let project = Project::new();
+    let paid = answers("paid-eu-partial.toml");
+    for (args, option, instead) in [
+        (&["-o", "x"][..], "-o <FILE>", "--report"),
+        (&["-ox"], "-o <FILE>", "--report"),
+        (&["--output", "x"], "--output <FILE>", "--report"),
+        (&["--output=x"], "--output <FILE>", "--report"),
+        (&["--no-output"], "--no-output", "--no-report"),
+    ] {
+        let output = project.run(&[&["--answers", &paid], args].concat());
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let err = stderr(&output);
+        let message = format!(
+            "error: unexpected argument '{option}' found\n\n  tip: a similar argument exists: '{instead}'\n"
+        );
+        assert!(err.starts_with(&message), "{args:?}: {err}");
+        assert!(stdout(&output).is_empty());
+    }
+    let output = project.run(&["--answers", &paid, "--report", "x", "--no-report"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!project.path("CRA-READINESS.md").exists());
+    assert!(!project.path("x").exists());
 }
 
 #[test]
@@ -556,7 +584,7 @@ fn overrides_are_shown_and_escaped() {
     assert!(report.contains("- What the rule asks: An SBOM is kept with each release.\n"));
     insta::assert_snapshot!("override-report", report);
     // A rules directory in the project is not read without the flag.
-    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-output"]);
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-report"]);
     assert!(!stdout(&output).contains("--rules-dir"));
 }
 

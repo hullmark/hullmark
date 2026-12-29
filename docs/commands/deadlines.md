@@ -100,7 +100,7 @@ The object has `type`, the entered times (`aware`, `measure_available`, `notifie
 
 ```json
 {
-  "step": "early-warning",
+  "step": "early_warning",
   "limit": "24 hours",
   "runs_from": "aware",
   "reference": "Article 14(4)(a)",
@@ -112,10 +112,12 @@ The object has `type`, the entered times (`aware`, `measure_available`, `notifie
 }
 ```
 
+`step` is `early_warning`, `notification` or `final_report`. `runs_from` is the name of the top-level field with the start of the period: `aware`, `measure_available` or `notified`.
+
 `due.kind` is one of:
 
 - `time`: with `utc` and `local`;
 - `date`: with `date`, `counted_from` and `possible_extension` (the Monday after a weekend date, or `null`);
-- `start-not-given`: the time of the event named in `runs_from` (`measure-available` or `notified`) was not entered.
+- `start_not_given`: the time from which the period runs was not entered, so the field named in `runs_from` is `null`.
 
 `--format markdown` prints the same content as the table, for a ticket or an incident log. `--format sarif` is not supported.

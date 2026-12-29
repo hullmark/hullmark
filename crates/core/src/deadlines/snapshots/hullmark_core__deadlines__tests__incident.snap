@@ -13,7 +13,7 @@ expression: "incident(\"2027-01-08T16:40Z\", None).to_json()"
   "notified": null,
   "deadlines": [
     {
-      "step": "early-warning",
+      "step": "early_warning",
       "limit": "24 hours",
       "runs_from": "aware",
       "reference": "Article 14(4)(a)",
@@ -35,12 +35,12 @@ expression: "incident(\"2027-01-08T16:40Z\", None).to_json()"
       }
     },
     {
-      "step": "final-report",
+      "step": "final_report",
       "limit": "1 month",
       "runs_from": "notified",
       "reference": "Article 14(4)(c)",
       "due": {
-        "kind": "start-not-given"
+        "kind": "start_not_given"
       }
     }
   ],

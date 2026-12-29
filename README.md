@@ -102,7 +102,7 @@ Hullmark puts an SBOM summary, a vulnerability check, security policy drafts and
 - [Using Hullmark in CI](docs/ci.md): SBOMs, vulnerability checks, the readiness checklist, GitHub code scanning and caching.
 - [Releases and verifying downloads](docs/releasing.md): what a release contains and how to check checksums and build provenance.
 - Commands: [`sbom`](docs/commands/sbom.md), [`vulns`](docs/commands/vulns.md), [`init`](docs/commands/init.md), [`check`](docs/commands/check.md), [`deadlines`](docs/commands/deadlines.md).
-- Reference: [exit codes](docs/exit-codes.md), [configuration](docs/configuration.md), [privacy and network use](docs/privacy.md).
+- Reference: [exit codes](docs/exit-codes.md), [configuration](docs/configuration.md), [privacy and network use](docs/privacy.md), [what stays stable](docs/stability.md).
 
 ## Contributing
 

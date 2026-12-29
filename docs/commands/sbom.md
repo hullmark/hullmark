@@ -189,7 +189,7 @@ Components without a package URL:
 
 ### JSON
 
-The JSON output has a `schema_version` (currently `1`). It changes when a field is removed or changes meaning; new fields may be added without a change. `ecosystem` is `null` for components without a package URL, and `direct_dependencies` is `null` when unknown. Control and invisible characters in names, and the `[` of CI service messages, are written as `\uXXXX` escapes.
+The JSON output has a `schema_version` (currently `1`). It changes when a field is removed or changes meaning; new fields may be added without a change. `ecosystem` is `null` for components without a package URL, and `direct_dependencies` is `null` when unknown. `without_purl`, `without_version` and `without_license` have the number of components in `count` and at most 10 of their names in `names`. Control and invisible characters in names, and the `[` of CI service messages, are written as `\uXXXX` escapes.
 
 ```console
 $ hullmark --format json sbom inspect app.spdx.json
@@ -218,7 +218,13 @@ $ hullmark --format json sbom inspect app.spdx.json
     "count": 0,
     "names": []
   },
-  "without_license": 2,
+  "without_license": {
+    "count": 2,
+    "names": [
+      "Jinja2",
+      "demo-app"
+    ]
+  },
   "direct_dependencies": 2,
   "warnings": []
 }

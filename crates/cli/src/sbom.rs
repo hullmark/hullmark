@@ -107,7 +107,7 @@ fn rows(s: &Summary) -> [(&'static str, String); 6] {
         ("Direct dependencies", direct(s)),
         ("Without a package URL", s.without_purl.count.to_string()),
         ("Without a version", s.without_version.count.to_string()),
-        ("Without a license", s.without_license.to_string()),
+        ("Without a license", s.without_license.count.to_string()),
     ]
 }
 

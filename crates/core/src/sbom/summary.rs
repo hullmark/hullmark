@@ -34,8 +34,8 @@ pub struct Summary {
     /// Components without a version (see
     /// [`Component::known_version`](super::Component::known_version)).
     pub without_version: Examples,
-    /// Number of components without any license.
-    pub without_license: usize,
+    /// Components without any license.
+    pub without_license: Examples,
     /// Number of direct dependencies, or `None` if the SBOM does not say.
     pub direct_dependencies: Option<usize>,
     /// Problems found while reading the SBOM (already escaped for a
@@ -78,7 +78,7 @@ impl Summary {
         let mut ecosystems: BTreeMap<&Ecosystem, usize> = BTreeMap::new();
         let mut without_purl = Examples::default();
         let mut without_version = Examples::default();
-        let mut without_license = 0;
+        let mut without_license = Examples::default();
         let mut direct = None;
         for component in &sbom.components {
             *ecosystems.entry(&component.ecosystem).or_default() += 1;
@@ -89,7 +89,7 @@ impl Summary {
                 without_version.add(component_name(&component.name, component.purl.as_ref()));
             }
             if component.licenses.is_empty() {
-                without_license += 1;
+                without_license.add(component_name(&component.name, component.purl.as_ref()));
             }
             if let Some(is_direct) = component.direct {
                 *direct.get_or_insert(0) += usize::from(is_direct);
@@ -175,7 +175,8 @@ mod tests {
         assert_eq!(Summary::new(&sbom, &[]).without_version.count, 2);
         sbom.components[3].version = Some("UNKNOWN".to_owned());
         assert_eq!(Summary::new(&sbom, &[]).without_version.count, 2);
-        assert_eq!(s.without_license, 3);
+        assert_eq!(s.without_license.count, 3);
+        assert_eq!(s.without_license.names, ["b", "c", "d"]);
         assert_eq!(s.direct_dependencies, Some(1));
     }
 

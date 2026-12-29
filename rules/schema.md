@@ -8,6 +8,9 @@ Act, CRA) it is based on and the source its content comes from.
 Rules help you prepare and support self-assessment. They are not legal advice,
 and passing them does not make a product compliant or certified.
 
+The format is not stable before version 1.0 of Hullmark: any version can change
+it, and rule files for `--rules-dir` may then need changes.
+
 ## Where rules come from
 
 - **Built-in rules** are the `*.toml` files in [`cra/`](cra/). They are

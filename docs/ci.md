@@ -256,17 +256,17 @@ $ hullmark check --answers cra-answers.toml --fail-under 20 > check.txt
 wrote CRA-READINESS.md
 $ echo $?
 1
-$ grep Score check.txt
-Score: 4 of 30 applicable rules met (13%).
 ```
 
-The report is written before the threshold is checked, so a failing job still has it. An existing `CRA-READINESS.md` is not replaced (exit code 2): if you commit the report, or the workspace is reused, pass `--force`, or `--no-output` to only print it. This step adds the report to the job summary of GitHub Actions and fails if the score is too low:
+Here the score is 13%, so the step fails. The text in `check.txt` is for people and [can change](stability.md) in any version. Do not search it for the score in a script; let `--fail-under` decide. A new version can also change the score, so pin the version of Hullmark.
+
+The report is written before the threshold is checked, so a failing job still has it. An existing `CRA-READINESS.md` is not replaced (exit code 2): if you commit the report, or the workspace is reused, pass `--force`, or `--no-report` to only print it. This step adds the report to the job summary of GitHub Actions and fails if the score is too low:
 
 ```yaml
       - name: Check CRA readiness
         run: |
           hullmark check --answers cra-answers.toml --fail-under 20 \
-            --format markdown --no-output >> "$GITHUB_STEP_SUMMARY"
+            --format markdown --no-report >> "$GITHUB_STEP_SUMMARY"
 ```
 
 Start with a threshold just below your current score and raise it as you close gaps. The score supports self-assessment; it does not show that the product meets the CRA.

@@ -252,6 +252,24 @@ fn rejects_other_times_with_a_reason() {
     }
 }
 
+/// A script can look up the start of a period with the value of `runs_from`.
+#[test]
+fn runs_from_is_the_name_of_a_field() {
+    let aware = "2027-01-08T16:40Z";
+    let later = Some("2027-01-09T09:00Z");
+    for (d, start) in [
+        (vulnerability(aware, later), "measure_available"),
+        (incident(aware, later), "notified"),
+    ] {
+        let json: serde_json::Value = serde_json::from_str(&d.to_json()).unwrap();
+        for (i, expected) in ["aware", "aware", start].into_iter().enumerate() {
+            let field = json["deadlines"][i]["runs_from"].as_str().unwrap();
+            assert_eq!(field, expected);
+            assert!(json[field]["utc"].is_string(), "{field}");
+        }
+    }
+}
+
 #[test]
 fn json_output() {
     let d = vulnerability("2027-01-08T17:40+01:00", Some("2027-01-09T10:00+01:00"));
