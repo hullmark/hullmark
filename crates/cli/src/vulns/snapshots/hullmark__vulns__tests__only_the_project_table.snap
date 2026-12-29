@@ -3,6 +3,6 @@ source: crates/cli/src/vulns/tests.rs
 expression: out.stdout
 ---
 
-not checked: pkg:pub/habit_app@1.4.0%2B12 - the product this SBOM describes
+not checked: pkg:pub/habit_app@1.4.0 - the product this SBOM describes
 
 Summary: 0 of 1 components checked: nothing was looked up in OSV, so this is not a result of no vulnerabilities.
