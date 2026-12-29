@@ -86,7 +86,8 @@ jobs:
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
           # Not built until GitHub assigns macOS runners to this repository:
           # aarch64-apple-darwin (macos-15), x86_64-apple-darwin (macos-15-intel).
-          # Add them to the SBOM loop and to EXPECTED_FILES too.
+          # Add them to the SBOM loop, EXPECTED_FILES, docs/releasing.md and the
+          # README too.
           - { target: x86_64-pc-windows-msvc,     os: windows-2025 }
     env:
       TARGET: ${{ matrix.target }}
