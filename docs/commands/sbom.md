@@ -121,9 +121,9 @@ A `requirements.txt` written by hand usually names only the packages that you us
 
 ### npm development dependencies
 
-Syft leaves out npm development dependencies (`devDependencies` and what only they need) by default. If you use a bundler, code from them can still end up in your product. When the SBOM contains npm packages, or the directory an npm, Yarn, pnpm or Bun lock file, a note says so, unless `--quiet` is given, the SBOM lists every declared development dependency, as with pnpm, or the warning below is shown.
+Syft leaves out npm development dependencies (`devDependencies` and what only they need) by default. If you use a bundler, code from them can still end up in your product. When the SBOM contains npm packages, or the directory an npm, Yarn, pnpm or Bun lock file, a note says so, unless `--quiet` is given. With only one such lock file, the note is also left out if the SBOM lists every declared development dependency, as with pnpm, or if the warning below is shown.
 
-Electron is usually declared as a development dependency, but the app ships with it, including Chromium and Node.js. If a `package.json` with a lock file names `electron` and the SBOM lacks it, there is a warning, also with `--quiet`:
+Electron is usually declared as a development dependency, but the app ships with it, including Chromium and Node.js. If a `package.json` with a lock file names `electron` or `electron-nightly` and the SBOM lacks it, there is a warning, also with `--quiet`:
 
 ```text
 warning: the SBOM lacks Electron, which package.json uses, so `hullmark vulns` cannot check it: it ships with the app, but Syft leaves out npm development dependencies by default. Set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again. If it is still missing, update the lock file.
@@ -140,6 +140,8 @@ Set the variable below to `true` to include development dependencies, or to `fal
 ```sh
 SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true hullmark sbom generate . -o sbom.cdx.json
 ```
+
+Without the variable, the SBOM of npm workspaces that have only development dependencies lists nothing but your own packages. Syft does not mark them, so `vulns` checks them like dependencies and can report no vulnerabilities although no dependency was checked; only the note points to this.
 
 With Yarn workspaces, always set it to `true`. Without it, Syft 1.57 can also leave out packages needed at run time, for example when a development tool of the root package needs them too. In our test with a large Yarn monorepo, about 200 of 3,200 run-time packages were missing and the result varied between runs; with the variable, none of them were missing.
 

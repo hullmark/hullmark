@@ -108,10 +108,10 @@ pub struct Search {
     /// `false` if a limit was reached or a directory could not be read, so
     /// that there may be more.
     pub complete: bool,
-    /// Whether there is a lock file of npm, Yarn, pnpm or Bun. With
+    /// The number of lock files of npm, Yarn, pnpm and Bun. With
     /// development dependencies only, an SBOM from Syft can have no npm
     /// component although there is one.
-    pub npm_lock: bool,
+    pub npm_locks: usize,
     /// Whether npm development dependencies are declared and the SBOM lists
     /// all of them, as with pnpm.
     pub npm_dev_listed: bool,
@@ -193,7 +193,9 @@ fn find_with(root: &Path, sbom: &Sbom, limits: &Limits) -> Search {
     Search {
         unlocked,
         complete: walked && !reader.exhausted.get(),
-        npm_lock: files.locks.iter().any(|lock| lock.manager == Manager::Npm),
+        npm_locks: (files.locks.iter())
+            .filter(|lock| lock.manager == Manager::Npm)
+            .count(),
         npm_dev_listed,
     }
 }
@@ -749,7 +751,6 @@ impl Files {
         unlocked: &mut Vec<(Manager, &'a Path)>,
     ) -> bool {
         let without_lock: BTreeSet<&Path> = unlocked.iter().map(|(_, path)| *path).collect();
-        let has_electron = listed.has("npm", "electron");
         let (mut declared, mut missing) = (false, false);
         for (_, path) in self.manifests.iter().filter(|(m, _)| *m == Manager::Npm) {
             if without_lock.contains(path.as_path()) {
@@ -771,10 +772,11 @@ impl Files {
                     missing |= !listed.has("npm", name);
                 }
             }
-            if !has_electron
-                && (NPM_KINDS.iter())
-                    .any(|k| packages(k).is_some_and(|p| p.contains_key("electron")))
-            {
+            let lacks = |name: &str| {
+                !listed.has("npm", name)
+                    && (NPM_KINDS.iter()).any(|k| packages(k).is_some_and(|p| p.contains_key(name)))
+            };
+            if ["electron", "electron-nightly"].into_iter().any(lacks) {
                 unlocked.push((Manager::Electron, path));
             }
         }

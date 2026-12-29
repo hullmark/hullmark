@@ -192,6 +192,10 @@ fn electron_is_reported_unless_the_sbom_lists_it() {
     assert_eq!(find(&app, &["pkg:npm/electron@22.0.0"]), []);
     let two = [("a/package.json", APP), ("a/yarn.lock", "")];
     assert_eq!(find(&[app, two].concat(), &[]), electron(1));
+    let nightly = APP.replace("\"electron\"", "\"electron-nightly\"");
+    let nightly = [("package.json", &*nightly), app[1]];
+    assert_eq!(find(&nightly, &["pkg:npm/electron@22.0.0"]), electron(0));
+    assert_eq!(find(&nightly, &["pkg:npm/electron-nightly@22.0.0"]), []);
     // A project without a lock file needs that first.
     let npm = [(Manager::Npm, "package.json".to_owned(), 0)];
     assert_eq!(find(&app[..1], &[]), npm);
@@ -657,7 +661,7 @@ fn a_gradle_settings_file_starts_a_build_of_its_own() {
 #[test]
 fn an_npm_lock_file_is_reported() {
     let has_lock = |files: &[(&str, &str)]| {
-        find_unlocked(&Project::new("npm-lock", files).0, &Sbom::default()).npm_lock
+        find_unlocked(&Project::new("npm-lock", files).0, &Sbom::default()).npm_locks > 0
     };
     assert!(has_lock(&[
         ("web/package.json", NPM),

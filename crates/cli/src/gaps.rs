@@ -26,10 +26,13 @@ pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) -> Vec<String> {
     }
     // Whoever has set the variable, to any value, knows about it.
     let decided = std::env::var_os(NPM_DEV_ENV).is_some_and(|v| !v.is_empty());
-    // The warning about Electron names the variable too.
-    let named = (search.unlocked.iter()).any(|u| u.manager == Manager::Electron);
-    let npm = search.npm_lock || (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Npm);
-    if !quiet && !decided && !named && npm && !search.npm_dev_listed {
+    // The warning about Electron names the variable too. With several lock
+    // files, a package that one project has can be missing for another.
+    let electron = (search.unlocked.iter()).any(|u| u.manager == Manager::Electron);
+    let needless = search.npm_locks <= 1 && (electron || search.npm_dev_listed);
+    let npm =
+        search.npm_locks > 0 || (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Npm);
+    if !quiet && !decided && npm && !needless {
         stderr::line(format!(
             "note: Syft leaves out npm development dependencies (devDependencies) by default. If any of them end up in your product, or if you use Yarn workspaces, where Syft can then also miss run-time dependencies, set the environment variable {NPM_DEV_ENV}=true and run this again"
         ));
@@ -184,7 +187,7 @@ mod tests {
         let mut search = Search {
             unlocked: Vec::new(),
             complete: true,
-            npm_lock: false,
+            npm_locks: 0,
             npm_dev_listed: false,
         };
         assert!(warnings(&search).is_empty());

@@ -875,6 +875,16 @@ mod fake_syft {
             let err = text(&fake.run(&["sbom", "generate", "project"]).stderr);
             assert_eq!(err.matches("note: Syft leaves out").count(), notes, "{err}");
         }
+        // Of several projects, another one may lack what the SBOM lists.
+        std::fs::write(
+            fake.dir.path("project/package.json"),
+            r#"{"devDependencies": {"tool": "1"}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir(fake.dir.path("project/b")).unwrap();
+        std::fs::write(fake.dir.path("project/b/package-lock.json"), "{}").unwrap();
+        let err = text(&fake.run(&["sbom", "generate", "project"]).stderr);
+        assert!(err.contains("note: Syft leaves out"), "{err}");
     }
 
     /// What the real Syft writes for projects of these kinds.
