@@ -22,6 +22,8 @@ Download `SHA256SUMS` and the archive for your system from *Assets* in the [v0.1
 | Linux, ARM64 | `hullmark-0.1.0-aarch64-unknown-linux-musl.tar.gz` |
 | Windows, x86-64 | `hullmark-0.1.0-x86_64-pc-windows-msvc.zip` |
 
+`unknown` in a file name is part of the usual Rust name for Linux systems.
+
 There are no macOS binaries yet. On macOS, [build from source](#build-from-source).
 
 ### Verify the download
@@ -41,7 +43,7 @@ Select-String hullmark-0.1.0-x86_64-pc-windows-msvc.zip SHA256SUMS
 
 The checksum finds a damaged download. It does not protect against a replaced one, because `SHA256SUMS` comes from the same page as the archive.
 
-To check that our release workflow built the archive from the tag `v0.1.0`, use a recent [GitHub CLI](https://cli.github.com), with the name of your archive:
+To check that our release workflow built the archive from the tag `v0.1.0`, use a recent [GitHub CLI](https://cli.github.com) that is signed in to GitHub, with the name of your archive:
 
 ```sh
 gh attestation verify hullmark-0.1.0-x86_64-unknown-linux-musl.tar.gz --repo hullmark/hullmark --signer-workflow hullmark/hullmark/.github/workflows/release.yml --source-ref refs/tags/v0.1.0

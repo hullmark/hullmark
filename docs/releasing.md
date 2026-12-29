@@ -31,7 +31,7 @@ Get-FileHash hullmark-X.Y.Z-x86_64-pc-windows-msvc.zip -Algorithm SHA256
 
 The checksum finds a damaged download. It does not protect against a replaced one, because `SHA256SUMS` comes from the same page as the archive.
 
-To check the build provenance, use a recent [GitHub CLI](https://cli.github.com). The attestation shows that the file was built by the release workflow of `hullmark/hullmark` from the commit of the tag:
+To check the build provenance, use a recent [GitHub CLI](https://cli.github.com) that is signed in to GitHub. The attestation shows that the file was built by the release workflow of `hullmark/hullmark` from the commit of the tag:
 
 ```sh
 gh attestation verify hullmark-X.Y.Z-x86_64-unknown-linux-musl.tar.gz \
@@ -44,7 +44,7 @@ Without `--source-ref`, an attestation from a manual run on `main` would also pa
 
 ## Making a release
 
-1. On `main`, set `version` under `[workspace.package]` in `Cargo.toml` and the `hullmark-core` version under `[workspace.dependencies]`. Run `cargo update --workspace` to change the versions in `Cargo.lock` too; the builds use `--locked` and fail without it. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, add a new empty `## [Unreleased]` section and update the links at the end of the file. Update *Status* and *Install* in `README.md`: the archives contain this file. Update the version in the install step of `docs/ci.md` and in the example in `docs/configuration.md`. Merge this through a pull request.
+1. On `main`, set `version` under `[workspace.package]` in `Cargo.toml` and the `hullmark-core` version under `[workspace.dependencies]`. Run `cargo update --workspace` to change the versions in `Cargo.lock` too; the builds use `--locked` and fail without it. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, add a new `## [Unreleased]` section with the line "Nothing yet." (a prerelease uses it as its notes and fails if it is empty) and update the links at the end of the file. Update *Status* and *Install* in `README.md`: the archives contain this file. Update the version in the install step of `docs/ci.md` and in the example in `docs/configuration.md`. Merge this through a pull request.
 2. Run the *Release* workflow by hand on `main` (see [Trial run](#trial-run-without-a-release)) and wait until it passes. A failure after the tag is pushed costs the version number.
 3. Tag the merge commit on `main` and push the tag:
 
