@@ -2,26 +2,94 @@
 
 Hullmark is an open-source command-line tool that helps small software and device makers prepare for the EU Cyber Resilience Act (CRA, Regulation (EU) 2024/2847). It is for teams that sell mobile and desktop apps, plugins or IoT devices and have no compliance department.
 
-- [`hullmark sbom`](docs/commands/sbom.md) generates an SBOM (a list of the components in your product) with [Syft](https://github.com/anchore/syft), or summarises a CycloneDX or SPDX JSON file you already have.
-- [`hullmark vulns`](docs/commands/vulns.md) checks those components for known vulnerabilities in [OSV](https://osv.dev) and flags the ones in the [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog.
-- [`hullmark init`](docs/commands/init.md) drafts `SECURITY.md` and `security.txt`.
-- [`hullmark check`](docs/commands/check.md) runs a readiness checklist that supports self-assessment: it asks about your product, checks a few files, and lists the gaps with a reference to the Regulation for each. The report is also written to `CRA-READINESS.md`.
-- [`hullmark deadlines`](docs/commands/deadlines.md) calculates the reporting deadlines of CRA Article 14 (24 hours, 72 hours, final report) from the times you enter.
+- [`hullmark sbom`](https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md) generates an SBOM (a list of the components in your product) with [Syft](https://github.com/anchore/syft), or summarises a CycloneDX or SPDX JSON file you already have.
+- [`hullmark vulns`](https://github.com/hullmark/hullmark/blob/main/docs/commands/vulns.md) checks those components for known vulnerabilities in [OSV](https://osv.dev) and flags the ones in the [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog.
+- [`hullmark init`](https://github.com/hullmark/hullmark/blob/main/docs/commands/init.md) drafts `SECURITY.md` and `security.txt`.
+- [`hullmark check`](https://github.com/hullmark/hullmark/blob/main/docs/commands/check.md) runs a readiness checklist that supports self-assessment: it asks about your product, checks a few files, and lists the gaps with a reference to the Regulation for each. The report is also written to `CRA-READINESS.md`.
+- [`hullmark deadlines`](https://github.com/hullmark/hullmark/blob/main/docs/commands/deadlines.md) calculates the reporting deadlines of CRA Article 14 (24 hours, 72 hours, final report) from the times you enter.
 
-**Status:** early development. There is no release yet, and the command-line interface will change.
+**Status:** early development. Commands, options and output can change before version 1.0; [what stays stable](https://github.com/hullmark/hullmark/blob/main/docs/stability.md) lists what scripts can rely on in 0.1.x.
 
 **Hullmark is a tool, not legal advice and not a certification.** It does not decide whether the CRA applies to you or whether your product meets it.
 
 ## Install
 
-There are no prebuilt binaries yet. Build from source with Rust installed through [rustup](https://rustup.rs), which picks up the toolchain version from `rust-toolchain.toml`:
+Download `SHA256SUMS` and the archive for your system from *Assets* in the [v0.1.0 release](https://github.com/hullmark/hullmark/releases/tag/v0.1.0):
+
+| System | Archive |
+|---|---|
+| Linux, x86-64 | `hullmark-0.1.0-x86_64-unknown-linux-musl.tar.gz` |
+| Linux, ARM64 | `hullmark-0.1.0-aarch64-unknown-linux-musl.tar.gz` |
+| Windows, x86-64 | `hullmark-0.1.0-x86_64-pc-windows-msvc.zip` |
+
+`unknown` in a file name is part of the usual Rust name for Linux systems.
+
+There are no macOS binaries yet. On macOS, [build from source](#build-from-source).
+
+### Verify the download
+
+Check the SHA-256 checksum in the download folder. On Linux, the command prints the name of the archive and `OK`:
 
 ```sh
-git clone https://github.com/hullmark/hullmark
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+On Windows (PowerShell), compare the two hashes. Upper and lower case do not matter:
+
+```powershell
+Get-FileHash hullmark-0.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+Select-String hullmark-0.1.0-x86_64-pc-windows-msvc.zip SHA256SUMS
+```
+
+The checksum finds a damaged download. It does not protect against a replaced one, because `SHA256SUMS` comes from the same page as the archive.
+
+To check that our release workflow built the archive from the tag `v0.1.0`, use a recent [GitHub CLI](https://cli.github.com) that is signed in to GitHub, with the name of your archive:
+
+```sh
+gh attestation verify hullmark-0.1.0-x86_64-unknown-linux-musl.tar.gz --repo hullmark/hullmark --signer-workflow hullmark/hullmark/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
+```
+
+[Releases and verifying downloads](https://github.com/hullmark/hullmark/blob/main/docs/releasing.md#verifying-a-download) explains what this check does and does not show.
+
+### Unpack and run
+
+On Linux, use the name of your archive:
+
+```sh
+tar -xzf hullmark-0.1.0-x86_64-unknown-linux-musl.tar.gz
+sudo install -m 755 hullmark-0.1.0-x86_64-unknown-linux-musl/hullmark /usr/local/bin/
+hullmark --version
+```
+
+On Windows (PowerShell):
+
+```powershell
+Expand-Archive hullmark-0.1.0-x86_64-pc-windows-msvc.zip -DestinationPath .
+.\hullmark-0.1.0-x86_64-pc-windows-msvc\hullmark.exe --version
+```
+
+To run `hullmark` from any folder on Windows, move `hullmark.exe` to a folder in your `PATH`.
+
+The binaries are not signed with a Windows certificate, so Windows may block them. If that happens and you have verified the download, allow only this file:
+
+```powershell
+Unblock-File .\hullmark-0.1.0-x86_64-pc-windows-msvc\hullmark.exe
+```
+
+Do not turn off SmartScreen or Smart App Control for this. If Windows still blocks the file, build from source.
+
+### Build from source
+
+Install Rust through [rustup](https://rustup.rs), which picks up the toolchain version from `rust-toolchain.toml`:
+
+```sh
+git clone --branch v0.1.0 https://github.com/hullmark/hullmark
 cd hullmark
 cargo install --locked --path crates/cli
 hullmark --version
 ```
+
+### Syft
 
 To generate SBOMs, also [install Syft](https://github.com/anchore/syft#installation). Hullmark never downloads it.
 
@@ -38,7 +106,7 @@ hullmark check
 
 Without Syft, skip the first command and pass an SBOM you already have to `hullmark vulns`.
 
-Syft reads most dependencies from lock files. An Android project without `gradle.lockfile`, for example, gives an SBOM without the app's libraries; Hullmark warns about this, and about Electron, which Syft leaves out if it is a development dependency. See [What the SBOM may miss](docs/commands/sbom.md#what-the-sbom-may-miss).
+Syft reads most dependencies from lock files. An Android project without `gradle.lockfile`, for example, gives an SBOM without the app's libraries; Hullmark warns about this, and about Electron, which Syft leaves out if it is a development dependency. See [What the SBOM may miss](https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md#what-the-sbom-may-miss).
 
 `init` never replaces existing files unless you pass `--force`. Its drafts contain `[REPLACE: ...]` placeholders: fill them in and review every line before you publish.
 
@@ -64,7 +132,7 @@ GHSA-jfh8-c2jp-5v3q: Remote code injection in Log4j
 Summary: 29 OSV records (aliases not merged) affect 7 of 8 checked components: 3 critical, 11 high, 8 medium, 0 low, 0 none, 7 unknown severity; 2 known exploited (CISA KEV).
 ```
 
-`vulns` can also write JSON, Markdown and SARIF, and `--fail-on` makes a CI job fail on what it finds. See [Using Hullmark in CI](docs/ci.md).
+`vulns` can also write JSON, Markdown and SARIF, and `--fail-on` makes a CI job fail on what it finds. See [Using Hullmark in CI](https://github.com/hullmark/hullmark/blob/main/docs/ci.md).
 
 ## What leaves your machine
 
@@ -74,7 +142,7 @@ Hullmark has no account, telemetry or update checks, and it does not upload your
 - `vulns` downloads the public KEV catalog from CISA. The request says nothing about your project.
 - `--offline` turns requests off. `vulns` then uses only responses cached by an earlier run. It stops with an error if OSV data is missing; if only the KEV catalog is missing, it shows the results without KEV flags, with a warning.
 
-Syft has network features of its own. [Privacy and network use](docs/privacy.md) covers them, the cache and proxies.
+Syft has network features of its own. [Privacy and network use](https://github.com/hullmark/hullmark/blob/main/docs/privacy.md) covers them, the cache and proxies.
 
 ## When to use another tool
 
@@ -92,21 +160,21 @@ Hullmark puts an SBOM summary, a vulnerability check, security policy drafts and
 
 ## Roadmap
 
-- Prebuilt binaries for Linux, macOS and Windows.
+- Prebuilt binaries for macOS.
 - A GitHub Action.
 - A checker that runs in the browser.
 
 ## Documentation
 
-- [CRA FAQ](docs/cra-faq.md): short answers for small makers, with references to the Regulation.
-- [Using Hullmark in CI](docs/ci.md): SBOMs, vulnerability checks, the readiness checklist, GitHub code scanning and caching.
-- [Releases and verifying downloads](docs/releasing.md): what a release contains and how to check checksums and build provenance.
-- Commands: [`sbom`](docs/commands/sbom.md), [`vulns`](docs/commands/vulns.md), [`init`](docs/commands/init.md), [`check`](docs/commands/check.md), [`deadlines`](docs/commands/deadlines.md).
-- Reference: [exit codes](docs/exit-codes.md), [configuration](docs/configuration.md), [privacy and network use](docs/privacy.md), [what stays stable](docs/stability.md).
+- [CRA FAQ](https://github.com/hullmark/hullmark/blob/main/docs/cra-faq.md): short answers for small makers, with references to the Regulation.
+- [Using Hullmark in CI](https://github.com/hullmark/hullmark/blob/main/docs/ci.md): SBOMs, vulnerability checks, the readiness checklist, GitHub code scanning and caching.
+- [Releases and verifying downloads](https://github.com/hullmark/hullmark/blob/main/docs/releasing.md): what a release contains and how to check checksums and build provenance.
+- Commands: [`sbom`](https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md), [`vulns`](https://github.com/hullmark/hullmark/blob/main/docs/commands/vulns.md), [`init`](https://github.com/hullmark/hullmark/blob/main/docs/commands/init.md), [`check`](https://github.com/hullmark/hullmark/blob/main/docs/commands/check.md), [`deadlines`](https://github.com/hullmark/hullmark/blob/main/docs/commands/deadlines.md).
+- Reference: [exit codes](https://github.com/hullmark/hullmark/blob/main/docs/exit-codes.md), [configuration](https://github.com/hullmark/hullmark/blob/main/docs/configuration.md), [privacy and network use](https://github.com/hullmark/hullmark/blob/main/docs/privacy.md), [what stays stable](https://github.com/hullmark/hullmark/blob/main/docs/stability.md).
 
 ## Contributing
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, follow [SECURITY.md](SECURITY.md).
+Issues and pull requests are welcome; see [CONTRIBUTING.md](https://github.com/hullmark/hullmark/blob/main/CONTRIBUTING.md). To report a vulnerability, follow [SECURITY.md](https://github.com/hullmark/hullmark/blob/main/SECURITY.md).
 
 ## License
 
