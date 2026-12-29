@@ -236,6 +236,13 @@ fn tables_show_few_aliases() {
         "CVE\\-2021\\-44228, CVE\\-2020\\-1 \\+2",
     );
     assert_eq!(alias_cells(&many), expected);
+    // Also if the record writes that ID in lower case.
+    let lower = ["CVE-2020-1", "CVE-2020-2", "cve-2021-44228"];
+    let expected = cells(
+        "cve-2021-44228, CVE-2020-1 +1",
+        "cve\\-2021\\-44228, CVE\\-2020\\-1 \\+1",
+    );
+    assert_eq!(alias_cells(&lower), expected);
     let two = cells("CVE-2020-1, CVE-2020-2", "CVE\\-2020\\-1, CVE\\-2020\\-2");
     assert_eq!(alias_cells(&many[..2]), two);
     // Without a CVE ID, the first alias.

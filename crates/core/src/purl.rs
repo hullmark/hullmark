@@ -992,6 +992,8 @@ mod type_tests {
                 "pkg:CocoaPods/GoogleUtilities%2FNSData%2Bzlib%2Fa@7.5.2",
                 "pkg:cocoapods/GoogleUtilities@7.5.2#NSData%2Bzlib/a",
             ),
+            // An empty subpath is no subpath.
+            ("pkg:cocoapods/a%2Fb@1.0#", "pkg:cocoapods/a@1.0#b"),
         ] {
             let purl = Purl::parse(input).unwrap();
             assert_eq!(purl.to_string(), canonical);
