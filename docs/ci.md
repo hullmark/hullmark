@@ -6,8 +6,31 @@ Hullmark is a tool, not legal advice. Its output helps you prepare and supports 
 
 ## Install the tools
 
-- **Hullmark:** nothing is released yet. Until the first release, build it from source as described in the [README](../README.md#install) and make the binary available to your job. This page will show an install step once release binaries exist.
+- **Hullmark:** install a pinned release and check its SHA-256 before it runs, as in the [step below](#install-hullmark-in-github-actions).
 - **Syft** (only for `sbom generate`): install a pinned version as described in [Syft's installation guide](https://github.com/anchore/syft#installation). Hullmark never downloads Syft; it looks for `syft` in the absolute directories of `PATH`. If you create the SBOM with another tool, you only need Hullmark for `sbom inspect` and `vulns`.
+
+### Install Hullmark in GitHub Actions
+
+This step is for Linux x86-64 runners:
+
+```yaml
+      - name: Install Hullmark
+        env:
+          HULLMARK_VERSION: "0.1.0"
+          HULLMARK_SHA256: "REPLACE_WITH_SHA256"
+        run: |
+          name="hullmark-$HULLMARK_VERSION-x86_64-unknown-linux-musl"
+          dir=$(mktemp -d "$RUNNER_TEMP/hullmark.XXXXXX")
+          cd "$dir"
+          curl --proto '=https' --proto-redir '=https' -fsSL -o "$name.tar.gz" "https://github.com/hullmark/hullmark/releases/download/v$HULLMARK_VERSION/$name.tar.gz"
+          echo "$HULLMARK_SHA256  $name.tar.gz" | sha256sum -c -
+          tar -xzf "$name.tar.gz"
+          echo "$dir/$name" >> "$GITHUB_PATH"
+```
+
+To get the value for `HULLMARK_SHA256`, download the archive once on your machine, [verify it](../README.md#verify-the-download) including its attestation, and copy its hash from `SHA256SUMS`. If the job later downloads a different file, it stops before unpacking it. When you update the version, update the hash too.
+
+For Linux ARM64 runners, use the `aarch64-unknown-linux-musl` archive and its hash.
 
 ## Create and summarise an SBOM
 

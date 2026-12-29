@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-29
+
 First release. Hullmark helps small software and device makers prepare for the EU Cyber Resilience Act (CRA, Regulation (EU) 2024/2847). It is a tool, not legal advice and not a certification.
 
 ### Added
@@ -31,3 +33,6 @@ First release. Hullmark helps small software and device makers prepare for the E
 - `--quiet` hides notes and progress in every command, but not warnings and errors.
 - Binaries for Linux (x86_64, aarch64) and Windows (x86_64); there are no macOS binaries yet, build from source there. Each comes with a CycloneDX SBOM, plus SHA-256 checksums and GitHub build provenance attestations. The archives include the licenses of third-party code in `THIRD-PARTY-LICENSES.txt`. `docs/releasing.md` shows how to verify a download.
 - Guides: a CRA FAQ for small makers (`docs/cra-faq.md`) and using Hullmark in CI (`docs/ci.md`). `docs/stability.md` lists what stays stable in 0.1.x.
+
+[Unreleased]: https://github.com/hullmark/hullmark/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hullmark/hullmark/releases/tag/v0.1.0
