@@ -26,7 +26,7 @@ Redirects are never followed: a redirect response is reported as an error, so a 
    - Names are sent the way OSV has them: the Go module `std` as `stdlib`, versions of the Go standard library such as `go1.22.5` or `1.22.5 (vendor text)` as `1.22.5`, and Swift names without `.git` at the end.
    - A Go module whose name has capitals, and a Swift package on `github.com` whose name has capitals, are asked for twice: as they are and in lowercase.
    - When OSV has more results for a package, the same query is sent again with the `page_token` that OSV returned.
-   - When OSV rejects a package URL, the request is repeated without it, for up to 25 package URLs per lookup.
+   - When OSV rejects a package URL, the request is repeated without it, up to 25 times per lookup. A name that is asked for twice can count twice.
 2. `GET https://api.osv.dev/v1/vulns/<id>` for each vulnerability ID that OSV returned, with up to 8 requests at a time. These requests contain nothing from your SBOM except what the IDs themselves reveal.
 
 This means OSV learns the name and version of every package in your SBOM that has a usable package URL, including the parts of the product in CycloneDX `metadata.component.components`, internal or private packages (for example a company library published to a private registry, whose name may reveal a project or a customer) and the product itself if the SBOM lists it as a component without identifying it exactly (see below). If package names are confidential, remove those components from the SBOM before the lookup.
