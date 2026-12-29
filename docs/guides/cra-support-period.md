@@ -6,7 +6,7 @@ date: 2026-12-29
 
 # How long must I provide security updates? Choosing a support period
 
-This guide helps you prepare. It is [not legal advice](#sources).
+This guide helps you prepare. It is not legal advice and not a certification.
 
 ## Short answer
 
