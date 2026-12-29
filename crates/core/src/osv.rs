@@ -139,8 +139,10 @@ pub struct LookedUp {
     /// The purl from the SBOM: canonical, without qualifiers and subpath. If
     /// its version can hold a path, the purl that was sent.
     pub purl: String,
-    /// What OSV was asked about: usually only [`LookedUp::purl`], but OSV
-    /// names the Go standard library and some Swift packages differently.
+    /// What OSV was asked about, as package URLs: usually only
+    /// [`LookedUp::purl`], but OSV names the Go standard library and some
+    /// Swift packages differently, and Go and Swift names with capitals can
+    /// be asked for in lowercase too.
     pub queries: Vec<String>,
     /// Indices of the components with this purl, sorted.
     pub components: Vec<usize>,

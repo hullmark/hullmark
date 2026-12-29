@@ -57,6 +57,25 @@ fn read_json(path: &Path) -> Value {
     serde_json::from_slice(&read(path)).unwrap()
 }
 
+/// The purl a query of a `querybatch` request asks about, in canonical form.
+/// Go modules are asked for by name; the recording may have their purls, for
+/// which OSV gives the same answer if the name has no capitals.
+// Test helper: an unexpected query must fail the calling test.
+#[allow(clippy::unwrap_used)]
+fn purl_of(query: &Value) -> String {
+    let package = &query["package"];
+    if let Some(purl) = package["purl"].as_str() {
+        return Purl::parse(purl).unwrap().to_string();
+    }
+    assert_eq!(package["ecosystem"], "Go");
+    let name = package["name"].as_str().unwrap();
+    assert_eq!(name, name.to_lowercase());
+    let (namespace, name) = name.rsplit_once('/').unwrap();
+    let version = query["version"].as_str();
+    let purl = Purl::new("golang", Some(namespace), name, version, [], None);
+    purl.unwrap().to_string()
+}
+
 /// Serves `querybatch` from the recorded results per purl, whatever the
 /// order and batching of the queries, and records from the `vulns`
 /// directory (404 for unknown IDs).
@@ -77,11 +96,7 @@ impl Recorded {
         let results = response["results"].as_array().unwrap();
         assert_eq!(queries.len(), results.len(), "{project}: recording");
         let results = (queries.iter().zip(results))
-            .map(|(q, r)| {
-                let purl = q["package"]["purl"].as_str().unwrap();
-                // Compare in canonical form, as the client sends it.
-                (Purl::parse(purl).unwrap().to_string(), r.clone())
-            })
+            .map(|(q, r)| (purl_of(q), r.clone()))
             .collect();
         Self {
             results,
@@ -112,9 +127,9 @@ impl Transport for Recorded {
             let mut results = Vec::new();
             for query in body["queries"].as_array().unwrap() {
                 assert!(query.get("page_token").is_none(), "no paged recordings");
-                let purl = query["package"]["purl"].as_str().unwrap();
-                self.queried.lock().unwrap().insert(purl.to_owned());
-                let result = (self.results.get(purl)).unwrap_or_else(|| {
+                let purl = purl_of(query);
+                self.queried.lock().unwrap().insert(purl.clone());
+                let result = (self.results.get(&purl)).unwrap_or_else(|| {
                     panic!("{purl} was not recorded; run tests/golden/update.py")
                 });
                 results.push(result.clone());

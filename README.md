@@ -70,7 +70,7 @@ Summary: 29 OSV records (aliases not merged) affect 7 of 8 checked components: 3
 
 Hullmark has no account, telemetry or update checks, and it does not upload your files.
 
-- `vulns` sends the package URLs (type, name and version) of your components to OSV. That includes internal packages listed in the SBOM.
+- `vulns` sends the type, name and version of your components, mostly as package URLs, to OSV. That includes internal packages listed in the SBOM.
 - `vulns` downloads the public KEV catalog from CISA. The request says nothing about your project.
 - `--offline` turns requests off. `vulns` then uses only responses cached by an earlier run. It stops with an error if OSV data is missing; if only the KEV catalog is missing, it shows the results without KEV flags, with a warning.
 

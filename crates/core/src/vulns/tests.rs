@@ -428,6 +428,27 @@ fn nuget_names_match_without_case() {
     assert!(r.findings[1].fixed_versions.is_empty());
 }
 
+#[test]
+fn cargo_names_match_in_any_spelling() {
+    let json = r#"{"id":"X-1","affected":[{"package":{"ecosystem":"crates.io","name":"lock_api",
+        "purl":"pkg:cargo/lock_api"},
+        "severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}],
+        "ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"0.4.2"}]}]}]}"#;
+    let same = [
+        "pkg:cargo/Lock-API@0.4.1",
+        "pkg:cargo/lock-api@0.4.1",
+        "pkg:cargo/lock_api@0.4.1",
+    ];
+    let r = report_on(&[json], &same, Kev::Unavailable("x"));
+    assert_eq!(r.findings.len(), 3);
+    for finding in &r.findings {
+        assert_eq!(finding.fixed_versions, ["0.4.2"], "{}", finding.purl);
+        assert_eq!(finding.severity.level, Level::Critical, "{}", finding.purl);
+    }
+    let r = report_on(&[json], &["pkg:cargo/lockapi@0.4.1"], Kev::Unavailable("x"));
+    assert!(r.findings[0].fixed_versions.is_empty());
+}
+
 /// The fields SARIF 2.1.0 requires, and those GitHub code scanning uses,
 /// with their types (sections 3.13 to 3.27 of the specification).
 #[test]

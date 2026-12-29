@@ -784,7 +784,8 @@ fn unversioned(purl: &str) -> &str {
 
 /// Whether `package` from an OSV record is the package of `purl`: the
 /// same purl without version, or the same OSV ecosystem and name (PyPI
-/// names compared in normalised form, NuGet names without regard to case).
+/// names compared in normalised form, NuGet names without regard to case,
+/// Cargo names without regard to case and with `-` equal to `_`).
 fn same_package(package: &osv::Package, purl: &str) -> bool {
     if package
         .purl
@@ -810,6 +811,11 @@ fn same_package(package: &osv::Package, purl: &str) -> bool {
     }
     if ecosystem == Ecosystem::PyPI {
         let norm = |s: &str| s.to_ascii_lowercase().replace(['_', '.'], "-");
+        return norm(&name) == norm(&package.name);
+    }
+    if ecosystem == Ecosystem::Cargo {
+        // crates.io has only one crate for all these spellings.
+        let norm = |s: &str| s.to_ascii_lowercase().replace('-', "_");
         return norm(&name) == norm(&package.name);
     }
     name == package.name
