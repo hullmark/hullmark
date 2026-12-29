@@ -11,7 +11,7 @@ Hullmark checks every URL before it sends anything. Requests that Syft makes are
 | Host | Service | What is sent |
 |---|---|---|
 | `api.osv.dev` | [OSV](https://osv.dev) vulnerability database | Package URLs (purls) of the components in your SBOM, and the IDs of the vulnerabilities OSV reports for them. See [What is sent to OSV](#what-is-sent-to-osv). |
-| `www.cisa.gov` | [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog | Nothing about you or your project: a plain `GET` for the public catalog file, `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, with no query string, cookies or body. The same file is downloaded whatever you check, at most once a day with the cache. |
+| `www.cisa.gov` | [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV) catalog | Nothing about you or your project: a plain `GET` for the public catalog file, `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, with no query string, cookies or body. The same file is downloaded whatever you check, normally at most once a day with the cache. |
 | `api.github.com` | GitHub REST API | Allowed for a planned feature; no command sends requests to it yet. This page will say what is sent before any command does. |
 
 Any other host, plain `http://`, another port, or a URL with user information is refused with an error before a connection is opened. If a host is added, this page will list it.
@@ -37,12 +37,12 @@ Also not sent: components without a package URL or without a version in it (the 
 
 SBOM tools can write local paths and repository addresses into package URLs. Syft does so for a Swift package in a local directory (`pkg:swift/Users/name/lib@1.0.0`) and for npm packages installed from a path or a URL, which can contain a password. Hullmark does not send a package URL if:
 
-- the namespace, the name or the version contains a character other than ASCII letters and digits (in NuGet names, letters and digits of any alphabet), `.`, `-`, `_`, `+`, `~` and `!` (apart from the `/` between the parts of a namespace and the `@` of an npm scope), the version does not start with a letter or digit (for Maven, `.` or `-` may come first), or one of them is longer than 1,000 characters;
+- the namespace, the name or the version contains a character other than ASCII letters and digits (in NuGet names, letters and digits of any alphabet), `.`, `-`, `_`, `+`, `~` and `!` (apart from the `/` between the parts of a namespace and the `@` of an npm scope), the version does not start with a letter or digit (for Maven, `.` or `-` may come first), or the version, or the namespace and name together, is longer than 1,000 bytes;
 - it is a Swift or Go package and its name does not start with a host name with a domain, such as `github.com`. IP addresses do not count. The Go standard library and toolchain are sent;
 - it is an npm package with a namespace that is not a scope (`@name`), such as the directory of a workspace package (`packages/ui`);
 - it has more parts before the name than its type allows: none for Cargo, NuGet, PyPI, Pub and RubyGems, at most one for Composer, Hex and Maven.
 
-These rules look only at the form of a package URL, so they cannot recognise every path or private name. For example, `pkg:maven/libs/foo@1.0` is sent even if `libs` is a directory. The name of an internal server (`pkg:swift/git.corp.example/team/lib@1.0.0`), or a network path or directory whose first part has a dot (`pkg:golang/john.doe/projects/lib@v1.0.0`), looks like a public host and is sent too. An SBOM tool can also take a package name from a file or directory: Syft names a JAR file without metadata after the file, so `customer-plan-1.0.jar` is sent as `pkg:maven/customer-plan/customer-plan@1.0`.
+These rules look only at the form of a package URL, so they cannot recognise every path, private name or token. For example, `pkg:maven/libs/foo@1.0` is sent even if `libs` is a directory. A token made only of letters, digits and characters such as `-` and `_` looks like a name or a version and is sent too. The name of an internal server (`pkg:swift/git.corp.example/team/lib@1.0.0`), or a network path or directory whose first part has a dot (`pkg:golang/john.doe/projects/lib@v1.0.0`), looks like a public host and is sent too. An SBOM tool can also take a package name from a file or directory: Syft names a JAR file without metadata after the file, so `customer-plan-1.0.jar` is sent as `pkg:maven/customer-plan/customer-plan@1.0`.
 
 A lookup starts no new request after 15 minutes; a request that is running may take up to 3 more minutes (see [Connections](#connections)).
 
@@ -104,7 +104,7 @@ For OSV, the cache key of a `querybatch` request is the hash of its body, that i
 
 ## Offline mode
 
-With `--offline` (or `offline = true` in `hullmark.toml`), Hullmark sends no request at all and uses only the cache. A command that uses cached data in offline mode prints a warning with the age of the data and where offline mode and the cache directory came from, for example `warning: using cached data from api.osv.dev that is 30 hours old (offline mode from hullmark.toml; cache directory from --cache-dir)`; data of any age is used. If OSV data is missing from the cache, the command stops with an error (exit code 3) instead of silently reporting fewer results. Without a cached KEV catalog, `vulns` shows the results without KEV flags, with a warning. Offline mode does not create the cache directory.
+With `--offline` (or `offline = true` in `hullmark.toml`), Hullmark sends no request at all and uses only the cache. A command that uses cached data in offline mode prints the age of the data and where offline mode and the cache directory came from, for example `warning: using cached data from api.osv.dev that is 30 hours old (offline mode from hullmark.toml; cache directory from --cache-dir)`. If the data is less than 24 hours old, this is a note instead of a warning, and `--quiet` hides it. Data of any age is used. If OSV data is missing from the cache, the command stops with an error (exit code 3) instead of silently reporting fewer results. Without a cached KEV catalog, `vulns` shows the results without KEV flags, with a warning. Offline mode does not create the cache directory.
 
 ## Vulnerability data
 

@@ -507,6 +507,13 @@ fn cache_warnings_show_age_and_sources_offline_only() {
         expired: false,
         source: CacheSource::Flag,
     };
+    let offline = Some(OfflineSource::Flag);
+    assert_eq!(
+        cache_warnings("api.osv.dev", &fetched(fresh, None), offline),
+        [
+            "using recent cached data from api.osv.dev that is 60 minutes old (offline mode from --offline; cache directory from --cache-dir)"
+        ]
+    );
     assert!(cache_warnings("api.osv.dev", &fetched(fresh, None), None).is_empty());
     let network = fetched(Origin::Network, None);
     assert!(cache_warnings("api.osv.dev", &network, Some(OfflineSource::Flag)).is_empty());

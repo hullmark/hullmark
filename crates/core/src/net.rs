@@ -259,13 +259,18 @@ pub enum OfflineSource {
 /// How a warning about [`Fetched::cache_error`] starts.
 pub const CACHE_PROBLEM: &str = "could not use or update the cache: ";
 
+/// How the text about cached data starts that a run online would use too,
+/// because it has not expired. Show it as a note, not as a warning.
+pub const RECENT_CACHE: &str = "using recent cached data from ";
+
 /// Warnings to show for a response from [`Client::get`], escaped for the
 /// terminal and without a `warning:` prefix:
 /// - in offline mode (`offline` is where it was turned on) with cached
 ///   data, its age and where offline mode and the cache directory came
 ///   from, for example `using cached data from api.osv.dev that is 30
 ///   hours old (offline mode from --offline; cache directory from
-///   --cache-dir)`;
+///   --cache-dir)`. It starts with [`RECENT_CACHE`] if the data has not
+///   expired;
 /// - a [`Fetched::cache_error`].
 ///
 /// Cached data outside offline mode is fresh and from a trusted directory,
@@ -276,7 +281,15 @@ pub fn cache_warnings(
     offline: Option<OfflineSource>,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
-    if let (Some(mode), Origin::Cache { age, source, .. }) = (offline, fetched.origin) {
+    if let (
+        Some(mode),
+        Origin::Cache {
+            age,
+            expired,
+            source,
+        },
+    ) = (offline, fetched.origin)
+    {
         let mode = match mode {
             OfflineSource::Flag => "--offline",
             OfflineSource::ConfigFile => "hullmark.toml",
@@ -285,8 +298,13 @@ pub fn cache_warnings(
             CacheSource::Flag => "--cache-dir",
             CacheSource::System => "the system default",
         };
+        let start = if expired {
+            "using cached data from "
+        } else {
+            RECENT_CACHE
+        };
         warnings.push(format!(
-            "using cached data from {} that is {} old (offline mode from {mode}; cache directory from {source})",
+            "{start}{} that is {} old (offline mode from {mode}; cache directory from {source})",
             escape_for_terminal(host),
             format_age(age)
         ));

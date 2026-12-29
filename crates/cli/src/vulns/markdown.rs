@@ -6,8 +6,8 @@ use hullmark_core::vulns::VulnReport;
 use hullmark_core::{escape_for_markdown, escape_for_markdown_prose};
 
 use super::{
-    NotCheckedGroup, count_suffix, id_cell, kev_cell, more, names_and_versions, not_checked_groups,
-    severity_cell,
+    NotCheckedGroup, aliases, count_suffix, id_cell, kev_cell, more, names_and_versions,
+    not_checked_groups, severity_cell,
 };
 
 /// The report as Markdown. Every text is escaped with
@@ -43,6 +43,7 @@ pub(super) fn markdown(report: &VulnReport) -> String {
         out.push_str("|---|---|---|---|---|---|---|\n");
         for m in &report.findings {
             let (names, versions) = names_and_versions(m);
+            let (aliases, more_aliases) = aliases(m);
             let join = |items: Vec<&str>| {
                 let items: Vec<String> = items.into_iter().map(md).collect();
                 if items.is_empty() {
@@ -58,10 +59,11 @@ pub(super) fn markdown(report: &VulnReport) -> String {
             );
             let _ = writeln!(
                 out,
-                "| {} | {} | {link} | {} | {} | {} | {} |",
+                "| {} | {} | {link} | {}{} | {} | {} | {} |",
                 join(names),
                 join(versions.iter().map(String::as_str).collect()),
-                join(m.aliases.iter().map(String::as_str).collect()),
+                join(aliases),
+                md(&more_aliases),
                 md(&severity_cell(m)),
                 kev_cell(m).replace('?', "\\?"),
                 join(m.fixed_versions.iter().map(String::as_str).collect()),

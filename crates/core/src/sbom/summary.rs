@@ -38,6 +38,8 @@ pub struct Summary {
     pub without_license: Examples,
     /// Number of direct dependencies, or `None` if the SBOM does not say.
     pub direct_dependencies: Option<usize>,
+    /// Whether that number is an estimate (see [`Sbom::direct_estimated`]).
+    pub direct_dependencies_estimated: bool,
     /// Problems found while reading the SBOM (already escaped for a
     /// terminal).
     pub warnings: Vec<String>,
@@ -120,6 +122,7 @@ impl Summary {
             without_version,
             without_license,
             direct_dependencies: direct,
+            direct_dependencies_estimated: sbom.direct_estimated,
             warnings: warnings.iter().map(|w| w.message().to_owned()).collect(),
         }
     }
@@ -152,13 +155,13 @@ mod tests {
     fn counts_and_examples() {
         let mut sbom = Sbom {
             format: Some(SbomFormat::Spdx("2.3")),
-            product: None,
             components: vec![
                 component("", Some("pkg:npm/a@1"), Some(true)),
                 component("", Some("pkg:npm/b"), Some(false)),
                 component("", Some("pkg:cargo/c@1"), None),
                 component("d", None, None),
             ],
+            ..Sbom::default()
         };
         sbom.components[0].licenses.push("MIT".to_owned());
         sbom.sort();
@@ -183,11 +186,10 @@ mod tests {
     #[test]
     fn direct_unknown_and_examples_bounded() {
         let sbom = Sbom {
-            format: None,
-            product: None,
             components: (0..25)
                 .map(|i| Component::new(format!("c{i:02}")))
                 .collect(),
+            ..Sbom::default()
         };
         let s = Summary::new(&sbom, &[]);
         assert_eq!(s.direct_dependencies, None);
@@ -198,11 +200,10 @@ mod tests {
     #[test]
     fn json_escapes_invisible_characters() {
         let sbom = Sbom {
-            format: None,
-            product: None,
             components: vec![Component::new(
                 "a\u{1b}[2J\u{9b}\u{202e}\u{e0001}\n::error::x ##[add-mask]s",
             )],
+            ..Sbom::default()
         };
         let json = Summary::new(&sbom, &[]).to_json();
         assert!(!json.chars().any(|c| c.is_control() && c != '\n'), "{json}");

@@ -243,6 +243,15 @@ fn syft_directory_sboms_mark_declared_dependencies() {
     for bytes in [fixture!("npm.cdx-1.6.json"), fixture!("npm.spdx.json")] {
         assert_direct(bytes, &NPM_DIRECT);
     }
+    // An estimate, unlike what the root of the SBOM declares.
+    for (bytes, estimated) in [
+        (fixture!("npm.cdx-1.6.json"), true),
+        (fixture!("npm.spdx.json"), true),
+        (fixture!("go.cdx-1.6.json"), false),
+        (fixture!("handwritten/app.cdx.json"), false),
+    ] {
+        assert_eq!(parse(bytes).unwrap().0.direct_estimated, estimated);
+    }
     // Syft writes no graph for go.mod and requirements.txt.
     for bytes in [
         fixture!("go.cdx-1.6.json"),

@@ -36,6 +36,10 @@ pub struct Sbom {
     /// component list (CycloneDX `metadata.component`). In SPDX it is one of
     /// `components` instead: see [`Component::is_product`].
     pub product: Option<Product>,
+    /// Whether [`Component::direct`] was inferred from the dependency graph
+    /// between the components, because the SBOM does not say what the
+    /// product depends on. It can then be wrong.
+    pub direct_estimated: bool,
 }
 
 /// The product an SBOM describes. Values come from the SBOM and are
@@ -577,9 +581,8 @@ mod tests {
         b.licenses = vec!["MIT".into(), "Apache-2.0".into(), "MIT".into()];
         b.hashes = vec![hash("2"), hash("1")];
         let mut sbom = Sbom {
-            format: None,
             components: vec![b, Component::new("a")],
-            product: None,
+            ..Sbom::default()
         };
         sbom.sort();
         let names: Vec<&str> = sbom.components.iter().map(|c| c.name.as_str()).collect();
