@@ -93,9 +93,13 @@ fn format_name(summary: &Summary) -> String {
 }
 
 fn direct(summary: &Summary) -> String {
-    summary
-        .direct_dependencies
-        .map_or_else(|| "unknown".to_owned(), |n| n.to_string())
+    match summary.direct_dependencies {
+        Some(n) if summary.direct_dependencies_estimated => {
+            format!("{n} (estimated from the dependency graph)")
+        }
+        Some(n) => n.to_string(),
+        None => "unknown".to_owned(),
+    }
 }
 
 /// The key figures. Values are counts or names we choose; nothing from

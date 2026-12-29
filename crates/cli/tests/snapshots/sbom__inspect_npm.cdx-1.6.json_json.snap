@@ -26,5 +26,6 @@ expression: "inspect(&fixture(name), format)"
     "names": []
   },
   "direct_dependencies": 2,
+  "direct_dependencies_estimated": true,
   "warnings": []
 }

@@ -144,7 +144,7 @@ Reads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) SBOM and prints:
 - the number of components, and how many there are per ecosystem (package URL type), most common first (see below);
 - components without a package URL or without a version: the count and the first 10 names. `UNKNOWN`, which Syft writes when it finds no version, counts as no version;
 - the number of components without any license (often high for an SBOM from Syft, since most lock files contain no licenses);
-- the number of direct dependencies, or `unknown` if the SBOM does not say (see below);
+- the number of direct dependencies, or `unknown` if the SBOM does not say. A number that Hullmark inferred is marked as estimated (see below);
 - warnings found while reading the SBOM, such as components that were skipped because they have neither a name nor a valid package URL.
 
 In SPDX, the product itself is one of the packages and counts as a component. In CycloneDX it counts only if `components` lists it too. The parts of a CycloneDX product (`metadata.component.components`) count as components too, except those with the product's own package URL and version, as cargo-cyclonedx writes for binaries and libraries. A component listed twice counts twice: for example in both `metadata.component.components` and `components`, or, in an SBOM from Syft, a package found in two lock files.
@@ -159,7 +159,7 @@ Direct dependencies are the ones the SBOM's subject declares: the dependencies o
 
 For any other subject (a package, application, container, firmware or device) nothing is inferred. If it has no dependencies in the graph, the number is `unknown`; this includes a CycloneDX entry with an empty `dependsOn` list. An SPDX `DEPENDS_ON NONE` relationship of the subject, on the other hand, says that there are none, and the number is `0`.
 
-This is a heuristic, not information from the SBOM. If the graph is incomplete, a transitive dependency whose parents are missing is taken for a project and what it depends on is counted as direct. Syft writes no graph for some project types, such as `go.mod`, `gradle.lockfile`, `Package.resolved` and `requirements.txt`; there the number stays `unknown`.
+This is a heuristic, not information from the SBOM, and the number can be wrong. The table and Markdown show it as `4 (estimated from the dependency graph)`, and JSON has `direct_dependencies_estimated` set to `true`. If the graph is incomplete, a transitive dependency whose parents are missing is taken for a project and what it depends on is counted as direct. The same happens if the project itself is not a component, as in an SBOM made from only a `poetry.lock`: each package that no other package needs is taken for a project. Syft writes no graph for some project types, such as `go.mod`, `gradle.lockfile`, `Package.resolved` and `requirements.txt`; there the number stays `unknown`.
 
 `FILE` must be a regular file; directories, FIFOs and devices are rejected. Files larger than `--max-size` (default 50 MiB) are rejected; the other [safety limits](../exit-codes.md#sboms-that-are-rejected) stay in force.
 
@@ -189,7 +189,7 @@ Components without a package URL:
 
 ### JSON
 
-The JSON output has a `schema_version` (currently `1`). It changes when a field is removed or changes meaning; new fields may be added without a change. `ecosystem` is `null` for components without a package URL, and `direct_dependencies` is `null` when unknown. `without_purl`, `without_version` and `without_license` have the number of components in `count` and at most 10 of their names in `names`. Control and invisible characters in names, and the `[` of CI service messages, are written as `\uXXXX` escapes.
+The JSON output has a `schema_version` (currently `1`). It changes when a field is removed or changes meaning; new fields may be added without a change. `ecosystem` is `null` for components without a package URL, and `direct_dependencies` is `null` when unknown. `direct_dependencies_estimated` is `true` if that number was inferred from the dependency graph. `without_purl`, `without_version` and `without_license` have the number of components in `count` and at most 10 of their names in `names`. Control and invisible characters in names, and the `[` of CI service messages, are written as `\uXXXX` escapes.
 
 ```console
 $ hullmark --format json sbom inspect app.spdx.json
@@ -226,6 +226,7 @@ $ hullmark --format json sbom inspect app.spdx.json
     ]
   },
   "direct_dependencies": 2,
+  "direct_dependencies_estimated": false,
   "warnings": []
 }
 ```
