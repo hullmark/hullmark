@@ -201,14 +201,16 @@ impl Sbom {
     /// one or a project of its own: Syft lists an npm project itself like its
     /// dependencies, for example. Dart projects are marked ([`Origin`]), so
     /// any other Dart package is a dependency. So is any other npm package
-    /// after [`Sbom::mark_npm_packages`] has marked one.
+    /// after [`Sbom::mark_npm_packages`] has marked one. Syft never lists the
+    /// project of a `Podfile`, and only the project of a `vcpkg.json`, which
+    /// has no lock file to look for.
     pub fn may_list_only_the_product(&self) -> bool {
         let mut packages = (self.components.iter()).filter(|c| self.may_be_dependency(c));
         let only = packages.next().filter(|_| packages.next().is_none());
         let is_told_apart = |c: &Component| match c.ecosystem {
-            Ecosystem::Pub => true,
+            Ecosystem::Pub | Ecosystem::CocoaPods => true,
             Ecosystem::Npm => (self.components.iter()).any(|c| c.origin == Origin::NpmPackage),
-            _ => false,
+            _ => c.purl.as_ref().is_some_and(|purl| purl.ty() == "vcpkg"),
         };
         self.of_directory && only.is_some_and(|c| c.purl.is_some() && !is_told_apart(c))
     }

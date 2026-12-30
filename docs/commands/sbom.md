@@ -67,20 +67,36 @@ wrote 1 component to sbom.json
 | Composer: `composer.json` | `composer.lock` |
 | Bundler: `Gemfile` | `Gemfile.lock` |
 | Cargo: `Cargo.toml` | `Cargo.lock` |
-| vcpkg: `vcpkg.json` | none: Syft lists only the project itself, and Hullmark does not look up vcpkg packages in OSV yet |
+| vcpkg: `vcpkg.json` | none: Syft lists only the project itself |
+| Conan: `conanfile.py` with `requires` | `conan.lock`. Syft also reads `conanfile.txt` |
+| PlatformIO: `platformio.ini` with `lib_deps`, `platform` or `framework` | none |
+| ESP-IDF: `idf_component.yml` with dependencies, `dependencies.lock` | none |
+| Unity: `Packages/manifest.json` | none |
+
+`vulns` does not check CocoaPods, vcpkg, Conan, PlatformIO, ESP-IDF and Unity packages, even if the SBOM lists them: see [C and C++ libraries and firmware](#c-and-c-libraries-and-firmware).
 
 No warning does not mean that the SBOM is complete:
 
-- Only the files in the table are looked at. There is no warning for `setup.py`, `setup.cfg`, `packages.config`, `PackageReference` in `Directory.Build.props`, `gems.rb` or Carthage. For Maven, Syft reads `pom.xml`, which names only direct dependencies.
+- Only the files in the table are looked at. There is no warning for CMake (`FetchContent`), Zephyr (`west.yml`), Arduino libraries (`library.properties`), an ESP-IDF project without `idf_component.yml`, `setup.py`, `setup.cfg`, `packages.config`, `PackageReference` in `Directory.Build.props`, `gems.rb` or Carthage. For Maven, Syft reads `pom.xml`, which names only direct dependencies.
 - The content of most lock files is not checked: an empty, damaged or outdated one goes unnoticed. For Swift, every package must be pinned by name; for requirements files and Gradle, see the next two points. A virtual environment (`.venv`, `venv`) can be outdated as well: it counts as soon as any package is installed in it.
 - One exact version is enough for a requirements file, although Syft skips its other entries. Exact means a single `name==version`: entries such as `name>=1,==1.5`, `name==1.*` and `name==$VERSION` do not count. A requirements file without exact versions gets no warning if it contains a line of plain text. Files with `dev`, `docs`, `lint` or `test` as a word in the name do not count as lock files. Syft does not follow `-r`, and it reads an included file only if its name contains `requirements`.
 - One `gradle.lockfile` with libraries of the app is enough for a whole Gradle build (a directory with a settings file). If only some of its app modules are locked, there is no warning about the others.
 - A package in a directory below a workspace root counts as part of the workspace, even if the workspace does not list it. A local Dart package is covered by any `pubspec.lock` that lists its directory.
 - `vulns` with an SBOM file knows less than with a directory: it warns about a Dart or Flutter project only if the SBOM has no package from any `pubspec.lock`. If one of two apps has a lock file, it says nothing about the other one.
-- Directories such as `.git`, `node_modules`, `vendor`, `Pods`, `build`, `dist` and `target` are not searched, and symbolic links are not followed. Only a lock file may be a link: a relative one that points directly to a file in the scanned directory.
+- Directories such as `.git`, `node_modules`, `vendor`, `Pods`, `.pio`, `managed_components`, `PackageCache`, `build`, `dist` and `target` are not searched, and symbolic links are not followed. Only a lock file may be a link: a relative one that points directly to a file in the scanned directory.
 - The search ends at 24 levels of directories, 200000 entries, 64 MiB of paths or 256 MiB read. A warning says so if a limit is reached or a directory cannot be read.
 
 The search does not take Syft's `exclude` setting into account, so it can warn about a project that you left out on purpose.
+
+### C and C++ libraries and firmware
+
+Hullmark checks almost nothing of a product in C or C++. Syft lists only what a few package managers name, and `vulns` does not look up the package URL types that such components have (`generic`, `conan`, `vcpkg`) or components without a package URL, such as those that only have a CPE. `vulns` lists them as not checked. The same is true for the packages of PlatformIO, ESP-IDF and Unity.
+
+For these, add each library with its version to the `components` of the SBOM by hand, for example as `{"type": "library", "name": "ArduinoJson", "version": "6.21.3"}`, so that the SBOM is complete and the report names them as not checked. Then follow the security advisories of each project. The warnings for a directory stay, because Hullmark creates its SBOM anew; check the SBOM file instead.
+
+### Copies of libraries
+
+Syft finds a library by a lock file or a package manifest. A copy of the source code without one, such as `lib/jquery-1.12.4.min.js` or `lib/PHPMailer/` in a WordPress plugin, or `lib/mbedtls/` in firmware, is not in the SBOM and gives no warning. A `composer.json` in the copy does not help: Syft reads only `composer.lock`. Install such libraries with a package manager that has a lock file, or add them to the SBOM by hand. With a package URL, such as `pkg:npm/jquery@1.12.4` or `pkg:composer/phpmailer/phpmailer@5.2.0`, `vulns` checks them.
 
 ### Gradle and Android
 

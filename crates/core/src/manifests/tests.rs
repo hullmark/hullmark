@@ -281,6 +281,56 @@ fn the_go_standard_library_is_reported_unless_the_sbom_lists_it() {
 }
 
 #[test]
+fn projects_of_devices_and_games_are_reported() {
+    let one = |manager, path: &str, text: &str, reported: bool| {
+        let expected: &[_] = if reported { &[(manager, path, 0)] } else { &[] };
+        check("device", &[(path, text)], expected);
+    };
+    let pio = |text, reported| one(Manager::PlatformIo, "fw/platformio.ini", text, reported);
+    pio("[env:a]\nlib_deps = a/b@1.0.0\n", true);
+    pio("[env:a]\n  platform = espressif32\n", true);
+    pio("[platformio]\n; lib_deps = a/b\n", false);
+    let unity = |path, text, reported| one(Manager::Unity, path, text, reported);
+    let json = r#"{"dependencies": {"com.unity.nuget.newtonsoft-json": "2.0.0"}}"#;
+    let modules = r#"{"dependencies": {"com.unity.modules.ui": "1.0.0"}}"#;
+    unity("game/Packages/manifest.json", json, true);
+    unity("game/Packages/manifest.json", modules, false);
+    unity("game/manifest.json", json, false);
+    let conan = |text, reported| one(Manager::Conan, "conanfile.py", text, reported);
+    conan("class A:\n  requires = 'openssl/1.1.1k'\n", true);
+    conan("  self.requires('zlib/1.2.11')\n", true);
+    conan(
+        "  python_requires = 'a/1'\n  self.tool_requires('b/1')\n",
+        false,
+    );
+    let files = [("conanfile.py", "requires = 'a/1'"), ("conan.lock", "{}")];
+    check("device", &files, &[]);
+}
+
+#[test]
+fn an_esp_idf_project_is_reported_once() {
+    let manifest = "dependencies:\n  idf: \">=5.0\"\n";
+    let lock = "dependencies:\n  idf:\n    version: 5.0.0\nmanifest_hash: abc\n";
+    let files = [
+        ("dependencies.lock", lock),
+        ("components/a/idf_component.yml", "version: 1.0.0\n"),
+        ("main/idf_component.yml", manifest),
+        ("main/b/idf_component.yml", manifest),
+        ("managed_components/c/idf_component.yml", manifest),
+    ];
+    let main = "main/idf_component.yml";
+    check("esp", &files, &[(Manager::EspIdf, main, 0)]);
+    check("esp", &files[1..], &[(Manager::EspIdf, main, 1)]);
+    check(
+        "esp",
+        &files[..2],
+        &[(Manager::EspIdf, "dependencies.lock", 0)],
+    );
+    check("esp", &files[1..2], &[]);
+    check("esp", &[("dependencies.lock", "a: 1\n")], &[]);
+}
+
+#[test]
 fn vcpkg_dependencies_are_reported_unless_the_sbom_lists_them() {
     let manifest = r#"{"name": "plugin", "dependencies": ["curl", {"name": "libpng"}]}"#;
     let own = "pkg:vcpkg/plugin@1.0.0";

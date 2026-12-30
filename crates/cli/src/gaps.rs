@@ -100,6 +100,11 @@ fn warning(unlocked: &Unlocked) -> String {
         n => format!(" and {n} more projects"),
     };
     let project = escape_for_log_line(&unlocked.example.display().to_string());
+    if !is_checked(unlocked.manager) {
+        return format!(
+            "the SBOM lacks {name} dependencies of {project}{more}, and `hullmark vulns` does not check {name} packages: {reason}. {fix}, and check the advisories of each project."
+        );
+    }
     let single = [Manager::Electron, Manager::GoStandardLibrary];
     let (lacks, them) = if single.contains(&unlocked.manager) {
         let use_ = if unlocked.others == 0 { "uses" } else { "use" };
@@ -145,7 +150,23 @@ fn no_other_dependencies(sbom: &Sbom) -> Option<&'static str> {
     )
 }
 
-/// The name of the package manager, why Syft finds nothing, and what to do.
+/// Whether `vulns` can look up the packages once they are in the SBOM. OSV
+/// does not cover the others, or Hullmark does not support them.
+fn is_checked(manager: Manager) -> bool {
+    !matches!(
+        manager,
+        Manager::CocoaPods
+            | Manager::Vcpkg
+            | Manager::Conan
+            | Manager::PlatformIo
+            | Manager::EspIdf
+            | Manager::Unity
+    )
+}
+
+/// The name of the package manager, why Syft finds nothing, and what to do:
+/// a sentence, or its first part if the packages are not looked up
+/// ([`is_checked`]).
 fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
     match manager {
         Manager::Gradle => (
@@ -156,7 +177,7 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
         Manager::CocoaPods => (
             "CocoaPods",
             "Syft needs Podfile.lock, which is missing",
-            "Run `pod install`.",
+            "Run `pod install` and create the SBOM again",
         ),
         Manager::Swift => (
             "Swift package",
@@ -201,7 +222,27 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
         Manager::Vcpkg => (
             "vcpkg",
             "Syft reads only the name and version of the project from vcpkg.json",
-            "Hullmark does not look up vcpkg packages in OSV either, so check the advisories of each project. To complete the SBOM, add them from the vcpkg.spdx.json that vcpkg writes for each package it installs.",
+            "Add them to the SBOM from the vcpkg.spdx.json that vcpkg writes for each package it installs",
+        ),
+        Manager::Conan => (
+            "Conan",
+            "Syft does not read conanfile.py, and there is no conan.lock",
+            "Run `conan lock create .` and create the SBOM again",
+        ),
+        Manager::PlatformIo => (
+            "PlatformIO",
+            "Syft does not read platformio.ini",
+            "Add them to the SBOM by hand",
+        ),
+        Manager::EspIdf => (
+            "ESP-IDF",
+            "Syft reads neither idf_component.yml nor dependencies.lock",
+            "Add them to the SBOM by hand",
+        ),
+        Manager::Unity => (
+            "Unity",
+            "Syft does not read Packages/manifest.json",
+            "Add them to the SBOM by hand",
         ),
         Manager::Electron => (
             "Electron",
@@ -242,6 +283,17 @@ mod tests {
         assert!(warning(&unlocked).contains("package.json and 2 more projects, so "));
         unlocked.manager = Manager::Electron;
         assert!(warning(&unlocked).contains("package.json and 2 more projects use, so "));
+        // `vulns` would not check these in the SBOM either.
+        unlocked.manager = Manager::PlatformIo;
+        let line = warning(&unlocked);
+        assert!(
+            line.contains("and `hullmark vulns` does not check PlatformIO packages: Syft "),
+            "{line}"
+        );
+        assert!(
+            line.ends_with(" by hand, and check the advisories of each project."),
+            "{line}"
+        );
         unlocked.manager = Manager::GoStandardLibrary;
         let line = warning(&unlocked);
         assert!(

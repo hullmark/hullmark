@@ -38,7 +38,7 @@ const MAX_TEXT: u64 = 16 * 1024 * 1024;
 
 /// Directories not searched: version control, installed packages, build
 /// output, and the build logic of Gradle, which is not part of the product.
-const SKIPPED_DIRS: [&str; 27] = [
+const SKIPPED_DIRS: [&str; 30] = [
     ".build",
     ".dart_tool",
     ".git",
@@ -48,11 +48,13 @@ const SKIPPED_DIRS: [&str; 27] = [
     ".nox",
     ".nuxt",
     ".output",
+    ".pio",
     ".svn",
     ".tox",
     ".venv",
     "Carthage",
     "DerivedData",
+    "PackageCache",
     "Pods",
     "SourcePackages",
     "__pycache__",
@@ -61,6 +63,7 @@ const SKIPPED_DIRS: [&str; 27] = [
     "build-logic",
     "buildSrc",
     "dist",
+    "managed_components",
     "node_modules",
     "site-packages",
     "target",
@@ -85,6 +88,14 @@ pub enum Manager {
     Cargo,
     /// Syft reads `vcpkg.json`, but only for the project itself.
     Vcpkg,
+    /// Syft reads `conan.lock` and `conanfile.txt`, but not `conanfile.py`.
+    Conan,
+    /// Syft does not read `platformio.ini`.
+    PlatformIo,
+    /// Syft reads neither `idf_component.yml` nor `dependencies.lock`.
+    EspIdf,
+    /// Syft does not read the files in `Packages`.
+    Unity,
     /// The Electron run time. Apps declare it as a development dependency,
     /// which Syft leaves out, although it ships with them.
     Electron,
@@ -348,7 +359,9 @@ fn walk(root: &Path, limits: &Limits) -> (Files, bool) {
             {
                 lock = Some((manager, Some(target)));
             }
-            let manifest = manifest(name).filter(|_| file_type.is_file());
+            let is_unity = name == "manifest.json" && dir.ends_with("Packages");
+            let manifest = (manifest(name).or(is_unity.then_some(Manager::Unity)))
+                .filter(|_| file_type.is_file());
             if lock.is_none() && manifest.is_none() && !file_type.is_dir() {
                 continue;
             }
@@ -460,6 +473,9 @@ fn manifest(name: &str) -> Option<Manager> {
         "Gemfile" => Manager::Bundler,
         "Cargo.toml" => Manager::Cargo,
         "vcpkg.json" => Manager::Vcpkg,
+        "conanfile.py" => Manager::Conan,
+        "platformio.ini" => Manager::PlatformIo,
+        "idf_component.yml" | "dependencies.lock" => Manager::EspIdf,
         "go.mod" => Manager::GoStandardLibrary,
         _ if [".csproj", ".fsproj", ".vbproj"]
             .iter()
@@ -487,6 +503,7 @@ fn lock_file(name: &str) -> Option<Manager> {
         "Gemfile.lock" | "Gemfile.next.lock" => Manager::Bundler,
         "Cargo.lock" => Manager::Cargo,
         "packages.lock.json" => Manager::NuGet,
+        "conan.lock" => Manager::Conan,
         _ if name.ends_with(".deps.json") => Manager::NuGet,
         _ if is_requirements(name) => Manager::Python,
         _ => return None,
@@ -720,6 +737,8 @@ impl Files {
                 Manager::Vcpkg => (reader.read(path, MAX_MANIFEST))
                     .is_none_or(|text| lacks_vcpkg_dependencies(path, &text, listed)),
                 Manager::GoStandardLibrary => !listed.go_standard_library,
+                // Below.
+                Manager::EspIdf => false,
                 Manager::Dart if dart_local.contains(dir) => false,
                 _ => {
                     let covered = dir.ancestors().any(|lock_dir| {
@@ -748,6 +767,9 @@ impl Files {
                     !locked.contains(&(Manager::Python, *dir)) && !unknown(Manager::Python, dir)
                 })
                 .map(|(_, path)| (Manager::Python, path)),
+        );
+        unlocked.extend(
+            (self.esp_idf_projects(reader).into_iter()).map(|path| (Manager::EspIdf, path)),
         );
         unlocked.sort_by_key(|(_, path)| path.components().count());
         unlocked
@@ -807,6 +829,45 @@ impl Files {
             }
         }
         (declared && !missing, own)
+    }
+
+    /// The ESP-IDF projects with dependencies, each with the first
+    /// `idf_component.yml` that has some, or else its `dependencies.lock`. The
+    /// component manager writes that file to the directory of the project; the
+    /// components are further down.
+    fn esp_idf_projects(&self, reader: &Reader<'_>) -> Vec<&Path> {
+        let files = || {
+            (self.manifests.iter())
+                .filter(|(manager, _)| *manager == Manager::EspIdf)
+                .map(|(_, path)| path.as_path())
+        };
+        let (locks, manifests): (Vec<&Path>, Vec<&Path>) =
+            files().partition(|path| path.ends_with("dependencies.lock"));
+        // Other tools could use this name.
+        let locks: BTreeMap<&Path, &Path> = (locks.into_iter())
+            .filter(|path| {
+                (reader.read(path, MAX_MANIFEST))
+                    .is_some_and(|text| text.contains("manifest_hash:"))
+            })
+            .map(|path| (parent(path), path))
+            .collect();
+        let mut projects: BTreeMap<&Path, &Path> = BTreeMap::new();
+        for path in manifests {
+            let dir = parent(path);
+            let project = dir.ancestors().find(|d| locks.contains_key(d));
+            if !projects.contains_key(project.unwrap_or(dir))
+                && declares_dependencies(Manager::EspIdf, path, reader)
+            {
+                projects.insert(project.unwrap_or(dir), path);
+            }
+        }
+        for (dir, path) in locks {
+            projects.entry(dir).or_insert(path);
+        }
+        if reader.exhausted.get() {
+            return Vec::new();
+        }
+        projects.into_values().collect()
     }
 
     /// The directories of Gradle builds, each with its first build file.
@@ -882,6 +943,16 @@ fn declares_dependencies(manager: Manager, path: &Path, reader: &Reader<'_>) -> 
         Manager::Composer => json_has(&text, &["require", "require-dev"], |k| k.contains('/')),
         Manager::Dart => (text.lines())
             .any(|l| l.starts_with("dependencies:") || l.starts_with("dev_dependencies:")),
+        Manager::EspIdf => (text.lines()).any(|l| l.starts_with("dependencies:")),
+        // A platform brings a framework and its libraries.
+        Manager::PlatformIo => line_starts(&["lib_deps", "platform", "framework"]),
+        // `requires`, but not `tool_requires` and `python_requires`.
+        Manager::Conan => (text.match_indices("requires"))
+            .any(|(at, _)| !text[..at].ends_with(|c: char| c == '_' || c.is_alphanumeric())),
+        // The modules are parts of the engine.
+        Manager::Unity => json_has(&text, &["dependencies"], |k| {
+            !k.starts_with("com.unity.modules.")
+        }),
         Manager::Bundler => line_starts(&["gem ", "gem(", "gemspec"]),
         Manager::NuGet => text.contains("<PackageReference"),
         Manager::Python => (text.parse::<toml::Table>()).map_or(true, |t| python_dependencies(&t)),
