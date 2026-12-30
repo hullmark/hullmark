@@ -331,7 +331,14 @@ fn projects_of_devices_and_games_are_reported() {
         "  python_requires = 'a/1'\n  self.tool_requires('b/1')\n",
         false,
     );
-    let files = [("conanfile.py", "requires = 'a/1'"), ("conan.lock", "{}")];
+    conan("# This recipe requires Python 3.\nclass A:\n", false);
+    conan("  requires = 'zlib/1.2.11#abc' # pinned\n", true);
+    let tested = "  self.requires(self.tested_reference_str)\n";
+    let files = [
+        ("conanfile.py", "requires = 'a/1'"),
+        ("conan.lock", "{}"),
+        ("test_package/conanfile.py", tested),
+    ];
     check("device", &files, &[]);
 }
 

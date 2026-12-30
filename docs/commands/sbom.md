@@ -54,7 +54,7 @@ wrote 1 component to sbom.cdx.json
 | Bundler: `Gemfile` | `Gemfile.lock` |
 | Cargo: `Cargo.toml` | `Cargo.lock` |
 | vcpkg: `vcpkg.json` | none: Syft lists only the project itself |
-| Conan: `conanfile.py` with `requires` | `conan.lock`. Syft also reads `conanfile.txt` |
+| Conan: `conanfile.py` with `requires`, except in `test_package` | `conan.lock`. Syft also reads `conanfile.txt` |
 | PlatformIO: `platformio.ini` with `lib_deps`, `platform` or `framework` | none |
 | ESP-IDF: `idf_component.yml` with dependencies, `dependencies.lock` | none |
 | Unity: `Packages/manifest.json` | none |

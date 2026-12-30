@@ -1014,9 +1014,15 @@ fn declares_dependencies(manager: Manager, path: &Path, reader: &Reader<'_>) -> 
         Manager::EspIdf => yaml_has_key(text, "dependencies"),
         // A platform brings a framework and its libraries.
         Manager::PlatformIo => line_starts(&["lib_deps", "platform", "framework"]),
+        // `conan create` uses this one to test the package.
+        Manager::Conan if parent(path).ends_with("test_package") => false,
         // `requires`, but not `tool_requires` and `python_requires`.
-        Manager::Conan => (text.match_indices("requires"))
-            .any(|(at, _)| !text[..at].ends_with(|c: char| c == '_' || c.is_alphanumeric())),
+        Manager::Conan => (text.lines())
+            .filter_map(|line| line.split('#').next())
+            .any(|code| {
+                (code.match_indices("requires"))
+                    .any(|(at, _)| !code[..at].ends_with(|c: char| c == '_' || c.is_alphanumeric()))
+            }),
         // The modules are parts of the engine.
         Manager::Unity => json_has(text, &["dependencies"], |k| {
             !k.starts_with("com.unity.modules.")
