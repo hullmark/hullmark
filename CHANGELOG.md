@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `SECURITY.md` states the support period: security updates until at least 31 December 2028. The repository has a `.well-known/security.txt`.
+
+### Changed
+
+- Documentation: the README starts with example output, and the pages in `docs/` are shorter and easier to scan.
+
 ### Fixed
 
 - `check` no longer counts a `security.txt` whose `Contact` has no address, such as `mailto:`, `tel:` or `https://` with nothing after it. `Policy` and `Canonical` need a host too. The score of a project with such a file goes down.

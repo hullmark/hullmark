@@ -45,7 +45,7 @@ The file has one table, `[answers]`, from question ids to answer ids:
 
 The file is read as untrusted input: at most 256 KiB, UTF-8 TOML. An unknown question, an answer the question does not have, a repeated key, a value that is not a string or any key outside `[answers]` is an error (exit code 2); the message names the expected answers. Every question accepts `unsure`. For questions that offer the answer "Not sure yet", such as all scope and category questions, it is that answer. It keeps the rules that depend on the question applicable, so open questions do not hide obligations. For other questions it means "not answered yet".
 
-The id of a question or an answer is not reused with another meaning. We plan that a version that removes an id still accepts it in an answers file, with a warning.
+In 0.1.x, no id of a question or an answer is removed or reused with another meaning; see [What stays stable](../stability.md).
 
 ## Score
 
@@ -79,13 +79,13 @@ Checks look for files in the project directory:
 
 A file counts only if:
 
-- it is a regular file inside the project, of at most 1 MiB (50 MiB for an SBOM). Symbolic links are followed only while they stay inside; other links are reported and not read. On Linux this is also checked for the opened file through `/proc`: without `/proc`, for example in some containers, no file counts, and the report says why.
+- it is a regular file inside the project, of at most 1 MiB (50 MiB for an SBOM). Symbolic links are followed only while they stay inside; other links are reported and not read. On Linux, `check` needs `/proc` for this; without it, as in some containers, no file counts, and the report says why.
 - it is not empty or only whitespace.
 - it is not in UTF-16, which Windows PowerShell 5.1 writes with `>`. This is recognised by the byte order mark at the start.
 - it has no `[REPLACE:` placeholder left from [`hullmark init`](init.md): a draft that is not filled in is a gap. SBOMs are not searched for it.
 - it contains the text the check looks for: a `Contact:` field, or a Markdown heading that starts with "Support period", both in any letter case. The [rule schema](../../rules/schema.md#check) describes how headings are matched. The check does not read what the support period section says, for example whether it gives the end date with month and year, which Article 13(19) asks for. The report says "text of the section not checked", also if there is only the heading. For the security policy it says "content not checked": any text in `SECURITY.md` counts.
 - a `security.txt` passes the format checks of RFC 9116 and has no byte order mark at the start. `Contact` needs an address: `mailto:` with one that contains `@`, `tel:` with a number, or `https://` with a host. `Policy` and `Canonical` need `https://` with a host. Whether an address works is not checked. In a file with an OpenPGP cleartext signature, the fields are checked in the same way, but the signature is not. That, and an `Expires` more than a year ahead, are only warnings.
-- an SBOM can be read by [`sbom inspect`](sbom.md) (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3) and lists at least one component besides the product itself and the GitHub Actions that Syft finds in the workflows of the project. The product is known only if the SBOM marks it, or if it is the Dart or Flutter project at the top of the directory that Syft scanned. Dart packages further down do not count either, unless a `pubspec.lock` lists them. In other SBOMs from Syft, the entry of your own project (npm, for example) counts as a component, and so do actions listed by another tool. The check does not tell whether the SBOM covers at least the top-level dependencies, as Annex I Part II(1) asks, or is up to date; the report says "completeness not checked". A product without any dependencies stays a gap here.
+- an SBOM can be read by [`sbom inspect`](sbom.md#sbom-inspect) and lists at least one component besides the product and the GitHub Actions that Syft finds. If the SBOM does not mark the product, as is usual with Syft, your own project counts as a component; the [rule schema](../../rules/schema.md#check) has the details. The check does not tell whether the SBOM is complete or up to date; the report says "completeness not checked". A product without any dependencies stays a gap here.
 
 An SBOM in a format that Hullmark recognises but does not read also counts: CycloneDX XML, CycloneDX JSON of other versions, SPDX tag-value and SPDX 3 JSON-LD. The report then says "content not checked" and names a format to export it to. The check does not notice if such an SBOM lists no components or, for XML and tag-value, is broken.
 
