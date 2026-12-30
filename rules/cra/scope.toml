@@ -271,7 +271,7 @@ notes = "If the answer is 'legacy-only', this checklist shows only the reporting
 [[rule]]
 id = "scope.enterprise-size"
 title = "Microenterprise or small enterprise"
-summary = "Microenterprises and small enterprises are not fined for missing the 24-hour early warning deadlines, may use a simplified technical documentation format once it is set, and should get reduced conformity assessment fees."
+summary = "Microenterprises and small enterprises are not fined for missing the 24-hour early warning deadlines, may use a simplified technical documentation format once it is set, and should get reduced conformity assessment fees. Article 64 on penalties applies from 11 December 2027 (Article 71(2))."
 kind = "question"
 question = "Is your company a microenterprise, a small, a medium-sized or a large enterprise as defined in the Annex to Commission Recommendation 2003/361/EC?"
 answers = [
@@ -299,4 +299,4 @@ cra_ref = [
     { article = 32, paragraph = 6 },
 ]
 source = { url = "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng", retrieved = "2026-12-07" }
-notes = "Article 64(10)(a) exempts micro and small enterprises only from fines for missing the deadlines of Article 14(2)(a) and 14(4)(a) (the 24-hour early warnings). The duty to report and the other deadlines remain. The corrigendum published on 2 July 2025 (https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555) makes this exemption a derogation from paragraphs 2 to 9 of Article 64 instead of 3 to 9. The simplified documentation format of Article 33(5) is set by an implementing act; no such act was found in the EU Publications Office database on 2026-12-26."
+notes = "Article 64(10)(a) exempts micro and small enterprises only from fines for missing the deadlines of Article 14(2)(a) and 14(4)(a) (the 24-hour early warnings). The duty to report and the other deadlines remain. Article 64 applies from 11 December 2027 (Article 71(2)). The corrigendum published on 2 July 2025 (https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555) makes this exemption a derogation from paragraphs 2 to 9 of Article 64 instead of 3 to 9. The simplified documentation format of Article 33(5) is set by an implementing act; no such act was found in the EU Publications Office database on 2026-12-26."
