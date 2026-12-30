@@ -1138,6 +1138,62 @@ fn local_paths_and_addresses_are_never_sent() {
     for (purl, reason) in invalid_version.iter().zip(reasons) {
         assert_eq!(reason, SkipReason::InvalidVersion, "{purl}");
     }
+    // Tokens in a known form, for every type, and long words without a `.`.
+    let ghp = format!("ghp_{}", "a1B2".repeat(9));
+    let aws = format!("AKIA{}", "A1B2".repeat(4));
+    let sha = "9eadbeef".repeat(5);
+    let types = [
+        "npm",
+        "cargo",
+        "nuget",
+        "gem",
+        "pub",
+        "hex",
+        "pypi",
+        "maven/a",
+        "composer/a",
+        "swift/github.com/a",
+        "golang/github.com/a",
+    ];
+    for ty in types {
+        for token in [&ghp, &aws] {
+            let in_name = format!("pkg:{ty}/{token}@1.0.0");
+            assert_eq!(
+                skip_reasons(&[&in_name]),
+                [SkipReason::NotPublished],
+                "{ty}"
+            );
+        }
+        let versions = [
+            ghp.clone(),
+            aws.clone(),
+            format!("1{ghp}"),
+            format!("dev-{ghp}"),
+            sha.clone(),
+            format!("v{sha}"),
+        ];
+        for version in versions {
+            let purl = format!("pkg:{ty}/lib@{version}");
+            let long = version.ends_with(&sha);
+            if long && ["pypi", "maven/a"].contains(&ty) {
+                assert_eq!(sent_for(&purl), [purl]);
+                continue;
+            }
+            // Go versions without a number have a reason of their own.
+            let go = ty.starts_with("golang")
+                && version.starts_with(|c: char| c.is_ascii_alphabetic() && c != 'v');
+            let expected = if go {
+                SkipReason::NoVersion
+            } else {
+                SkipReason::InvalidVersion
+            };
+            assert_eq!(skip_reasons(&[&purl]), [expected], "{ty} {version}");
+        }
+    }
+    assert_eq!(
+        skip_reasons(&[&format!("pkg:npm/%40{ghp}/lib@1.0.0")]),
+        [SkipReason::NotPublished]
+    );
     // Types that OSV is not asked about at all.
     let reasons = skip_reasons(&["pkg:generic/opt/someone/foo@1.0.0"]);
     assert_eq!(reasons, [SkipReason::TypeNotSupportedYet]);
@@ -1290,6 +1346,8 @@ fn published_names_are_sent_as_they_are() {
         "pkg:composer/symfony/http-kernel@4.4.x-dev",
         "pkg:composer/symfony/http-kernel@v5.4.20",
         "pkg:composer/symfony/http-kernel@DEV-main",
+        "pkg:composer/symfony/http-kernel@dev-a-branch-with-quite-a-long-name-of-its-own",
+        "pkg:pypi/torch@bc2caa7fdf006894eff7af936babde69ab5a40f8-huydhn-debug",
         // OSV ignores the `v`.
         "pkg:npm/lodash@v4.17.20",
         "pkg:npm/lodash@V4.17.20",

@@ -171,7 +171,7 @@ This is an estimate and can be wrong. The table and Markdown show it as `4 (esti
 
 `FILE` must be a regular file; directories, FIFOs and devices are rejected. Files larger than `--max-size` (default 50 MiB) are rejected; the other [safety limits](../exit-codes.md#sboms-that-are-rejected) stay in force.
 
-Names come from the SBOM, which is untrusted input. In every format, control and invisible characters are escaped and CI service messages are broken up (see [exit codes](../exit-codes.md#text-from-files)); Markdown output also escapes Markdown punctuation. Names that look like a local path or an address, which can hold a password, are shortened in every format, JSON included; if nothing is left, `(name not shown: it is a path or an address)` stands for the name.
+Names come from the SBOM, which is untrusted input. In every format, control and invisible characters are escaped and CI service messages are broken up (see [exit codes](../exit-codes.md#text-from-files)); Markdown output also escapes Markdown punctuation. Names that look like a local path or an address, which can hold a password, are shortened in every format, JSON included; if nothing is left, `(name not shown: it is a path, an address or a token)` stands for the name.
 
 The output format follows the global `--format` option.
 

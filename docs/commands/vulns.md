@@ -110,7 +110,8 @@ Names, versions and package URLs can hold local paths, or addresses with a passw
 
 - the name is shown up to where the address starts, or only the last part of a path;
 - package URLs are shown without qualifiers and subpath;
-- a version that starts with other text than versions of its type do is left out, because it can be a token. This does not apply to components without a package URL and to package types that Hullmark does not check.
+- access tokens in a known form, such as `ghp_...`, are left out of names and versions ([privacy](../privacy.md#what-is-sent-to-osv) lists the forms);
+- a version that does not have the form of versions of its type is left out, because it can be a token. This does not apply to components without a package URL and to package types that Hullmark does not check.
 
 This cannot recognise every form, such as the relative path `work/name/lib`, or `first.last:password@1.0`, which looks like a Maven name. Without a package URL, a Maven name whose group has no dot is cut too: `junit:junit@4.13.2` is shown as `junit`.
 

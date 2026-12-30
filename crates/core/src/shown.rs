@@ -10,13 +10,15 @@
 
 use std::net::Ipv4Addr;
 
-use crate::osv::names::{is_host, is_plain, is_published_name, starts_like_version};
+use crate::osv::names::{
+    has_token, has_version_form, is_host, is_lowercase, is_plain, is_published_name, token_at,
+};
 use crate::purl::Purl;
 use crate::sbom::{Ecosystem, MAX_FIELD_LEN, is_unknown_version};
 use crate::text::snippet;
 
 /// Shown instead of a name of which nothing is left.
-const HIDDEN: &str = "(name not shown: it is a path or an address)";
+const HIDDEN: &str = "(name not shown: it is a path, an address or a token)";
 
 /// Shown in warnings instead of a name over [`MAX_FIELD_LEN`], which no
 /// component keeps.
@@ -73,7 +75,8 @@ pub fn shown_name(name: &str) -> &str {
     shown
 }
 
-/// `version`, or `None` if it can be a path or an address.
+/// `version`, or `None` if it can be a path or an address, or has an access
+/// token in a known form.
 pub fn shown_version(version: &str) -> Option<&str> {
     // The digest of a container image.
     let digest = version.strip_prefix("sha256:");
@@ -85,7 +88,8 @@ pub fn shown_version(version: &str) -> Option<&str> {
         let digits = !epoch.is_empty() && epoch.bytes().all(|b| b.is_ascii_digit());
         if digits { rest } else { version }
     });
-    (!rest.contains(['/', '\\', ':', '@', '%', '?', '#', '='])).then_some(version)
+    let hidden = rest.contains(['/', '\\', ':', '@', '%', '?', '#', '=']) || has_token(rest);
+    (!hidden).then_some(version)
 }
 
 /// [`shown_name`] of a component with the package URL `purl`. If that does
@@ -151,14 +155,14 @@ pub(crate) fn label(name: &str, version: Option<&str>, purl: Option<&Purl>) -> S
 }
 
 /// [`shown_version`] of a component with the package URL `purl`, or `None` if
-/// the start of `version` makes it look like a token (see
-/// [`starts_like_version`]). Placeholders do not.
+/// the form of `version` makes it look like a token (see
+/// [`has_version_form`]). Placeholders do not.
 pub(crate) fn version_for<'a>(version: &'a str, purl: &Purl) -> Option<&'a str> {
     let ecosystem = Ecosystem::from_purl_type(purl.ty());
-    let starts_well = ecosystem.osv_name().is_none()
+    let has_form = ecosystem.osv_name().is_none()
         || is_unknown_version(version)
-        || starts_like_version(version, &ecosystem);
-    shown_version(version).filter(|_| starts_well)
+        || has_version_form(version, &ecosystem);
+    shown_version(version).filter(|_| has_form)
 }
 
 /// The canonical form of `purl` without qualifiers and subpath.
@@ -200,6 +204,7 @@ fn last_part(path: &str) -> &str {
 /// - `user:password@`, unless a version follows the last `@` and what is
 ///   before the `:` has a dot (`org.slf4j:slf4j-api@1.7.36`) or is a package type;
 /// - `?` or `&` before a query (`?token=...`);
+/// - an access token in a known form (see [`token_at`]);
 /// - a percent-encoded character, which can hide any of these.
 ///
 /// If a host follows the `@`, what is before it can be a user name or a token
@@ -246,8 +251,12 @@ fn address_start(text: &str) -> Option<usize> {
     let version_is_last = is_version(after_last_at);
     let host_is_last = starts_with_host(after_last_at);
     let mut is_group = false;
+    let lowercase = is_lowercase(text);
     for (i, c) in text.char_indices() {
         let (before, rest) = (&text[..i], &text[i + c.len_utf8()..]);
+        if token_at(text, i, lowercase) {
+            return Some(i);
+        }
         let found = match c {
             ':' if is_path(rest) => return Some(before.trim_end_matches(is_scheme).len()),
             ':' if rest.starts_with(char::is_whitespace) => false,
@@ -502,6 +511,72 @@ mod tests {
     }
 
     #[test]
+    fn tokens_in_a_known_form_are_not_shown() {
+        for token in tokens() {
+            for text in [token.clone(), token.to_ascii_lowercase()] {
+                assert_eq!(shown_name(&text), HIDDEN);
+                assert_eq!(shown_name(&format!("lib {text}")), "lib");
+                assert_eq!(shown_name(&format!("acme/{text}")), "acme");
+                assert_eq!(shown_name(&format!("lib-{text}@1.0")), "lib-");
+                assert_eq!(shown_version(&text), None);
+                assert_eq!(shown_version(&format!("1.0-{text}")), None);
+                assert_eq!(label("lib", Some(&text), None), "lib");
+                for ty in ["github/a", "pypi", "maven/a", "npm", "cocoapods"] {
+                    let purl = Purl::parse(&format!("pkg:{ty}/lib@{text}")).unwrap();
+                    let shown = label("lib", Some(&text), Some(&purl));
+                    assert_eq!(shown, format!("pkg:{ty}/lib"));
+                    let purl = Purl::parse(&format!("pkg:{ty}/{text}@1.0.0")).unwrap();
+                    assert_eq!(label(&text, None, Some(&purl)), HIDDEN);
+                }
+            }
+        }
+        // Shorter, longer or other text after the start is no token.
+        for name in [
+            "npm-package-json-lint",
+            "npm_lifecycle",
+            "npm-paleoclimatology-changelog-pino",
+            "ghp-import",
+            "pypi-simple",
+            "pypi-agent-with-quite-a-long-name-for-tests".split_at(20).0,
+            "eyjafjallajokull-volcano-monitor",
+            "asiapacificregionmap",
+            "ASIAPACIFICREGIONALMAPS",
+            "akia",
+            "xoxb-lib",
+            "glpat-tools",
+        ] {
+            assert_eq!(shown_name(name), name);
+            assert_eq!(shown_version(name), Some(name));
+        }
+    }
+
+    /// Made-up tokens, one in each known form.
+    fn tokens() -> Vec<String> {
+        let long = "a1B2".repeat(9);
+        let mut tokens: Vec<String> = [
+            "ghp_",
+            "gho_",
+            "ghu_",
+            "ghs_",
+            "ghr_",
+            "github_pat_",
+            "glpat-",
+            "npm_",
+            "pypi-AgE",
+            "xoxa-",
+            "xoxb-",
+            "xoxp-",
+            "xoxr-",
+            "xoxs-",
+            "eyJ",
+        ]
+        .map(|start| format!("{start}{long}"))
+        .into();
+        tokens.extend(["AKIA", "ASIA"].map(|start| format!("{start}{}", "A1B2".repeat(4))));
+        tokens
+    }
+
+    #[test]
     fn local_names_keep_only_a_real_scope() {
         let purl = Purl::parse("pkg:npm/packages/ui@1.0.0").unwrap();
         for (name, expected) in [
@@ -559,12 +634,14 @@ mod tests {
         }
     }
 
-    /// Quadratic time would keep this test running for hours.
+    /// Quadratic time would keep this test running for many minutes.
     #[test]
     fn very_long_names_take_linear_time() {
-        let n = 1_000_000;
+        let n = 400_000;
         let digits = "1.".repeat(n / 2);
-        for unit in [":", "?", "@", "/", "/@a", "&", "&a", "a.b:", "</"] {
+        for unit in [
+            ":", "?", "@", "/", "/@a", "&", "&a", "a.b:", "</", "-", "-npm-",
+        ] {
             let text = unit.repeat(n / unit.len());
             for name in [
                 format!("{text}@{digits}1"),
