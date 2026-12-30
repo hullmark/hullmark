@@ -1,12 +1,11 @@
 # Hullmark
 
-Hullmark is an open-source command-line tool that helps small makers of apps, plugins and IoT devices prepare for the EU Cyber Resilience Act (CRA, Regulation (EU) 2024/2847). It runs a readiness checklist that names the article behind each gap, and checks the components of your product for known vulnerabilities.
+Hullmark is an open-source command-line tool that helps small makers of apps, plugins and IoT devices prepare for the EU Cyber Resilience Act (CRA, Regulation (EU) 2024/2847). It runs a readiness checklist that names the part of the Regulation behind each gap, and checks the components of your product for known vulnerabilities.
 
-The examples are excerpts for test files in this repository; `[...]` marks lines left out. The checklist:
+Both examples use test files from this repository; run them from its root folder. `[...]` marks lines left out. The checklist:
 
 ```console
-$ cd tests/fixtures/check
-$ hullmark check project --answers answers/paid-eu-partial.toml --no-report
+$ hullmark check tests/fixtures/check/project --answers tests/fixtures/check/answers/paid-eu-partial.toml --no-report
 [...]
 Score: 4 of 30 applicable rules met (13%).
 
@@ -160,7 +159,7 @@ These open-source tools do more than Hullmark in their own area. The description
 | [Trivy](https://github.com/aquasecurity/trivy) | Scan container images, Git repositories, virtual machine images and Kubernetes for vulnerabilities, misconfigurations, secrets and licenses, or create SBOMs. |
 | [Dependency-Track](https://github.com/DependencyTrack/dependency-track) | Run a server where an organisation collects the SBOMs of its products and monitors them for new vulnerabilities. |
 
-As a vulnerability scanner, Hullmark does less: it does not scan container images, check Linux distribution packages or compute CVSS v4 scores. On our six [test projects](https://github.com/hullmark/hullmark/tree/main/tests/golden) it finds the same vulnerability IDs as OSV-Scanner. What it adds is the checklist, the policy drafts and the deadline calculator.
+As a vulnerability scanner, Hullmark does less: it does not scan container images, check Linux distribution packages or compute CVSS v4 scores. On our six [test projects](https://github.com/hullmark/hullmark/tree/main/tests/golden) it found the same vulnerability IDs as OSV-Scanner (compared on 9 December 2026). What it adds is the checklist, the policy drafts and the deadline calculator.
 
 ## Roadmap
 
