@@ -263,11 +263,7 @@ fn find_ids(
     }
     let queries: Vec<Query> = queries.into_iter().collect();
     let mut found: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    // How many queries of each package were rejected.
-    let mut rejected: BTreeMap<usize, usize> = BTreeMap::new();
-    let mut rejections = 0usize;
-    // The names of the rejected queries, without regard to case.
-    let mut rejected_names = BTreeSet::new();
+    let mut rejected: Vec<&Query> = Vec::new();
     let mut matches = 0usize;
     // Each query with the page token, if this is a later page.
     let mut pending: Vec<(&Query, Option<String>)> = queries.iter().map(|q| (q, None)).collect();
@@ -275,29 +271,37 @@ fn find_ids(
         let mut next = Vec::new();
         for chunk in pending.chunks(MAX_BATCH_QUERIES) {
             let mut chunk = chunk.to_vec();
+            // An answer from before a rejection, with the state before it.
+            let mut older = None;
             let results = loop {
                 if chunk.is_empty() {
                     break Vec::new();
                 }
                 deadline.check()?;
-                match send_batch(client, &chunk, notes)? {
-                    Batch::Results(results) => break results,
-                    Batch::Rejected(index) => {
-                        let ((query, packages), token) = chunk.remove(index);
-                        rejections += 1;
-                        rejected_names.insert(query.to_ascii_lowercase());
-                        // An SBOM can have a name in more than two spellings.
-                        let too_many =
-                            rejected_names.len() > MAX_REJECTED || rejections > 2 * MAX_REJECTED;
+                match send_batch(client, &chunk, notes) {
+                    Ok(Batch::Results(results)) => break results,
+                    Ok(Batch::Rejected(index, answer)) => {
+                        if let Some((results, origin)) = answer {
+                            older = Some((chunk.clone(), rejected.len(), results, origin));
+                        }
+                        let (query, token) = chunk.remove(index);
+                        rejected.push(query);
                         // With a token, OSV accepted this purl on an earlier
                         // page, so it is not the problem.
-                        if token.is_some() || too_many {
+                        if token.is_some() || too_many(&rejected) {
                             return Err(bad_request());
                         }
-                        for package in packages {
-                            *rejected.entry(*package).or_default() += 1;
-                        }
                     }
+                    // The run that stored the rejection ended before the next
+                    // answer: the older one is better than none.
+                    Err(err @ Error::OfflineCacheMiss { .. }) => {
+                        let (all, n, results, origin) = older.ok_or(err)?;
+                        chunk = all;
+                        rejected.truncate(n);
+                        notes.cache(origin, None);
+                        break results;
+                    }
+                    Err(err) => return Err(err),
                 }
             };
             for ((query, _), result) in chunk.into_iter().zip(results) {
@@ -326,8 +330,13 @@ fn find_ids(
                 packages.sort_unstable();
                 packages.dedup();
             }
+            // How many queries of each package were rejected.
+            let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
+            for package in rejected.iter().flat_map(|(_, packages)| packages) {
+                *counts.entry(*package).or_default() += 1;
+            }
             // A package with another accepted query was checked.
-            let rejected = (rejected.into_iter())
+            let rejected = (counts.into_iter())
                 .filter(|(i, n)| packages.get(*i).is_some_and(|p| p.queries.len() == *n))
                 .map(|(i, _)| i)
                 .collect();
@@ -352,12 +361,22 @@ fn bad_request() -> Error {
     }
 }
 
+/// Whether OSV rejected more package URLs than [`MAX_REJECTED`]. Two spellings
+/// of a name count once, but an SBOM can have more than two.
+fn too_many(rejected: &[&Query]) -> bool {
+    let names: BTreeSet<String> = (rejected.iter())
+        .map(|(query, _)| query.to_ascii_lowercase())
+        .collect();
+    names.len() > MAX_REJECTED || rejected.len() > 2 * MAX_REJECTED
+}
+
 /// The answer to one `querybatch` request.
 enum Batch {
     /// One result per query.
     Results(Vec<BatchResult>),
-    /// OSV rejected the request because of the query with this index.
-    Rejected(usize),
+    /// OSV rejected the request because of the query with this index; in
+    /// offline mode with the older answer to the same request, if there is one.
+    Rejected(usize, Option<(Vec<BatchResult>, Origin)>),
 }
 
 /// Sends one `querybatch` request, or takes the answer from the cache.
@@ -379,7 +398,7 @@ fn send_batch(
     let answer = client.get_checked(&request, |response, _| {
         if response.status == 400 {
             let index = rejected_index(&response.body, queries.len()).ok_or_else(bad_request)?;
-            return Ok(Checked::KeepCached(Batch::Rejected(index)));
+            return Ok(Checked::KeepCached(Batch::Rejected(index, None)));
         }
         let results = parse_batch(&response.body, queries.len())?;
         Ok(Checked::Store(Batch::Results(results)))
@@ -404,10 +423,14 @@ fn send_batch(
                 && noted_age < age
             {
                 notes.cache(origin, None);
-                return Ok(Batch::Rejected(index));
+                let older = match batch {
+                    Batch::Results(results) => Some((results, fetched.origin)),
+                    Batch::Rejected(..) => None,
+                };
+                return Ok(Batch::Rejected(index, older));
             }
             notes.cache(fetched.origin, fetched.cache_error);
-            if let (Batch::Rejected(index), Some(cache)) = (&batch, cache) {
+            if let (Batch::Rejected(index, _), Some(cache)) = (&batch, cache) {
                 let stored = cache.store_note(&note, rejection(*index).as_bytes());
                 notes.cache(Origin::Network, stored.err());
             }
@@ -416,7 +439,7 @@ fn send_batch(
         Err(Error::OfflineCacheMiss { host }) => {
             let (index, _, origin) = noted().ok_or(Error::OfflineCacheMiss { host })?;
             notes.cache(origin, None);
-            Ok(Batch::Rejected(index))
+            Ok(Batch::Rejected(index, None))
         }
         Err(err) => Err(err),
     }

@@ -1520,6 +1520,46 @@ fn offline_mode_uses_the_newest_answer() {
     assert_eq!(report.findings, new.findings);
 }
 
+/// The run that stored the rejections ended before OSV answered the shorter
+/// request.
+#[test]
+fn offline_mode_falls_back_to_the_older_answer() {
+    let hours = |n: u64| Duration::from_secs(n * 3600);
+    let dir = TestDir::new();
+    let components = || {
+        vec![
+            component("pkg:npm/lodash@4.17.20"),
+            component("pkg:npm/odd@1.0.0"),
+            component("pkg:npm/odd2@1.0.0"),
+        ]
+    };
+    let id = [INJECTION.to_owned()];
+    let fake = Fake::default();
+    let results = [(&id[..], None), (&[], None), (&[], None)];
+    fake.batch(reply(200, batch_json(&results)))
+        .lodash_records();
+    let old = client_after(&fake, &dir, Duration::ZERO, false);
+    let old = run(&old, components()).unwrap();
+
+    let fake = Fake::default();
+    (fake.batch(rejection(1)).batch(rejection(1))).batch(reply(404, ""));
+    assert!(run(&client_after(&fake, &dir, hours(30), false), components()).is_err());
+
+    let client = client_after(&Fake::default(), &dir, hours(31), true);
+    let options = Options {
+        offline: Some(OfflineSource::Flag),
+        ..Options::default()
+    };
+    let report = osv::query(&client, &sbom(components()), &options).unwrap();
+    assert_eq!((report.checked, report.skipped.len()), (3, 0));
+    assert_eq!(report.findings, old.findings);
+    assert!(
+        report.warnings[0].contains("31 hours old"),
+        "{:?}",
+        report.warnings
+    );
+}
+
 #[test]
 fn a_rejection_that_names_no_query_is_an_error() {
     let two = || vec![component("pkg:npm/a@1.0.0"), component("pkg:npm/b@1.0.0")];
