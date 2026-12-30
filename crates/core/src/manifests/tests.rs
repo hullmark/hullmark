@@ -399,10 +399,66 @@ fn nuget_packages_outside_project_files_are_reported() {
     check("nuget-old", &[("packages.config", "<packages />")], &[]);
     for name in ["Directory.Build.props", "Directory.Build.targets"] {
         let props = (name, reference);
-        check("nuget-old", &[props], &[(Manager::NuGet, name, 0)]);
-        check("nuget-old", &[props, lock], &[]);
+        let missing = [(Manager::NuGet, name, 0)];
+        check("nuget-old", &[props], &missing);
+        check("nuget-old", &[props, ("app/app.csproj", ""), lock], &[]);
         check("nuget-old", &[(name, "<Project />")], &[]);
+        // It applies to every project below.
+        let tool = ("tool/tool.fsproj", "");
+        check(
+            "nuget-old",
+            &[props, ("app/app.csproj", ""), lock, tool],
+            &missing,
+        );
+        check("nuget-old", &[props, tool, lock], &missing);
     }
+}
+
+#[test]
+fn a_nuget_lock_file_covers_only_its_own_project() {
+    let reference = "<PackageReference Include=\"A\" />";
+    let app = ("app.csproj", reference);
+    let missing = [(Manager::NuGet, "app.csproj", 0)];
+    let built = ("bin/Release/net8.0/app.deps.json", "{}");
+    check("nuget-own", &[app, built], &[]);
+    let tool = ("tool/tool.csproj", "");
+    let of_tool = ("tool/bin/Release/net8.0/tool.deps.json", "{}");
+    check("nuget-own", &[app, tool, of_tool], &missing);
+    check("nuget-own", &[app, tool, of_tool, built], &[]);
+    let lock = ("tool/packages.lock.json", "{}");
+    check("nuget-own", &[app, lock], &missing);
+    let old = (
+        "packages.config",
+        "<packages><package id=\"A\"/></packages>",
+    );
+    let missing = [(Manager::PackagesConfig, "packages.config", 0)];
+    check("nuget-own", &[old, lock], &missing);
+}
+
+#[test]
+fn unusual_forms_of_manifests_are_read() {
+    let utf16 = "\u{fffd}\u{fffd}<\0p\0a\0c\0k\0a\0g\0e\0s\0/\0>\0";
+    for text in [utf16, "<packages>\r\n<package\r\n  id=\"A\" /></packages>"] {
+        let expected = [(Manager::PackagesConfig, "packages.config", 0)];
+        check("forms", &[("packages.config", text)], &expected);
+    }
+    let esp = |text: &str, reported: bool| {
+        let name = "main/idf_component.yml";
+        let expected: &[_] = if reported {
+            &[(Manager::EspIdf, name, 0)]
+        } else {
+            &[]
+        };
+        check("forms", &[(name, text)], expected);
+    };
+    esp("\u{feff}dependencies:\n  a/b: 1.0.0\n", true);
+    esp("\"dependencies\" :\n  a/b: 1.0.0\n", true);
+    esp("{dependencies: {a/b: 1.0.0}}\n", true);
+    esp("{version: 1.0.0}\n", false);
+    esp("examples:\n  dependencies: x\n# dependencies: y\n", false);
+    let large = "#".repeat(usize::try_from(MAX_MANIFEST).unwrap() + 1);
+    let expected = [(Manager::EspIdf, "dependencies.lock", 0)];
+    check("forms", &[("dependencies.lock", &large)], &expected);
 }
 
 #[test]

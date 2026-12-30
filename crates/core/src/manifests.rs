@@ -144,10 +144,10 @@ pub struct Search {
 /// Searches `root` for manifests that declare dependencies but have no lock
 /// file that Syft reads. `sbom` is the SBOM that Syft made for `root`:
 /// Electron, the Go standard library, npm development dependencies and vcpkg
-/// packages are looked up in it. Problems do not fail the search: directories that cannot be read make
-/// it incomplete, and a manifest that cannot be read or parsed counts as
-/// declaring dependencies. A `package.json` like that with a lock file says
-/// nothing about Electron.
+/// packages are looked up in it. Problems do not fail the search:
+/// directories that cannot be read make it incomplete, and a manifest that
+/// cannot be read or parsed counts as declaring dependencies. A
+/// `package.json` like that with a lock file says nothing about Electron.
 ///
 /// A lock file belongs to a manifest if it lies in the same directory. In
 /// addition:
@@ -161,7 +161,9 @@ pub struct Search {
 /// - Dart: anywhere, if it lists the package as a local one (`path`);
 /// - Swift: anywhere, if it pins every package the manifest names, since the
 ///   packages of an app are pinned in its Xcode project;
-/// - NuGet: also below the project, where the build writes `*.deps.json`;
+/// - NuGet: `*.deps.json`, which the build writes further down, belongs to
+///   the innermost project around it. A `Directory.Build.props` or `.targets`
+///   needs one for every project below it;
 /// - Python: also in a `requirements` directory next to the manifest. A
 ///   virtual environment with packages counts as a lock file, because Syft
 ///   reads the packages installed in it.
@@ -484,14 +486,13 @@ fn manifest(name: &str) -> Option<Manager> {
         "platformio.ini" => Manager::PlatformIo,
         "idf_component.yml" | "dependencies.lock" => Manager::EspIdf,
         "go.mod" => Manager::GoStandardLibrary,
-        _ if [".csproj", ".fsproj", ".vbproj"]
-            .iter()
-            .any(|e| name.ends_with(e)) =>
-        {
-            Manager::NuGet
-        }
+        _ if is_nuget_project(Path::new(name)) => Manager::NuGet,
         _ => return None,
     })
+}
+
+fn is_nuget_project(path: &Path) -> bool {
+    (path.extension()).is_some_and(|e| ["csproj", "fsproj", "vbproj"].iter().any(|p| e == *p))
 }
 
 /// Only files that Syft reads: not `npm-shrinkwrap.json`, `bun.lockb`,
@@ -720,7 +721,7 @@ impl Files {
         // Whether a lock file for `dir` may lie where the walk did not get.
         let unknown = |manager, dir: &Path| match manager {
             // Paths sort by component: what lies below `dir` follows it.
-            Manager::Gradle | Manager::NuGet | Manager::PackagesConfig => {
+            Manager::Gradle | Manager::NuGet => {
                 (unsearched.range(dir..).next()).is_some_and(|d| d.starts_with(dir))
             }
             Manager::Swift => !unsearched.is_empty(),
@@ -734,6 +735,21 @@ impl Files {
         let locked_builds: BTreeSet<&Path> = (locked.iter())
             .filter(|(manager, _)| *manager == Manager::Gradle)
             .filter_map(|(_, dir)| dir.ancestors().find(|d| builds.contains_key(d)))
+            .collect();
+        let nuget_projects: BTreeSet<&Path> = (self.manifests.iter())
+            .filter(|(manager, path)| *manager == Manager::NuGet && is_nuget_project(path))
+            .map(|(_, path)| parent(path))
+            .collect();
+        let nuget_locked: BTreeSet<&Path> = (self.locks.iter())
+            .filter(|lock| lock.manager == Manager::NuGet)
+            .filter_map(|lock| {
+                let dir = parent(&lock.path);
+                if lock.path.ends_with("packages.lock.json") {
+                    Some(dir)
+                } else {
+                    dir.ancestors().find(|d| nuget_projects.contains(d))
+                }
+            })
             .collect();
         let mut workspaces: BTreeMap<(Manager, &Path), bool> = BTreeMap::new();
         let mut unlocked = Vec::new();
@@ -757,11 +773,16 @@ impl Files {
                 Manager::Gradle => builds.get(dir) == Some(&path) && !locked_builds.contains(dir),
                 Manager::Swift => (swift.get(path).and_then(Option::as_ref))
                     .is_none_or(|packages| !packages.is_subset(&swift_pins)),
+                Manager::NuGet if !is_nuget_project(path) => {
+                    let mut below = (nuget_projects.range(dir..))
+                        .take_while(|project| project.starts_with(dir))
+                        .peekable();
+                    let covered = below.peek().is_some()
+                        && below.all(|project| nuget_locked.contains(project));
+                    !covered && declares_dependencies(manager, path, reader)
+                }
                 Manager::NuGet | Manager::PackagesConfig => {
-                    let below = (locked.range((Manager::NuGet, dir)..).next()).is_some_and(
-                        |(m, lock_dir)| *m == Manager::NuGet && lock_dir.starts_with(dir),
-                    );
-                    !below && declares_dependencies(manager, path, reader)
+                    !nuget_locked.contains(dir) && declares_dependencies(manager, path, reader)
                 }
                 Manager::Vcpkg => (reader.read(path, MAX_MANIFEST))
                     .is_none_or(|text| lacks_vcpkg_dependencies(path, &text, listed)),
@@ -821,8 +842,8 @@ impl Files {
         let without_lock: BTreeSet<&Path> = unlocked.iter().map(|(_, path)| *path).collect();
         let (mut declared, mut missing) = (false, false);
         for (_, path) in self.manifests.iter().filter(|(m, _)| *m == Manager::Npm) {
-            // npm leaves the name out of its lock file if it is the one of the
-            // directory. Syft then takes the path from the lock file.
+            // npm omits a package's name from the lock file if it equals the
+            // name of its directory. Syft then lists the path instead.
             own.extend(path_names(parent(path)).filter(|name| listed.has("npm", name)));
             let has_lock = !without_lock.contains(path.as_path());
             if !has_lock && !has_npm {
@@ -884,11 +905,11 @@ impl Files {
         };
         let (locks, manifests): (Vec<&Path>, Vec<&Path>) =
             files().partition(|path| path.ends_with("dependencies.lock"));
-        // Other tools could use this name.
+        // Other tools could use this name. One that cannot be read counts.
         let locks: BTreeMap<&Path, &Path> = (locks.into_iter())
             .filter(|path| {
                 (reader.read(path, MAX_MANIFEST))
-                    .is_some_and(|text| text.contains("manifest_hash:"))
+                    .is_none_or(|text| text.contains("manifest_hash:") || text.contains('\0'))
             })
             .map(|path| (parent(path), path))
             .collect();
@@ -975,30 +996,37 @@ fn declares_dependencies(manager: Manager, path: &Path, reader: &Reader<'_>) -> 
     let Some(text) = reader.read(path, MAX_MANIFEST) else {
         return true;
     };
+    // UTF-16, which Visual Studio reads, for example.
+    if text.contains('\0') {
+        return true;
+    }
+    let text = text.trim_start_matches('\u{feff}');
     let line_starts = |prefixes: &[&str]| {
         (text.lines()).any(|line| prefixes.iter().any(|p| line.trim_start().starts_with(p)))
     };
     match manager {
-        Manager::Npm => json_has(&text, &NPM_KINDS, |_| true),
+        Manager::Npm => json_has(text, &NPM_KINDS, |_| true),
         // `php` and `ext-*` are not packages.
-        Manager::Composer => json_has(&text, &["require", "require-dev"], |k| k.contains('/')),
-        Manager::Dart => (text.lines())
-            .any(|l| l.starts_with("dependencies:") || l.starts_with("dev_dependencies:")),
-        Manager::EspIdf => (text.lines()).any(|l| l.starts_with("dependencies:")),
+        Manager::Composer => json_has(text, &["require", "require-dev"], |k| k.contains('/')),
+        Manager::Dart => {
+            yaml_has_key(text, "dependencies") || yaml_has_key(text, "dev_dependencies")
+        }
+        Manager::EspIdf => yaml_has_key(text, "dependencies"),
         // A platform brings a framework and its libraries.
         Manager::PlatformIo => line_starts(&["lib_deps", "platform", "framework"]),
         // `requires`, but not `tool_requires` and `python_requires`.
         Manager::Conan => (text.match_indices("requires"))
             .any(|(at, _)| !text[..at].ends_with(|c: char| c == '_' || c.is_alphanumeric())),
         // The modules are parts of the engine.
-        Manager::Unity => json_has(&text, &["dependencies"], |k| {
+        Manager::Unity => json_has(text, &["dependencies"], |k| {
             !k.starts_with("com.unity.modules.")
         }),
         Manager::Bundler => line_starts(&["gem ", "gem(", "gemspec"]),
         Manager::NuGet => text.contains("<PackageReference"),
-        Manager::PackagesConfig => text.contains("<package "),
+        Manager::PackagesConfig => (text.split("<package").skip(1))
+            .any(|rest| rest.starts_with(|c: char| c.is_ascii_whitespace())),
         Manager::Python if path.extension().is_some_and(|e| e == "in") => {
-            requirements(&text) != Requirements::Empty
+            requirements(text) != Requirements::Empty
         }
         Manager::Python => (text.parse::<toml::Table>()).map_or(true, |t| python_dependencies(&t)),
         Manager::Cargo => (text.parse::<toml::Table>()).map_or(true, |t| cargo_dependencies(&t)),
@@ -1028,6 +1056,20 @@ fn installed_name<'a>(name: &'a str, version: &'a str) -> &'a str {
 
 /// The objects of a `package.json` that name packages to install.
 const NPM_KINDS: [&str; 3] = ["dependencies", "devDependencies", "optionalDependencies"];
+
+/// Whether a YAML mapping has `key` at the top level: at the start of a line,
+/// also in quotes, or anywhere if the mapping is written as `{...}`.
+fn yaml_has_key(text: &str, key: &str) -> bool {
+    let quotes = ['"', '\''];
+    let is_key = |line: &str| {
+        (line.trim_start_matches(quotes).strip_prefix(key))
+            .is_some_and(|rest| (rest.trim_start_matches(quotes).trim_start()).starts_with(':'))
+    };
+    text.contains(key)
+        && text
+            .lines()
+            .any(|line| line.starts_with('{') || is_key(line))
+}
 
 fn parse_json(text: &str) -> Option<serde_json::Value> {
     serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()

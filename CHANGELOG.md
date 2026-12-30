@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The warning about a missing Electron follows aliases such as `"electron": "npm:electron-nightly@22.0.0"`. It stayed although the SBOM listed Electron, and did not appear if only the alias named Electron.
 - `vulns` no longer calls a package the only one that was checked if local Dart packages were checked too. `check` says that local Dart packages do not count as components of an SBOM.
 - `vulns` with a directory gives one warning, not two, about a Dart or Flutter project without a `pubspec.lock`.
+- A `packages.lock.json` or `*.deps.json` of another project further down no longer hides that a .NET project has no lock file.
 - The version `go1.22.5` that Syft writes for the Go standard library no longer gives a warning that it differs from the package URL.
 - The score of `check` can go down without a change in your project, so `--fail-under` can fail: some `security.txt` and `SECURITY.md` files that counted in 0.1.0 no longer do. The next entries say which.
 - `check` no longer counts a `security.txt` whose `Contact` has no address, such as `mailto:`, `tel:` or `https://` with nothing after it. `Policy` and `Canonical` need a host too.
