@@ -70,7 +70,7 @@ Ready-made services, such as a support chat, are treated like components: assess
 - [ ] Create an EU Login account with multi-factor authentication. ENISA advises registering on its reporting platform only when you need to notify (ENISA FAQ 9).
 - [ ] Check whether the app's core function is listed in Annex III, for example a password manager or VPN. Products outside Annexes III and IV can use self-assessment (Article 32(1); Guidance point 137).
 - [ ] Note when each version was first offered in the EU. Before the first update with new features from 11 December 2027, do a risk assessment. It helps you tell whether the update is a substantial modification (Articles 3(30) and 69(2)).
-- [ ] For apps first offered or substantially modified from that date, start with the risk assessment, an [SBOM](cra-sbom.md) (a list of the app's components) and the [support period](cra-support-period.md). The [CRA FAQ](../cra-faq.md#what-else-does-the-cra-expect-from-a-manufacturer) lists the other duties.
+- [ ] For apps first offered or substantially modified from that date, start with the [risk assessment](cra-risk-assessment-example.md), an [SBOM](cra-sbom.md) (a list of the app's components) and the [support period](cra-support-period.md). The [CRA FAQ](../cra-faq.md#what-else-does-the-cra-expect-from-a-manufacturer) lists the other duties.
 
 ## How Hullmark can help
 
