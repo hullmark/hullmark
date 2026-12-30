@@ -12,7 +12,14 @@ Every answer names the articles, annexes or recitals of the Regulation it is bas
 
 The same references are attached to each item of the readiness checklist in [`rules/cra/`](../rules/cra/).
 
-Six topics have a longer guide with a checklist: [Does the CRA apply to my iOS or Android app?](guides/cra-ios-android-app.md), [How long must I provide security updates?](guides/cra-support-period.md), [Early warning within 24 hours](guides/cra-24-hour-early-warning.md), [SBOM for the CRA](guides/cra-sbom.md), [CRA risk assessment: a filled-in example and a template](guides/cra-risk-assessment-example.md) and [security.txt](guides/security-txt.md).
+These topics have a longer guide with a checklist:
+
+- [Does the CRA apply to my iOS or Android app?](guides/cra-ios-android-app.md)
+- [How long must I provide security updates?](guides/cra-support-period.md)
+- [Early warning within 24 hours](guides/cra-24-hour-early-warning.md)
+- [SBOM for the CRA](guides/cra-sbom.md)
+- [CRA risk assessment: a filled-in example and a template](guides/cra-risk-assessment-example.md)
+- [security.txt: an example, how to publish it, common mistakes](guides/security-txt.md)
 
 ## Questions
 
