@@ -1531,6 +1531,53 @@ fn rejections_are_limited() {
     );
     assert_eq!(fake.sent().len(), MAX_REJECTED + 1);
 
+    // Two spellings of a name count once.
+    let capitals = |n: usize| -> Vec<Component> {
+        (0..n)
+            .map(|i| component(&format!("pkg:swift/github.com/Acme/P{i:03}@1.0.0")))
+            .collect()
+    };
+    let fake = Fake::default();
+    for _ in 0..2 * MAX_REJECTED {
+        fake.batch(rejection(0));
+    }
+    let report = run(&fake.client(false), capitals(MAX_REJECTED)).unwrap();
+    assert_eq!(
+        (report.checked, report.skipped.len()),
+        (0, MAX_REJECTED),
+        "{:?}",
+        report.skipped
+    );
+    let fake = Fake::default();
+    for _ in 0..=2 * MAX_REJECTED {
+        fake.batch(rejection(0));
+    }
+    let err = run(&fake.client(false), capitals(MAX_REJECTED + 1)).unwrap_err();
+    assert!(
+        matches!(err, Error::HttpStatus { status: 400, .. }),
+        "{err}"
+    );
+
+    // Many spellings of one name do not allow any number of requests.
+    let spellings = (0..64u32).map(|bits| {
+        let name: String = ("abcdef".char_indices())
+            .map(|(i, c)| {
+                if bits >> i & 1 == 1 {
+                    c.to_ascii_uppercase()
+                } else {
+                    c
+                }
+            })
+            .collect();
+        component(&format!("pkg:swift/github.com/acme/{name}@1.0.0"))
+    });
+    let fake = Fake::default();
+    for _ in 0..=2 * MAX_REJECTED {
+        fake.batch(rejection(0));
+    }
+    assert!(run(&fake.client(false), spellings.collect()).is_err());
+    assert_eq!(fake.sent().len(), 2 * MAX_REJECTED + 1);
+
     // All rejected: nothing was checked, and no empty request is sent.
     let fake = Fake::default();
     fake.batch(rejection(1)).batch(rejection(0));

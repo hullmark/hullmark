@@ -29,8 +29,9 @@ pub const VULNS_URL: &str = "https://api.osv.dev/v1/vulns/";
 /// asked for with `page_token`. More pages are an error, not a silent cut.
 pub const MAX_PAGES: usize = 10;
 
-/// Most package URLs of one lookup that OSV may reject. It names one per
-/// response, so each costs a request.
+/// Most package URLs of one lookup that OSV may reject. One that is asked for
+/// in two spellings (see [`LookedUp::queries`]) counts once. OSV names one
+/// query per response, so each costs a request, or two with two spellings.
 pub const MAX_REJECTED: usize = 25;
 
 /// Most `GET /v1/vulns/{id}` requests in flight at once.
@@ -265,6 +266,8 @@ fn find_ids(
     // How many queries of each package were rejected.
     let mut rejected: BTreeMap<usize, usize> = BTreeMap::new();
     let mut rejections = 0usize;
+    // The names of the rejected queries, without regard to case.
+    let mut rejected_names = BTreeSet::new();
     let mut matches = 0usize;
     // Each query with the page token, if this is a later page.
     let mut pending: Vec<(&Query, Option<String>)> = queries.iter().map(|q| (q, None)).collect();
@@ -280,11 +283,15 @@ fn find_ids(
                 match send_batch(client, &chunk, notes)? {
                     Batch::Results(results) => break results,
                     Batch::Rejected(index) => {
-                        let ((_, packages), token) = chunk.remove(index);
+                        let ((query, packages), token) = chunk.remove(index);
                         rejections += 1;
-                        // OSV accepted this purl on an earlier page, so it is
-                        // not the problem.
-                        if token.is_some() || rejections > MAX_REJECTED {
+                        rejected_names.insert(query.to_ascii_lowercase());
+                        // An SBOM can have a name in more than two spellings.
+                        let too_many =
+                            rejected_names.len() > MAX_REJECTED || rejections > 2 * MAX_REJECTED;
+                        // With a token, OSV accepted this purl on an earlier
+                        // page, so it is not the problem.
+                        if token.is_some() || too_many {
                             return Err(bad_request());
                         }
                         for package in packages {
