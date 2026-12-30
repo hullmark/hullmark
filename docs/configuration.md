@@ -26,7 +26,7 @@ Invalid files exit with code 2; see [exit codes](exit-codes.md).
 `hullmark --version` prints the version, the commit and the commit date in this format:
 
 ```text
-hullmark 0.1.0 (0123456789ab 2026-12-01)
+hullmark 0.1.1 (0123456789ab 2026-12-01)
 ```
 
 The date is the date of the commit, not of the build, so builds of the same commit print the same text. Builds outside a git checkout print `unknown` for the commit and the date.

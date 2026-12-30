@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.1] - 2026-12-30
+
 ### Added
 
 - A warning if a Go project is scanned without its compiled program: the SBOM then lacks the Go standard library, and `vulns` could report no known vulnerabilities without checking it. `vulns` also warns about an SBOM file that lists Go modules but not the standard library. Go programs that npm installs in `node_modules`, such as esbuild, do not count. The warnings are printed with `--quiet` too, and are in the JSON, Markdown and SARIF reports.
@@ -75,5 +79,6 @@ First release. Hullmark helps small software and device makers prepare for the E
 - Binaries for Linux (x86_64, aarch64) and Windows (x86_64); there are no macOS binaries yet, build from source there. Each comes with a CycloneDX SBOM, plus SHA-256 checksums and GitHub build provenance attestations. The archives include the licenses of third-party code in `THIRD-PARTY-LICENSES.txt`. `docs/releasing.md` shows how to verify a download.
 - Guides: a CRA FAQ for small makers (`docs/cra-faq.md`) and using Hullmark in CI (`docs/ci.md`). `docs/stability.md` lists what stays stable in 0.1.x.
 
-[Unreleased]: https://github.com/hullmark/hullmark/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/hullmark/hullmark/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/hullmark/hullmark/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hullmark/hullmark/releases/tag/v0.1.0

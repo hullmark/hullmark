@@ -87,6 +87,6 @@ Syft reads the lock files of a project, not the finished app. [SBOM for the CRA]
 
 ---
 
-Updated on 30 December 2026. Sources last checked on 29 December 2026. Commands tested with Hullmark 0.1.0.
+Updated on 30 December 2026. Sources last checked on 29 December 2026. Commands tested with Hullmark 0.1.1.
 
 **Disclaimer:** This guide is not legal advice and not a certification. It does not say whether the CRA applies to your app. For a decision about a specific product, read the sources or ask a lawyer.

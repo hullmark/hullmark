@@ -122,14 +122,14 @@ $ hullmark check --answers answers.toml --no-report
 What `check` does not see:
 
 - whether someone reads the messages, and whether your users can find the contact. That is what Article 13(17) is about;
-- whether an OpenPGP signature is valid. Version 0.1.0 does not check the fields of a signed file either, so run `check` before you sign;
+- whether an OpenPGP signature is valid;
 - whether the published file is the same as the one in your project.
 
 ## Common mistakes
 
 | Mistake | What to do |
 |---|---|
-| `Contact` is empty, or still has a `[REPLACE: ...]` placeholder | Fill it in. Also look for `mailto:` with nothing after it: version 0.1.0 of Hullmark does not notice that. |
+| `Contact` is empty, or still has a `[REPLACE: ...]` placeholder | Fill it in. |
 | `Contact: security@example.com` | Add `mailto:` in front. |
 | `http://` links | Use `https://`. |
 | Two addresses in one `Contact` line | Write one line for each. |
@@ -161,6 +161,6 @@ What `check` does not see:
 
 ---
 
-Updated on 30 December 2026. Sources last checked on 30 December 2026. Commands tested with Hullmark 0.1.0.
+Updated on 30 December 2026. Sources last checked on 30 December 2026. Commands tested with Hullmark 0.1.1.
 
 **Disclaimer:** This guide is not legal advice and not a certification. It does not say whether the CRA applies to your product or whether your contact is sufficient. For a decision about a specific product, read the sources or ask a lawyer.
