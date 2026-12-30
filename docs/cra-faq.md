@@ -12,7 +12,14 @@ Every answer names the articles, annexes or recitals of the Regulation it is bas
 
 The same references are attached to each item of the readiness checklist in [`rules/cra/`](../rules/cra/).
 
-Four questions have a longer guide with a checklist: [Does the CRA apply to my iOS or Android app?](guides/cra-ios-android-app.md), [How long must I provide security updates?](guides/cra-support-period.md), [Early warning within 24 hours](guides/cra-24-hour-early-warning.md) and [SBOM for the CRA](guides/cra-sbom.md).
+These topics have a longer guide with a checklist:
+
+- [Does the CRA apply to my iOS or Android app?](guides/cra-ios-android-app.md)
+- [How long must I provide security updates?](guides/cra-support-period.md)
+- [Early warning within 24 hours](guides/cra-24-hour-early-warning.md)
+- [SBOM for the CRA](guides/cra-sbom.md)
+- [CRA risk assessment: a filled-in example and a template](guides/cra-risk-assessment-example.md)
+- [security.txt: an example, how to publish it, common mistakes](guides/security-txt.md)
 
 ## Questions
 
@@ -212,7 +219,7 @@ Reporting already applies, and the other obligations follow on 11 December 2027.
 - [ ] Publish a vulnerability disclosure policy and a contact address; `hullmark init` drafts the files for both (Annex I Part II, points 5 and 6).
 - [ ] Decide the support period, state its end date where you sell the product, and write down why (Article 13(8) and 13(19)).
 - [ ] Check whether your product falls into Annex III or IV (Articles 7, 8, 32).
-- [ ] Start the risk assessment and the technical documentation (Article 13(2) to 13(4), Annex VII).
+- [ ] Start the [risk assessment](guides/cra-risk-assessment-example.md) and the technical documentation (Article 13(2) to 13(4), Annex VII).
 
 [`hullmark check`](commands/check.md) runs a readiness checklist and lists your gaps.
 
