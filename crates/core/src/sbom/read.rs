@@ -862,7 +862,11 @@ impl Builder {
         // These sum up, so the limit in `warn` does not hide them.
         let mut last = Vec::new();
         if self.components.is_empty() {
-            last.push("the SBOM lists no components".to_owned());
+            last.push(match self.skipped {
+                0 => "the SBOM lists no components".to_owned(),
+                1 => "the SBOM lists 1 component, which was skipped".to_owned(),
+                n => format!("the SBOM lists {n} components, which were all skipped"),
+            });
         }
         // Only the first component with the product's key, in document
         // order, is the product; others are checked, and so are parts of the

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - More forms of paths, passwords and tokens in the names of an SBOM are left out of tables, Markdown, SARIF and warnings: after `&`, `,`, `[`, `<` or a quote, after `./` (`./Users/name/lib`), `user:password@1.0`, and a token between `/` and a host (`lib/token@host/path`). Without a package URL, a name such as `junit:junit@4.13.2` is now shown as `junit`, because it has the form of a user name and password.
 - `vulns --offline` uses the newest answer of OSV if OSV rejected a package URL that it had accepted before: the package is listed as not checked, as in the online run, instead of being checked with the older answer.
 - `vulns` stops only if OSV rejects more than 25 package URLs. A name with capitals that is asked for in two spellings counted twice, so 13 of them could end the lookup with exit code 3.
+- If every component of an SBOM was skipped because it has neither a usable name nor a valid package URL, the warning says so instead of "the SBOM lists no components".
 
 ## [0.1.0] - 2026-12-29
 

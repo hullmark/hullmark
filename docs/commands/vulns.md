@@ -191,7 +191,7 @@ The reports contain some of them too:
 
 Problems found while reading the SBOM include:
 
-- a component whose name is missing or longer than 4096 bytes. If it has a valid package URL, it is listed and checked under the name in that URL. If not, it is skipped;
+- a component whose name is missing or longer than 4096 bytes. If it has a valid package URL, it is listed and checked under the name in that URL. If not, it is skipped. If that leaves no component, another warning says so;
 - an invalid package URL: the component is listed as not checked, without a package URL;
 - a version that differs from the one in the package URL.
 
