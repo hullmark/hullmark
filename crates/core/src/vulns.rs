@@ -314,7 +314,7 @@ pub struct NotChecked {
     /// The canonical package URL, if valid.
     pub purl: Option<String>,
     /// Why: `product`, `no_purl`, `no_version`, `local_package`,
-    /// `not_published`, `no_namespace`, `rejected`,
+    /// `not_published`, `invalid_version`, `no_namespace`, `rejected`,
     /// `distro_not_supported_yet`, `type_not_supported_yet` or
     /// `unsupported_ecosystem`.
     #[serde(serialize_with = "reason_key")]
@@ -340,6 +340,7 @@ fn reason_key<S: Serializer>(reason: &SkipReason, s: S) -> std::result::Result<S
         SkipReason::NoVersion => "no_version",
         SkipReason::LocalPackage => "local_package",
         SkipReason::NotPublished => "not_published",
+        SkipReason::InvalidVersion => "invalid_version",
         SkipReason::NoNamespace => "no_namespace",
         SkipReason::Rejected => "rejected",
         SkipReason::DistroNotSupportedYet => "distro_not_supported_yet",
@@ -349,12 +350,13 @@ fn reason_key<S: Serializer>(reason: &SkipReason, s: S) -> std::result::Result<S
 }
 
 /// Every [`SkipReason`], in the order reports list them.
-pub const REASONS: [SkipReason; 10] = [
+pub const REASONS: [SkipReason; 11] = [
     SkipReason::Product,
     SkipReason::NoPurl,
     SkipReason::NoVersion,
     SkipReason::LocalPackage,
     SkipReason::NotPublished,
+    SkipReason::InvalidVersion,
     SkipReason::NoNamespace,
     SkipReason::Rejected,
     SkipReason::DistroNotSupportedYet,
@@ -372,6 +374,7 @@ pub fn reason_text(reason: SkipReason) -> &'static str {
         SkipReason::NotPublished => {
             "the name or version is not that of a published package, for example a local path or a URL"
         }
+        SkipReason::InvalidVersion => "the version is not one that packages of this type have",
         SkipReason::NoNamespace => "a Swift package URL without the repository",
         SkipReason::Rejected => "OSV rejected the package URL",
         SkipReason::TypeNotSupportedYet => "package type not supported yet",

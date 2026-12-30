@@ -7,6 +7,8 @@
 //! accepted. Of the registries, only NuGet has names with letters outside
 //! ASCII; malicious packages use them to look like others.
 
+use std::ops::RangeInclusive;
+
 #[cfg(feature = "net")]
 use serde_json::Value;
 
@@ -60,6 +62,9 @@ pub(super) fn queries(
         if !number.starts_with(|c: char| c.is_ascii_digit()) {
             return Err(SkipReason::NoVersion);
         }
+    }
+    if !starts_like_version(version, ecosystem) {
+        return Err(SkipReason::InvalidVersion);
     }
     if *ecosystem == Ecosystem::SwiftPM && namespace.is_none() {
         return Err(SkipReason::NoNamespace);
@@ -183,31 +188,39 @@ pub(crate) fn is_published_name(purl: &Purl, ecosystem: &Ecosystem) -> bool {
     }
 }
 
-/// Whether `version` can be the version of a published package.
+/// Whether `version` can be the version of a published package, whatever its
+/// type (see [`starts_like_version`]).
 #[cfg(feature = "net")]
 fn is_published_version(version: &str, ecosystem: &Ecosystem) -> bool {
-    let starts_well = match ecosystem {
-        // `queries` gives versions without a number a reason of their own.
-        Ecosystem::Go => version.starts_with(|c: char| c.is_ascii_alphanumeric()),
-        _ => starts_like_version(version, ecosystem),
+    // Maven has a few versions such as `.1` and `-SNAPSHOT`.
+    let number = match ecosystem {
+        Ecosystem::Maven => version.strip_prefix(['.', '-']).unwrap_or(version),
+        _ => version,
     };
-    version.len() <= MAX_PART_LEN && starts_well && is_plain(version)
+    version.len() <= MAX_PART_LEN
+        && number.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && is_plain(version)
 }
 
 /// Whether `version` starts like a published version of `ecosystem`. Where
 /// all of them start with a number, other text can be a token that an SBOM
-/// tool took from an address (`pkg:npm/lib@ghp_...`). PyPI and Maven have
-/// versions such as `folsom-1` and `r239`.
+/// tool took from an address (`pkg:npm/lib@ghp_...`). OSV ignores a `v`
+/// before a version, but tokens can start with `v1.` too, so it needs a whole
+/// version after it. PyPI and Maven have versions such as `folsom-1` and
+/// `r239`.
 pub(crate) fn starts_like_version(version: &str, ecosystem: &Ecosystem) -> bool {
     let is_number = |text: &str| text.starts_with(|c: char| c.is_ascii_digit());
     let is_tag = || is_number(version.strip_prefix(['v', 'V']).unwrap_or(version));
     match ecosystem {
-        Ecosystem::Cargo
-        | Ecosystem::Npm
-        | Ecosystem::NuGet
-        | Ecosystem::RubyGems
-        | Ecosystem::Pub
-        | Ecosystem::Hex => is_number(version),
+        Ecosystem::Cargo | Ecosystem::Npm | Ecosystem::Pub | Ecosystem::Hex => {
+            is_number(version) || is_v_version(version, 3..=3, &['-', '+'])
+        }
+        Ecosystem::NuGet => {
+            is_number(version) || is_v_version(version, 2..=usize::MAX, &['-', '+'])
+        }
+        Ecosystem::RubyGems => {
+            is_number(version) || is_v_version(version, 2..=usize::MAX, &['-', '+', '.'])
+        }
         Ecosystem::SwiftPM => is_tag(),
         // `go1.22.5`, and `devel` or `(devel)` for a working copy.
         Ecosystem::Go => {
@@ -222,6 +235,26 @@ pub(crate) fn starts_like_version(version: &str, ecosystem: &Ecosystem) -> bool 
             .starts_with(|c: char| c.is_ascii_alphanumeric()),
         _ => version.starts_with(|c: char| c.is_ascii_alphanumeric()),
     }
+}
+
+/// Whether `version` is `v` or `V` and `parts` numbers joined by `.`,
+/// alone or before one of `ends`.
+fn is_v_version(version: &str, parts: RangeInclusive<usize>, ends: &[char]) -> bool {
+    let Some(mut rest) = version.strip_prefix(['v', 'V']) else {
+        return false;
+    };
+    for n in 1.. {
+        let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        if after.len() == rest.len() {
+            return false;
+        }
+        let next = after.strip_prefix('.');
+        match next.filter(|next| next.starts_with(|c: char| c.is_ascii_digit())) {
+            Some(next) => rest = next,
+            None => return parts.contains(&n) && (after.is_empty() || after.starts_with(ends)),
+        }
+    }
+    false
 }
 
 /// Whether `part` has only ASCII letters, digits and `.-_+~!` (`~user` on

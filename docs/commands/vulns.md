@@ -54,7 +54,7 @@ If standard error is a terminal, a line such as `looking up 5554 components in O
 | `summary` | The counts: `components`, `checked`, `not_checked`, `records`, `affected_components`, the records per level (`critical`, `high`, `medium`, `low`, `none`, `unknown`), `known_exploited` (`null` if the KEV catalog is unavailable) and `withdrawn`. |
 | `kev` | `available`, and the `catalog_version` or the `error`. |
 | `findings` | One entry per row; see the next table. |
-| `not_checked` | The components that were not looked up, without the exceptions listed [below](#components-that-are-not-checked): `name`, `version`, `purl`, `reason` and `message` (the reason in words). `purl` is the package URL of the SBOM in its canonical form, with qualifiers and subpath, or `null` if there is no valid one. `reason` is `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`. |
+| `not_checked` | The components that were not looked up, without the exceptions listed [below](#components-that-are-not-checked): `name`, `version`, `purl`, `reason` and `message` (the reason in words). `purl` is the package URL of the SBOM in its canonical form, with qualifiers and subpath, or `null` if there is no valid one. `reason` is `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `invalid_version`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`. |
 | `warnings` | Texts; see [Warnings](#warnings) for the ones it leaves out. |
 
 Each entry of `findings` has:
@@ -89,13 +89,14 @@ Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted.
 - the product the SBOM describes. In an SBOM that Syft made for a directory, this is also the Dart or Flutter project whose `pubspec.yaml` lies at the top of that directory;
 - no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does a Go version without a number, such as `devel`);
 - an npm package with the version `0.0.0-use.local`. Yarn gives this version to local packages, from a workspace or a `link:`; OSV would treat it as a very old version of the published package and report vulnerabilities that your copy may not have;
-- a package URL whose name or version is not that of a published package, for example a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL, a Git address, or for npm and Cargo a version that does not start with a digit (`latest`). It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
+- a package URL whose name or version is not that of a published package, for example a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
+- a version that packages of this type do not have, such as `latest` for npm. It can be a token, so it is not sent to OSV and not shown. A [warning](#warnings) names these components, so that a report without vulnerabilities does not look complete. A `v` before a whole version (`v4.17.20`) is accepted;
 - a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
 - a package URL that OSV rejected. The other components are still checked;
 - a package type that Hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`) and others. OSV may have records for them;
 - a package type OSV does not cover (CocoaPods). A subspec such as `AFNetworking/NSURLSession` is shown under the package URL of its pod.
 
-Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.
+Review these components another way, for example in the advisories of each project. If a version is missing or cannot be used, correct it in the SBOM and run `vulns` again.
 
 Components with the same package URL (or name and version) share a line, such as `(12 components)`. For each reason except the product, at most 5 lines are shown, then the number of components left out. `--format json` lists every one of them.
 
@@ -181,7 +182,7 @@ Warnings go to standard error, also with `--quiet`:
 - problems found while reading the SBOM (listed below);
 - for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file), and [Electron](sbom.md#npm-development-dependencies) if it is missing;
 - an SBOM that lists only the product, only one package that may be the product, or a Dart or Flutter project but no packages from a `pubspec.lock`;
-- components that were not checked, with the count per reason (the product alone gives no warning);
+- components that were not checked, with the count per reason (the product alone gives no warning). A second warning names the ones whose version cannot be used;
 - values OSV sent that were dropped;
 - in offline mode, the age of cached data that is 24 hours old or older. More recent data gives only a note, which `--quiet` hides and no report contains;
 - the first problem with the cache;
@@ -190,8 +191,8 @@ Warnings go to standard error, also with `--quiet`:
 
 The reports contain some of them too:
 
-- **JSON** has them in `warnings`, except those about `--fail-on` and about components that were not checked (these are in `not_checked`).
-- **Markdown and SARIF** have the ones about the SBOM: problems found while reading it, and missing dependencies. Both also say if the KEV catalog is unavailable.
+- **JSON** has them in `warnings`, except those about `--fail-on` and the counts of components that were not checked (these are in `not_checked`).
+- **Markdown and SARIF** have the ones about the SBOM: problems found while reading it, missing dependencies, and versions that cannot be used. Both also say if the KEV catalog is unavailable.
 - **The table** does not contain warnings: `hullmark vulns sbom.cdx.json > report.txt` leaves them out of the file.
 
 Problems found while reading the SBOM include:

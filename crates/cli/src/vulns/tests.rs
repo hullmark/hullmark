@@ -438,6 +438,75 @@ fn hostile_sbom_text_is_escaped_in_every_format() {
     assert_eq!(err.exit(), Exit::Usage);
 }
 
+/// A version that is not looked up must not leave a report that looks clean.
+#[test]
+fn a_dropped_version_is_a_warning_in_every_report() {
+    let dir = TempDir::new();
+    let file = dir.0.join("versions.cdx.json");
+    let mut purls = vec!["pkg:npm/is-odd@3.0.1", "pkg:npm/lodash@latest"];
+    let check_all = |purls: &[&str], expected: &str| {
+        let components: Vec<String> = (purls.iter())
+            .map(|p| format!(r#"{{"type": "library", "name": "x", "purl": "{p}"}}"#))
+            .collect();
+        let doc = format!(
+            r#"{{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [{}]}}"#,
+            components.join(",")
+        );
+        std::fs::write(&file, doc).unwrap();
+        for format in ["table", "json", "markdown", "sarif"] {
+            let fake = Fake::new();
+            (fake.replies.lock().unwrap()).insert(
+                QUERYBATCH_URL.to_owned(),
+                (200, br#"{"results":[{}]}"#.to_vec()),
+            );
+            let argv = [
+                "hullmark",
+                "vulns",
+                "x.json",
+                "-q",
+                "--format",
+                format,
+                "--fail-on",
+                "high",
+            ];
+            let out = check_argv(fake, &argv, &file);
+            assert_eq!(exit(&out), Exit::Ok);
+            let line =
+                format!("warning: {expected}; correct the version in the SBOM and run vulns again");
+            assert_eq!(
+                out.stderr.iter().filter(|l| **l == line).count(),
+                1,
+                "{:?}",
+                out.stderr
+            );
+            let start = expected.split(" because").next().unwrap();
+            // The table has no warnings, only the component and the reason.
+            let shown = if format == "table" {
+                "not checked: pkg:npm/lodash - the version"
+            } else {
+                start
+            };
+            assert!(out.stdout.contains(shown), "{format}: {}", out.stdout);
+        }
+    };
+    check_all(
+        &purls,
+        "1 component not checked because the package URL has no usable version: pkg:npm/lodash",
+    );
+    purls.extend([
+        "pkg:cargo/b@x",
+        "pkg:cargo/c@x",
+        "pkg:cargo/d@x",
+        "pkg:cargo/e@x",
+        "pkg:cargo/f@x",
+        "pkg:cargo/g@x",
+    ]);
+    check_all(
+        &purls,
+        "7 components not checked because the package URL has no usable version: pkg:npm/lodash, pkg:cargo/b, pkg:cargo/c, pkg:cargo/d, pkg:cargo/e and 2 more",
+    );
+}
+
 /// The fixture has a password (`s3cretpw`) and a user name (`someone`) in
 /// every place where SBOM tools write addresses and paths.
 #[test]

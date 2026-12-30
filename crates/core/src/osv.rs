@@ -186,6 +186,9 @@ pub enum SkipReason {
     /// example, a local path, a URL or a token. It is not sent, so that OSV
     /// does not learn paths, user names or passwords.
     NotPublished,
+    /// Its version does not start as versions of its package type do, such as
+    /// `latest` for npm. It can be a token, so it is not sent.
+    InvalidVersion,
     /// A Swift package URL without a namespace, as Syft writes it for
     /// packages from a registry. OSV identifies Swift packages by repository.
     NoNamespace,

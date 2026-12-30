@@ -1095,18 +1095,6 @@ fn local_paths_and_addresses_are_never_sent() {
         "pkg:npm/lod%D0%B0sh@1.0.0",
         "pkg:golang/git.example.com/someone%40b/c@v1.0.0",
         "pkg:gem/lib@..",
-        // A token in place of the version, where versions start with a number.
-        "pkg:npm/lib@ghp_s3cretpw",
-        "pkg:npm/%40acme/lib@npm_s3cretpw",
-        "pkg:npm/lib@v1.s3cretpw",
-        "pkg:cargo/lib@ghp_s3cretpw",
-        "pkg:nuget/lib@s3cretpw",
-        "pkg:gem/lib@s3cretpw",
-        "pkg:pub/lib@s3cretpw",
-        "pkg:hex/lib@s3cretpw",
-        "pkg:swift/github.com/acme/lib@ghp_s3cretpw",
-        "pkg:composer/acme/lib@ghp_s3cretpw",
-        "pkg:composer/acme/lib@vs3cretpw",
         // Hosts without a domain.
         "pkg:swift/192.168.1.5/someone/lib@1.0.0",
         "pkg:golang/10.0.0.5/someone/lib@v1.0.0",
@@ -1115,6 +1103,40 @@ fn local_paths_and_addresses_are_never_sent() {
     let reasons = skip_reasons(&not_published);
     for (purl, reason) in not_published.iter().zip(reasons) {
         assert_eq!(reason, SkipReason::NotPublished, "{purl}");
+    }
+    // Versions that packages of these types do not have, such as a token.
+    let invalid_version = [
+        "pkg:npm/lib@ghp_s3cretpw",
+        "pkg:npm/%40acme/lib@npm_s3cretpw",
+        "pkg:npm/lib@latest",
+        "pkg:npm/lib@v1.s3cretpw",
+        "pkg:npm/lib@v1.2.s3cretpw",
+        "pkg:npm/lib@v1.2.3s3cretpw",
+        "pkg:npm/lib@v1.2.3.4",
+        "pkg:npm/lib@v1.2",
+        "pkg:npm/lib@vv1.2.3",
+        "pkg:cargo/lib@ghp_s3cretpw",
+        "pkg:cargo/lib@v1.s3cretpw",
+        "pkg:nuget/lib@s3cretpw",
+        "pkg:nuget/lib@v1",
+        "pkg:nuget/lib@v1.2.s3cretpw",
+        "pkg:gem/lib@s3cretpw",
+        "pkg:gem/lib@v1.s3cretpw",
+        "pkg:pub/lib@s3cretpw",
+        "pkg:hex/lib@s3cretpw",
+        "pkg:swift/github.com/acme/lib@ghp_s3cretpw",
+        "pkg:composer/acme/lib@ghp_s3cretpw",
+        "pkg:composer/acme/lib@vs3cretpw",
+    ];
+    // `v9adbeef...` is a token of hexadecimal digits.
+    let hex: Vec<String> = ["npm", "cargo", "nuget", "gem", "pub", "hex"]
+        .map(|ty| format!("pkg:{ty}/lib@v9adbeef01234567"))
+        .into();
+    let hex: Vec<&str> = hex.iter().map(String::as_str).collect();
+    assert_eq!(skip_reasons(&hex), [SkipReason::InvalidVersion; 6]);
+    let reasons = skip_reasons(&invalid_version);
+    for (purl, reason) in invalid_version.iter().zip(reasons) {
+        assert_eq!(reason, SkipReason::InvalidVersion, "{purl}");
     }
     // Types that OSV is not asked about at all.
     let reasons = skip_reasons(&["pkg:generic/opt/someone/foo@1.0.0"]);
@@ -1139,7 +1161,9 @@ fn local_paths_and_addresses_are_never_sent() {
     // The rest of the SBOM is still checked, and nothing else is sent.
     let fake = Fake::default();
     fake.batch(reply(200, r#"{"results":[{}]}"#));
-    let mut all: Vec<Component> = not_published.iter().map(|p| component(p)).collect();
+    let mut all: Vec<Component> = (not_published.iter().chain(&invalid_version))
+        .map(|p| component(p))
+        .collect();
     all.push(component("pkg:npm/lodash@4.17.21"));
     let report = run(&fake.client(false), all).unwrap();
     assert_eq!(report.checked, 1);
@@ -1265,6 +1289,18 @@ fn published_names_are_sent_as_they_are() {
         "pkg:composer/symfony/http-kernel@dev-main",
         "pkg:composer/symfony/http-kernel@4.4.x-dev",
         "pkg:composer/symfony/http-kernel@v5.4.20",
+        // OSV ignores the `v`.
+        "pkg:npm/lodash@v4.17.20",
+        "pkg:npm/lodash@V4.17.20",
+        "pkg:npm/%40babel/core@v7.0.0-beta.1%2Bbuild.5",
+        "pkg:cargo/time@v0.1.40",
+        "pkg:pub/http@v0.13.0%2B1",
+        "pkg:hex/phoenix@v1.6.0-rc.1",
+        "pkg:nuget/Newtonsoft.Json@v12.0",
+        "pkg:nuget/Newtonsoft.Json@v12.0.1.5-beta",
+        "pkg:gem/nokogiri@v1.13.0",
+        "pkg:gem/rails@v7.1.0.rc1",
+        "pkg:gem/nokogiri@v1.16-x86_64-linux",
         "pkg:swift/github.com/apple/swift-nio@v2.29.0",
         "pkg:pypi/pytz@2004b",
         // These start with a letter in OSV: PYSEC-2012-19, GHSA-3w73-fmf3-hg5c.
