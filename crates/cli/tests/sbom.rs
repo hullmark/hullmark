@@ -654,7 +654,7 @@ mod fake_syft {
         assert_eq!(output.status.code(), Some(0));
         assert_eq!(
             text(&output.stderr),
-            "warning: skipped a component without a name and without a valid package URL\nwarning: the SBOM lists no components\n"
+            "warning: skipped a component without a name and without a valid package URL\nwarning: the SBOM lists 1 component, which was skipped\n"
         );
     }
 

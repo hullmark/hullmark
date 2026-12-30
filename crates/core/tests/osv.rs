@@ -1104,6 +1104,96 @@ fn local_paths_and_addresses_are_never_sent() {
     for (purl, reason) in not_published.iter().zip(reasons) {
         assert_eq!(reason, SkipReason::NotPublished, "{purl}");
     }
+    // Versions that packages of these types do not have, such as a token.
+    let invalid_version = [
+        "pkg:npm/lib@ghp_s3cretpw",
+        "pkg:npm/%40acme/lib@npm_s3cretpw",
+        "pkg:npm/lib@latest",
+        "pkg:npm/lib@v1.s3cretpw",
+        "pkg:npm/lib@v1.2.s3cretpw",
+        "pkg:npm/lib@v1.2.3s3cretpw",
+        "pkg:npm/lib@v1.2.3.4",
+        "pkg:npm/lib@v1.2",
+        "pkg:npm/lib@vv1.2.3",
+        "pkg:cargo/lib@ghp_s3cretpw",
+        "pkg:cargo/lib@v1.s3cretpw",
+        "pkg:nuget/lib@s3cretpw",
+        "pkg:nuget/lib@v1",
+        "pkg:nuget/lib@v1.2.s3cretpw",
+        "pkg:gem/lib@s3cretpw",
+        "pkg:gem/lib@v1.s3cretpw",
+        "pkg:pub/lib@s3cretpw",
+        "pkg:hex/lib@s3cretpw",
+        "pkg:swift/github.com/acme/lib@ghp_s3cretpw",
+        "pkg:composer/acme/lib@ghp_s3cretpw",
+        "pkg:composer/acme/lib@vs3cretpw",
+    ];
+    // `v9adbeef...` is a token of hexadecimal digits.
+    let hex: Vec<String> = ["npm", "cargo", "nuget", "gem", "pub", "hex"]
+        .map(|ty| format!("pkg:{ty}/lib@v9adbeef01234567"))
+        .into();
+    let hex: Vec<&str> = hex.iter().map(String::as_str).collect();
+    assert_eq!(skip_reasons(&hex), [SkipReason::InvalidVersion; 6]);
+    let reasons = skip_reasons(&invalid_version);
+    for (purl, reason) in invalid_version.iter().zip(reasons) {
+        assert_eq!(reason, SkipReason::InvalidVersion, "{purl}");
+    }
+    // Tokens in a known form, for every type, and long words without a `.`.
+    let ghp = format!("ghp_{}", "a1B2".repeat(9));
+    let aws = format!("AKIA{}", "A1B2".repeat(4));
+    let sha = "9eadbeef".repeat(5);
+    let types = [
+        "npm",
+        "cargo",
+        "nuget",
+        "gem",
+        "pub",
+        "hex",
+        "pypi",
+        "maven/a",
+        "composer/a",
+        "swift/github.com/a",
+        "golang/github.com/a",
+    ];
+    for ty in types {
+        for token in [&ghp, &aws] {
+            let in_name = format!("pkg:{ty}/{token}@1.0.0");
+            assert_eq!(
+                skip_reasons(&[&in_name]),
+                [SkipReason::NotPublished],
+                "{ty}"
+            );
+        }
+        let versions = [
+            ghp.clone(),
+            aws.clone(),
+            format!("1{ghp}"),
+            format!("dev-{ghp}"),
+            sha.clone(),
+            format!("v{sha}"),
+        ];
+        for version in versions {
+            let purl = format!("pkg:{ty}/lib@{version}");
+            let long = version.ends_with(&sha);
+            if long && ["pypi", "maven/a"].contains(&ty) {
+                assert_eq!(sent_for(&purl), [purl]);
+                continue;
+            }
+            // Go versions without a number have a reason of their own.
+            let go = ty.starts_with("golang")
+                && version.starts_with(|c: char| c.is_ascii_alphabetic() && c != 'v');
+            let expected = if go {
+                SkipReason::NoVersion
+            } else {
+                SkipReason::InvalidVersion
+            };
+            assert_eq!(skip_reasons(&[&purl]), [expected], "{ty} {version}");
+        }
+    }
+    assert_eq!(
+        skip_reasons(&[&format!("pkg:npm/%40{ghp}/lib@1.0.0")]),
+        [SkipReason::NotPublished]
+    );
     // Types that OSV is not asked about at all.
     let reasons = skip_reasons(&["pkg:generic/opt/someone/foo@1.0.0"]);
     assert_eq!(reasons, [SkipReason::TypeNotSupportedYet]);
@@ -1118,15 +1208,18 @@ fn local_paths_and_addresses_are_never_sent() {
             "pkg:golang/example.com/a@devel",
             "pkg:golang/std@(devel)",
             "pkg:golang/std@devel%20go1.23-abc",
-            "pkg:golang/example.com/a@devel%20%2B1a2b"
+            "pkg:golang/example.com/a@devel%20%2B1a2b",
+            "pkg:golang/example.com/a@master"
         ]),
-        [SkipReason::NoVersion; 4]
+        [SkipReason::NoVersion; 5]
     );
 
     // The rest of the SBOM is still checked, and nothing else is sent.
     let fake = Fake::default();
     fake.batch(reply(200, r#"{"results":[{}]}"#));
-    let mut all: Vec<Component> = not_published.iter().map(|p| component(p)).collect();
+    let mut all: Vec<Component> = (not_published.iter().chain(&invalid_version))
+        .map(|p| component(p))
+        .collect();
     all.push(component("pkg:npm/lodash@4.17.21"));
     let report = run(&fake.client(false), all).unwrap();
     assert_eq!(report.checked, 1);
@@ -1251,7 +1344,27 @@ fn published_names_are_sent_as_they_are() {
         "pkg:npm/_@1.0.0",
         "pkg:composer/symfony/http-kernel@dev-main",
         "pkg:composer/symfony/http-kernel@4.4.x-dev",
+        "pkg:composer/symfony/http-kernel@v5.4.20",
+        "pkg:composer/symfony/http-kernel@DEV-main",
+        "pkg:composer/symfony/http-kernel@dev-a-branch-with-quite-a-long-name-of-its-own",
+        "pkg:pypi/torch@bc2caa7fdf006894eff7af936babde69ab5a40f8-huydhn-debug",
+        // OSV ignores the `v`.
+        "pkg:npm/lodash@v4.17.20",
+        "pkg:npm/lodash@V4.17.20",
+        "pkg:npm/%40babel/core@v7.0.0-beta.1%2Bbuild.5",
+        "pkg:cargo/time@v0.1.40",
+        "pkg:pub/http@v0.13.0%2B1",
+        "pkg:hex/phoenix@v1.6.0-rc.1",
+        "pkg:nuget/Newtonsoft.Json@v12.0",
+        "pkg:nuget/Newtonsoft.Json@v12.0.1.5-beta",
+        "pkg:gem/nokogiri@v1.13.0",
+        "pkg:gem/rails@v7.1.0.rc1",
+        "pkg:gem/nokogiri@v1.16-x86_64-linux",
+        "pkg:swift/github.com/apple/swift-nio@v2.29.0",
         "pkg:pypi/pytz@2004b",
+        // These start with a letter in OSV: PYSEC-2012-19, GHSA-3w73-fmf3-hg5c.
+        "pkg:pypi/keystone@folsom-1",
+        "pkg:maven/com.googlecode.owasp-java-html-sanitizer/owasp-java-html-sanitizer@r239",
         "pkg:pypi/epoch@1%212.0%2Blocal.1",
         "pkg:maven/org.apache.spark/spark-core_2.12@3.5.0",
         "pkg:maven/com.example/app@1.0-SNAPSHOT",
@@ -1425,6 +1538,87 @@ fn a_purl_that_osv_rejects_is_left_out() {
     check(&report);
 }
 
+/// OSV can reject a purl that it accepted before, and accept it again.
+#[test]
+fn offline_mode_uses_the_newest_answer() {
+    let hours = |n: u64| Duration::from_secs(n * 3600);
+    let dir = TestDir::new();
+    let components = || {
+        vec![
+            component("pkg:npm/lodash@4.17.20"),
+            component("pkg:npm/odd@1.0.0"),
+        ]
+    };
+    let id = [INJECTION.to_owned()];
+    let accepted = |hour| {
+        let fake = Fake::default();
+        fake.batch(reply(200, batch_json(&[(&[], None), (&id, None)])))
+            .lodash_records();
+        run(&client_after(&fake, &dir, hours(hour), false), components()).unwrap()
+    };
+    let offline = |hour| {
+        let client = client_after(&Fake::default(), &dir, hours(hour), true);
+        run(&client, components()).unwrap()
+    };
+    let old = accepted(0);
+    assert_eq!(offline(1).findings, old.findings);
+
+    let fake = Fake::default();
+    fake.batch(rejection(1))
+        .batch(reply(200, batch_json(&[(&id, None)])))
+        .lodash_records();
+    let rejected = run(&client_after(&fake, &dir, hours(25), false), components()).unwrap();
+    assert_eq!(skipped(&rejected), [(1, SkipReason::Rejected)]);
+    let report = offline(26);
+    assert_eq!(skipped(&report), skipped(&rejected));
+    assert_eq!(report.findings, rejected.findings);
+
+    let new = accepted(50);
+    let report = offline(51);
+    assert_eq!((report.checked, report.skipped.len()), (2, 0));
+    assert_eq!(report.findings, new.findings);
+}
+
+/// The run that stored the rejections ended before OSV answered the shorter
+/// request.
+#[test]
+fn offline_mode_falls_back_to_the_older_answer() {
+    let hours = |n: u64| Duration::from_secs(n * 3600);
+    let dir = TestDir::new();
+    let components = || {
+        vec![
+            component("pkg:npm/lodash@4.17.20"),
+            component("pkg:npm/odd@1.0.0"),
+            component("pkg:npm/odd2@1.0.0"),
+        ]
+    };
+    let id = [INJECTION.to_owned()];
+    let fake = Fake::default();
+    let results = [(&id[..], None), (&[], None), (&[], None)];
+    fake.batch(reply(200, batch_json(&results)))
+        .lodash_records();
+    let old = client_after(&fake, &dir, Duration::ZERO, false);
+    let old = run(&old, components()).unwrap();
+
+    let fake = Fake::default();
+    (fake.batch(rejection(1)).batch(rejection(1))).batch(reply(404, ""));
+    assert!(run(&client_after(&fake, &dir, hours(30), false), components()).is_err());
+
+    let client = client_after(&Fake::default(), &dir, hours(31), true);
+    let options = Options {
+        offline: Some(OfflineSource::Flag),
+        ..Options::default()
+    };
+    let report = osv::query(&client, &sbom(components()), &options).unwrap();
+    assert_eq!((report.checked, report.skipped.len()), (3, 0));
+    assert_eq!(report.findings, old.findings);
+    assert!(
+        report.warnings[0].contains("31 hours old"),
+        "{:?}",
+        report.warnings
+    );
+}
+
 #[test]
 fn a_rejection_that_names_no_query_is_an_error() {
     let two = || vec![component("pkg:npm/a@1.0.0"), component("pkg:npm/b@1.0.0")];
@@ -1472,6 +1666,53 @@ fn rejections_are_limited() {
         "{err}"
     );
     assert_eq!(fake.sent().len(), MAX_REJECTED + 1);
+
+    // Two spellings of a name count once.
+    let capitals = |n: usize| -> Vec<Component> {
+        (0..n)
+            .map(|i| component(&format!("pkg:swift/github.com/Acme/P{i:03}@1.0.0")))
+            .collect()
+    };
+    let fake = Fake::default();
+    for _ in 0..2 * MAX_REJECTED {
+        fake.batch(rejection(0));
+    }
+    let report = run(&fake.client(false), capitals(MAX_REJECTED)).unwrap();
+    assert_eq!(
+        (report.checked, report.skipped.len()),
+        (0, MAX_REJECTED),
+        "{:?}",
+        report.skipped
+    );
+    let fake = Fake::default();
+    for _ in 0..=2 * MAX_REJECTED {
+        fake.batch(rejection(0));
+    }
+    let err = run(&fake.client(false), capitals(MAX_REJECTED + 1)).unwrap_err();
+    assert!(
+        matches!(err, Error::HttpStatus { status: 400, .. }),
+        "{err}"
+    );
+
+    // Many spellings of one name do not allow any number of requests.
+    let spellings = (0..64u32).map(|bits| {
+        let name: String = ("abcdef".char_indices())
+            .map(|(i, c)| {
+                if bits >> i & 1 == 1 {
+                    c.to_ascii_uppercase()
+                } else {
+                    c
+                }
+            })
+            .collect();
+        component(&format!("pkg:swift/github.com/acme/{name}@1.0.0"))
+    });
+    let fake = Fake::default();
+    for _ in 0..=2 * MAX_REJECTED {
+        fake.batch(rejection(0));
+    }
+    assert!(run(&fake.client(false), spellings.collect()).is_err());
+    assert_eq!(fake.sent().len(), 2 * MAX_REJECTED + 1);
 
     // All rejected: nothing was checked, and no empty request is sent.
     let fake = Fake::default();

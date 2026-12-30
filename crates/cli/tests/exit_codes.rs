@@ -495,7 +495,7 @@ fn vulns_warnings_show_no_address_or_local_path() {
         "a component without a name is listed as `lib`, the name in its package URL",
         "component `b`: invalid package URL: it must start with `pkg:`",
         "component `c`: the version differs from the package URL version",
-        "component `(name not shown: it is a path or an address)`: invalid package URL",
+        "component `(name not shown: it is a path, an address or a token)`: invalid package URL",
     ];
     for (file, text) in [("a.cdx.json", cyclonedx), ("a.spdx.json", &spdx)] {
         std::fs::write(dir.0.join(file), text).unwrap();

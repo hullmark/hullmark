@@ -1604,7 +1604,7 @@ fn spdx_package_without_a_name_gives_one_warning() {
         messages(&warnings),
         [
             "skipped a component without a name and without a valid package URL",
-            "the SBOM lists no components"
+            "the SBOM lists 1 component, which was skipped"
         ]
     );
     let refs =
@@ -1672,7 +1672,7 @@ fn skipped_components_are_counted_beyond_the_warning_limit() {
     assert_eq!(
         messages(&warnings[MAX_WARNINGS..]),
         [
-            "the SBOM lists no components",
+            "the SBOM lists 101 components, which were all skipped",
             "1 more warning not shown; components skipped in total (no usable name or package URL): 101"
         ]
     );
