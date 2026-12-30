@@ -124,7 +124,7 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), Cl
         stderr::line(format!("warning: {warning}"));
     }
     let quiet = settings.verbosity == Verbosity::Quiet;
-    warnings.extend(gaps::report_for_vulns(dir, &mut sbom, quiet));
+    warnings.extend(gaps::mark_and_report(dir, &mut sbom, quiet));
     Ok((sbom, warnings))
 }
 

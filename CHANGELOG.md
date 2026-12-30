@@ -17,13 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The warnings about CocoaPods and vcpkg say that `vulns` does not check these packages even if the SBOM lists them.
+- The warnings about CocoaPods and vcpkg say that `vulns` does not check these packages even if the SBOM lists them. If the SBOM lists only one CocoaPods or vcpkg package, the advice to look for its lock file is gone: it did not help.
 - Documentation: the README starts with example output, and the pages in `docs/` are shorter and easier to scan.
 
 ### Fixed
 
-- `vulns` with a directory no longer counts your own npm packages, such as those of a workspace, as checked dependencies. If the SBOM lists nothing else, for example because all dependencies are `devDependencies`, a warning says so, also with `--quiet`, and `--fail-on` exits with 2 instead of 0 if no threshold is reached.
-- The warning about a missing Electron follows aliases such as `"electron": "npm:electron-nightly@22.0.0"`. It stayed although the SBOM listed Electron, and did not appear if only the alias named Electron.
+- `vulns` with a directory no longer counts your own npm packages, such as those of a workspace, as checked dependencies. If the SBOM lists nothing else, because all dependencies are `devDependencies` or the project has none, a warning says so, also with `--quiet`, and `--fail-on` exits with 2 instead of 0 if no threshold is reached. A CI job for such a project can start to fail.
+- The warning about a missing Electron follows aliases such as `"electron": "npm:electron-nightly@22.0.0"`. Before, it stayed although the SBOM listed Electron, and did not appear if only the alias named Electron.
 - `vulns` no longer calls a package the only one that was checked if local Dart packages were checked too. `check` says that local Dart packages do not count as components of an SBOM.
 - `vulns` with a directory gives one warning, not two, about a Dart or Flutter project without a `pubspec.lock`.
 - A `packages.lock.json` or `*.deps.json` of another project further down no longer hides that a .NET project has no lock file.

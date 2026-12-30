@@ -92,7 +92,7 @@ Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted.
 - a package URL whose name or version looks like a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address, not a published package. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
 - a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
 - a package URL that OSV rejected. The other components are still checked;
-- a package type that Hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`), C and C++ packages (`generic`, `conan`, `vcpkg`) and others. OSV may have records for them. See [C and C++ libraries and firmware](sbom.md#c-and-c-libraries-and-firmware);
+- a package type that Hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`), C and C++ packages (`generic`, `conan`, `vcpkg`) and others. OSV may have records for them. See [Packages that `vulns` does not check](sbom.md#packages-that-vulns-does-not-check);
 - a package type OSV does not cover (CocoaPods). A subspec such as `AFNetworking/NSURLSession` is shown under the package URL of its pod.
 
 Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.

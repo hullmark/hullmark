@@ -33,7 +33,7 @@ An SBOM from `sbom generate` lists what Syft finds in the files of the directory
 
 ### Projects without a lock file
 
-For most package managers, Syft reads lock files only. `sbom generate`, and `vulns` with a directory, warn about projects that have dependencies but no lock file that Syft reads. Gradle builds and Podfiles always count as having dependencies, and so do manifests that cannot be read. There is one warning per package manager, one for [Electron](#npm-development-dependencies) and one for the [Go standard library](#go-standard-library), with one project as an example. Warnings go to standard error, also with `--quiet`, and do not change the exit code:
+For most package managers, Syft reads lock files only. `sbom generate`, and `vulns` with a directory, warn about projects that have dependencies but no lock file that Syft reads. Gradle builds and Podfiles always count as having dependencies, and so do manifests that cannot be read. There is one warning per package manager (two for NuGet if there is a `packages.config` as well), one for [Electron](#npm-development-dependencies) and one for the [Go standard library](#go-standard-library), with one project as an example. Warnings go to standard error, also with `--quiet`, and do not change the exit code:
 
 ```console
 $ hullmark sbom generate android-app -o sbom.cdx.json
@@ -59,7 +59,7 @@ wrote 1 component to sbom.cdx.json
 | ESP-IDF: `idf_component.yml` with dependencies, `dependencies.lock` | none |
 | Unity: `Packages/manifest.json` | none |
 
-`vulns` does not check CocoaPods, vcpkg, Conan, PlatformIO, ESP-IDF and Unity packages, even if the SBOM lists them: see [C and C++ libraries and firmware](#c-and-c-libraries-and-firmware).
+`vulns` does not check CocoaPods, vcpkg, Conan, PlatformIO, ESP-IDF and Unity packages, even if the SBOM lists them: see [Packages that `vulns` does not check](#packages-that-vulns-does-not-check).
 
 No warning does not mean that the SBOM is complete:
 
@@ -75,11 +75,11 @@ No warning does not mean that the SBOM is complete:
 
 The search does not take Syft's `exclude` setting into account, so it can warn about a project that you left out on purpose.
 
-### C and C++ libraries and firmware
+### Packages that `vulns` does not check
 
-Hullmark checks almost nothing of a product in C or C++. Syft lists only what a few package managers name, and `vulns` does not look up the package URL types that such components have (`generic`, `conan`, `vcpkg`) or components without a package URL, such as those that only have a CPE. `vulns` lists them as not checked. The same is true for the packages of PlatformIO, ESP-IDF and Unity.
+Hullmark checks almost nothing of a product in C or C++. Syft lists only what a few package managers name, and `vulns` does not look up the package URL types that such components have (`generic`, `conan`, `vcpkg`) or components without a package URL, such as those that only have a CPE. `vulns` lists them as not checked. The same is true for the packages of PlatformIO, ESP-IDF, Unity and CocoaPods.
 
-For these, add each library with its version to the `components` of the SBOM by hand, for example as `{"type": "library", "name": "ArduinoJson", "version": "6.21.3"}`, so that the SBOM is complete and the report names them as not checked. Then follow the security advisories of each project. The warnings for a directory stay, because Hullmark creates its SBOM anew; check the SBOM file instead.
+For these, add each library with its version to the `components` of the SBOM by hand, for example as `{"type": "library", "name": "ArduinoJson", "version": "6.21.3"}`, so that the SBOM is complete and the report names them as not checked. Then follow the security advisories of each library. The warnings for a directory stay, because Hullmark creates its SBOM anew; check the SBOM file instead.
 
 ### Copies of libraries
 

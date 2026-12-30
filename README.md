@@ -39,6 +39,7 @@ log4j-core        2.14.1   GHSA-jfh8-c2jp-5v3q  CVE-2021-44228  critical 10.0   
 
 - **Not legal advice and not a certification.** Hullmark supports self-assessment. It does not decide whether the CRA applies to you or whether your product meets it.
 - **Only need a vulnerability scanner?** [Other tools](#when-to-use-another-tool) cover more, including container images.
+- **C and C++, firmware:** `vulns` checks almost nothing yet; see [what is missing](https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md#packages-that-vulns-does-not-check).
 - **Privacy:** no account, no telemetry. `vulns` sends package names and versions to OSV; see [What leaves your machine](#what-leaves-your-machine).
 - **Status:** early development. Commands, options and output can change before version 1.0; [what stays stable](https://github.com/hullmark/hullmark/blob/main/docs/stability.md) lists what scripts can rely on in 0.1.x.
 - **Systems:** binaries for Linux and Windows. On macOS, [build from source](#build-from-source).

@@ -915,7 +915,7 @@ fn check_directory(files: &[(&str, &str)], doc: &str, results: &str) -> (Output,
     };
     let settings = resolve(&cli.global, &Config::default()).unwrap();
     let (mut sbom, _) = Sbom::from_json_bytes(doc.as_bytes()).unwrap();
-    let warnings = gaps::report_for_vulns(Some(&dir.0), &mut sbom, false);
+    let warnings = gaps::mark_and_report(Some(&dir.0), &mut sbom, false);
     (
         check_with(&sbom, &warnings, vulns, &settings, results),
         warnings,
@@ -1161,7 +1161,11 @@ fn a_dart_project_without_a_lock_file_gives_one_warning() {
     // The other package may be a project without its dependencies, too.
     let (_, warnings) = check_directory(&files, &directory(&[app, tray_app()]), "{}");
     assert_eq!(warnings.len(), 2, "{warnings:?}");
-    assert!(warnings[1].starts_with("the SBOM lists only one package besides local ones ("));
+    assert!(
+        warnings[1].starts_with(
+            "the SBOM lists only one package that is not from the scanned directory ("
+        )
+    );
 }
 
 /// The only package can be a real one, so it is checked, but not called clean.

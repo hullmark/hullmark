@@ -29,7 +29,7 @@ pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) {
 /// [`no_dependencies`], and marks the npm packages of `dir` in `sbom`, so
 /// that they do not count as dependencies. `dir` is `None` for an SBOM file.
 /// Returns the warnings, escaped and without `warning: `.
-pub fn report_for_vulns(dir: Option<&Path>, sbom: &mut Sbom, quiet: bool) -> Vec<String> {
+pub fn mark_and_report(dir: Option<&Path>, sbom: &mut Sbom, quiet: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let mut reported: Vec<Manager> = Vec::new();
     if let Some(dir) = dir {
@@ -94,9 +94,9 @@ fn warning(unlocked: &Unlocked) -> String {
         n => format!(" and {n} more projects"),
     };
     let project = escape_for_log_line(&unlocked.example.display().to_string());
-    if !is_checked(unlocked.manager) {
+    if !vulns_looks_up(unlocked.manager) {
         return format!(
-            "the SBOM lacks {name} dependencies of {project}{more}, and `hullmark vulns` does not check {name} packages: {reason}. {fix}, and check the advisories of each project."
+            "the SBOM lacks {name} dependencies of {project}{more}: {reason}. {fix} `hullmark vulns` does not check {name} packages, even if the SBOM lists them, so look up the security advisories of each library yourself."
         );
     }
     let single = [Manager::Electron, Manager::GoStandardLibrary];
@@ -156,29 +156,39 @@ fn no_other_dependencies(sbom: &Sbom, reported: &[Manager]) -> Option<&'static s
         )
     };
     sbom.may_list_only_the_product().then_some(if components().any(is_local) {
-        "the SBOM lists only one package besides local ones (GitHub Actions not counted). If it is your own product, any dependencies it has are missing and were not checked: make sure that their lock file exists, and create the SBOM again"
+        "the SBOM lists only one package that is not from the scanned directory (GitHub Actions not counted). If it is your own product, any dependencies it has are missing and were not checked: make sure that their lock file exists, and create the SBOM again"
     } else {
         "the SBOM lists only one package (GitHub Actions not counted). If it is your own product, any dependencies it has are missing and were not checked: make sure that their lock file exists, and create the SBOM again"
     })
 }
 
-/// Whether `vulns` can look up the packages once they are in the SBOM. OSV
-/// does not cover the others, or Hullmark does not support them.
-fn is_checked(manager: Manager) -> bool {
-    !matches!(
-        manager,
+/// Whether `vulns` looks up the packages once they are in the SBOM. OSV does
+/// not cover the others, or Hullmark does not support them.
+fn vulns_looks_up(manager: Manager) -> bool {
+    // Every manager is named, so that a new one needs a decision.
+    match manager {
+        Manager::Gradle
+        | Manager::Swift
+        | Manager::Dart
+        | Manager::Npm
+        | Manager::NuGet
+        | Manager::PackagesConfig
+        | Manager::Python
+        | Manager::Composer
+        | Manager::Bundler
+        | Manager::Cargo
+        | Manager::Electron
+        | Manager::GoStandardLibrary => true,
         Manager::CocoaPods
-            | Manager::Vcpkg
-            | Manager::Conan
-            | Manager::PlatformIo
-            | Manager::EspIdf
-            | Manager::Unity
-    )
+        | Manager::Vcpkg
+        | Manager::Conan
+        | Manager::PlatformIo
+        | Manager::EspIdf
+        | Manager::Unity => false,
+    }
 }
 
-/// The name of the package manager, why Syft finds nothing, and what to do:
-/// a sentence, or its first part if the packages are not looked up
-/// ([`is_checked`]).
+/// The name of the package manager, why Syft finds nothing, and what to do.
 fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
     match manager {
         Manager::Gradle => (
@@ -189,7 +199,7 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
         Manager::CocoaPods => (
             "CocoaPods",
             "Syft needs Podfile.lock, which is missing",
-            "Run `pod install` and create the SBOM again",
+            "Run `pod install` and create the SBOM again.",
         ),
         Manager::Swift => (
             "Swift package",
@@ -218,7 +228,7 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
         ),
         Manager::Python => (
             "Python",
-            "Syft needs uv.lock, poetry.lock, pdm.lock, Pipfile.lock or a requirements.txt with exact versions (==), and there is none",
+            "Syft does not read pylock.toml or requirements.in. It needs uv.lock, poetry.lock, pdm.lock, Pipfile.lock or a requirements.txt with exact versions (==), and there is none",
             "Create one with your package manager, or scan the directory that has it.",
         ),
         Manager::Composer => (
@@ -239,27 +249,27 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
         Manager::Vcpkg => (
             "vcpkg",
             "Syft reads only the name and version of the project from vcpkg.json",
-            "Add them to the SBOM from the vcpkg.spdx.json that vcpkg writes for each package it installs",
+            "Add them to the SBOM from the vcpkg.spdx.json that vcpkg writes for each package it installs.",
         ),
         Manager::Conan => (
             "Conan",
             "Syft does not read conanfile.py, and there is no conan.lock",
-            "Run `conan lock create .` and create the SBOM again",
+            "Run `conan lock create .` and create the SBOM again.",
         ),
         Manager::PlatformIo => (
             "PlatformIO",
             "Syft does not read platformio.ini",
-            "Add them to the SBOM by hand",
+            "Add them to the SBOM by hand (see https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md#packages-that-vulns-does-not-check).",
         ),
         Manager::EspIdf => (
             "ESP-IDF",
             "Syft reads neither idf_component.yml nor dependencies.lock",
-            "Add them to the SBOM by hand",
+            "Add them to the SBOM by hand (see https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md#packages-that-vulns-does-not-check).",
         ),
         Manager::Unity => (
             "Unity",
             "Syft does not read Packages/manifest.json",
-            "Add them to the SBOM by hand",
+            "Add them to the SBOM by hand (see https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md#packages-that-vulns-does-not-check).",
         ),
         Manager::Electron => (
             "Electron",
@@ -304,11 +314,11 @@ mod tests {
         unlocked.manager = Manager::PlatformIo;
         let line = warning(&unlocked);
         assert!(
-            line.contains("and `hullmark vulns` does not check PlatformIO packages: Syft "),
+            line.contains(" and 2 more projects: Syft does not read platformio.ini. Add them "),
             "{line}"
         );
         assert!(
-            line.ends_with(" by hand, and check the advisories of each project."),
+            line.contains(" does not check PlatformIO packages, even if the SBOM lists them, "),
             "{line}"
         );
         unlocked.manager = Manager::GoStandardLibrary;

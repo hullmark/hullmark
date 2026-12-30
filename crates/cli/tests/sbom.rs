@@ -986,6 +986,12 @@ mod fake_syft {
                 "PODS:\n  - A (1.0)\n\nDEPENDENCIES:\n  - A (= 1.0)\n\nSPEC CHECKSUMS:\n  A: 3ba7\n".to_owned(),
             ),
             (
+                "conanfile.py",
+                "class A:\n  requires = 'openssl/1.1.1k'\n".to_owned(),
+                "conan.lock",
+                r#"{"version":"0.5","requires":["openssl/1.1.1k#aa%1"],"build_requires":[],"python_requires":[]}"#.to_owned(),
+            ),
+            (
                 "Package.swift",
                 format!(".package(url: \"{nio}\", from: \"2.0.0\")"),
                 "Package.resolved",
