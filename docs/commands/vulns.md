@@ -65,9 +65,10 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
   Names, versions and package URLs can hold local paths, or addresses with a password. The table, Markdown, SARIF and all warnings leave out what looks like one:
 
   - the name is shown up to where the address starts, or only the last part of a path;
-  - package URLs are shown without qualifiers and subpath.
+  - package URLs are shown without qualifiers and subpath;
+  - a version that starts with other text than versions of its type do is left out, because it can be a token.
 
-  This cannot recognise every form, such as the relative path `work/name/lib`.
+  This cannot recognise every form, such as the relative path `work/name/lib`, or `first.last:password@1.0`, which looks like a Maven name. Without a package URL, a Maven name whose group has no dot is cut too: `junit:junit@4.13.2` is shown as `junit`.
 
   JSON keeps the names, versions and package URLs of the SBOM, except in `warnings`; only the package URLs in `findings` lack qualifiers and subpath. Check a report before you publish it, above all JSON.
 

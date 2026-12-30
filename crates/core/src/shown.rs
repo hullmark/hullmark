@@ -39,11 +39,14 @@ const ROOTS: [&str; 12] = [
     "documents",
 ];
 
+/// What can come before a path or an address in a name.
+const SEPARATORS: [char; 10] = [' ', '(', '=', '#', '&', ',', '[', '<', '"', '\''];
+
 /// `name` up to where an address starts, or the last part of a local path.
 pub fn shown_name(name: &str) -> &str {
     let kept = match address_start(name) {
         Some(start) => {
-            name[..start].trim_end_matches(['@', ' ', '(', '/', '"', '\'', '=', '#', '?'])
+            (name[..start]).trim_end_matches(|c| SEPARATORS.contains(&c) || "@/?".contains(c))
         }
         None => name,
     };
@@ -51,9 +54,11 @@ pub fn shown_name(name: &str) -> &str {
         || kept.starts_with("~/")
         || kept.starts_with("../")
         || (kept.strip_prefix('/')).is_some_and(|rest| rest.contains('/'))
-        || (kept.split_once('/')).is_some_and(|(first, rest)| {
-            rest.contains('/') && ROOTS.contains(&first.to_ascii_lowercase().as_str())
-        });
+        || (kept.strip_prefix("./").unwrap_or(kept).split_once('/')).is_some_and(
+            |(first, rest)| {
+                rest.contains('/') && ROOTS.contains(&first.to_ascii_lowercase().as_str())
+            },
+        );
     let shown = if path { last_part(kept) } else { kept };
     if shown.trim().is_empty() && !name.trim().is_empty() {
         return HIDDEN;
@@ -184,15 +189,16 @@ fn last_part(path: &str) -> &str {
 /// The index where an address or a path after a name starts in `text`:
 /// - `//` at the start;
 /// - `scheme:` before `/`, `\`, `~`, `./` or `../`, also a drive letter;
-/// - `/` after a space, `(`, `=` or `#`;
+/// - `/`, `./`, `../` or `~/` after one of [`SEPARATORS`];
 /// - `@`, unless it starts a scope or a version follows (`lib@1.0`);
-/// - `user:password@`, unless a version follows the last `@`
-///   (`org.slf4j:slf4j-api@1.7.36`);
-/// - `?` before a query (`?token=...`);
+/// - `user:password@`, unless a version follows the last `@` and what is
+///   before the `:` has a dot (`org.slf4j:slf4j-api@1.7.36`) or is `pkg`;
+/// - `?` or `&` before a query (`?token=...`);
 /// - a percent-encoded character, which can hide any of these.
 ///
 /// If a host follows the `@`, what is before it can be a user name or a token
-/// and belongs to the address.
+/// and belongs to the address. After a `/`, it does only if more than the host
+/// follows: `actions/checkout@some.branch` names a branch.
 ///
 /// The time is linear in the length of `text`: what needs the rest of the
 /// text is found once, before the loop, or ends it.
@@ -201,14 +207,20 @@ fn address_start(text: &str) -> Option<usize> {
     let is_path = |rest: &str| {
         rest.starts_with(['/', '\\', '~']) || rest.starts_with("./") || rest.starts_with("../")
     };
-    // Where the user name or token before a host starts. It has no `/`:
-    // `actions/checkout@some.branch`.
-    let user_start = |before: &str| {
-        let start = before.rfind([' ', '(', '=', '#']).map_or(0, |i| i + 1);
-        if before[start..].contains('/') {
-            before.len()
-        } else {
-            start
+    // Where the user name or token before the host in `after` starts. `=` can
+    // end a token, and `&` can be part of it.
+    let user_start = |before: &str, after: &str| {
+        let start = (before.trim_end_matches('='))
+            .rfind(|c| c != '&' && SEPARATORS.contains(&c))
+            .map_or(0, |i| i + 1);
+        let user = &before[start..];
+        match user.rfind('/') {
+            None => start,
+            Some(slash) if after[host_end(after)..].starts_with(['/', ':']) => {
+                let package = is_scoped(user) && user.find('/') == Some(slash);
+                if package { before.len() } else { start + slash }
+            }
+            Some(_) => before.len(),
         }
     };
     if text.starts_with("//") {
@@ -219,17 +231,38 @@ fn address_start(text: &str) -> Option<usize> {
     let after_last_at = text.get(last_at + 1..).unwrap_or_default();
     let version_is_last = is_version(after_last_at);
     let host_is_last = starts_with_host(after_last_at);
+    let mut is_group = false;
     for (i, c) in text.char_indices() {
         let (before, rest) = (&text[..i], &text[i + c.len_utf8()..]);
         let found = match c {
             ':' if is_path(rest) => return Some(before.trim_end_matches(is_scheme).len()),
             ':' if rest.starts_with(char::is_whitespace) => false,
             ':' if i < last_at && !version_is_last => {
-                return Some(if host_is_last { user_start(before) } else { i });
+                return Some(if host_is_last {
+                    user_start(before, after_last_at)
+                } else {
+                    i
+                });
             }
-            '/' => {
-                before.ends_with([' ', '(', '=', '#'])
-                    && rest.starts_with(|c: char| !c.is_whitespace())
+            // `Foo::Bar@1.0` is a Perl module.
+            ':' if i < last_at && !is_group && !rest.starts_with(':') && !before.ends_with(':') => {
+                let (_, after) = rest.split_once('@').unwrap_or_default();
+                // Unless this is the version after the last `@`.
+                if after.len() > after_last_at.len() && starts_with_host(after) {
+                    return Some(user_start(before, after));
+                }
+                let start = before.rfind(SEPARATORS).map_or(0, |i| i + 1);
+                is_group = is_host(&before[start..]) || before == "pkg";
+                !is_group
+            }
+            // `</b>` is an HTML tag.
+            '/' if before.ends_with('<') => {
+                (rest.find(['/', '>'])).is_some_and(|end| rest[end..].starts_with('/'))
+            }
+            '/' => before.ends_with(SEPARATORS) && rest.starts_with(|c: char| !c.is_whitespace()),
+            '.' | '~' => {
+                before.ends_with(SEPARATORS)
+                    && (rest.starts_with('/') || (c == '.' && rest.starts_with("./")))
             }
             '@' if i == 0 => !is_scoped(text),
             '@' if before.ends_with('/') && is_scoped(&text[i..]) => false,
@@ -238,11 +271,14 @@ fn address_start(text: &str) -> Option<usize> {
             '@' if i == last_at && version_is_last => false,
             '@' => {
                 return Some(if starts_with_host(rest) {
-                    user_start(before)
+                    user_start(before, rest)
                 } else {
                     i
                 });
             }
+            '&' => (rest
+                .trim_start_matches(|c: char| c.is_ascii_alphanumeric() || "-_.".contains(c)))
+            .starts_with('='),
             '?' => i < last_equals,
             '%' => (rest.as_bytes().get(..2)).is_some_and(|h| h.iter().all(u8::is_ascii_hexdigit)),
             _ => false,
@@ -257,18 +293,20 @@ fn address_start(text: &str) -> Option<usize> {
 /// Whether `text` after `@` starts with a host: a name with a domain,
 /// `localhost`, an IPv4 address, or any name with a port.
 fn starts_with_host(text: &str) -> bool {
-    let end = text
-        .find(['/', ':', '?', '#', ' ', '@'])
-        .unwrap_or(text.len());
-    let (host, rest) = text.split_at(end);
-    let port = rest.strip_prefix(':').is_some_and(|rest| {
-        let end = rest.find(['/', '?', '#', ' ', '@']).unwrap_or(rest.len());
-        rest[..end].parse::<u16>().is_ok()
-    });
+    let (host, rest) = text.split_at(host_end(text));
+    let port = rest
+        .strip_prefix(':')
+        .is_some_and(|rest| rest[..host_end(rest)].parse::<u16>().is_ok());
     is_host(host)
         || host.eq_ignore_ascii_case("localhost")
         || host.parse::<Ipv4Addr>().is_ok()
         || (port && is_plain(host))
+}
+
+/// Where a host, or a port, at the start of `text` ends.
+fn host_end(text: &str) -> usize {
+    text.find(|c| SEPARATORS.contains(&c) || "/:?@)]>".contains(c))
+        .unwrap_or(text.len())
 }
 
 /// Whether `text` after a name and `@` is a version, such as `v4`,
@@ -330,6 +368,17 @@ mod tests {
             "var",
             "optional/a/b",
             "Users guide",
+            "./.github/actions/setup",
+            "Foo::Bar@1.0",
+            "pkg:npm/lib@1.0.0",
+            "org.apache.lucene:lucene-core:jar@8.0.0",
+            "R&D tools",
+            "a&b",
+            "Fast, small <xml> parser",
+            "a <b>c</b>",
+            "lib [beta]",
+            "\"quoted\"",
+            "zope.interface[test]",
             "",
         ] {
             assert_eq!(shown_name(name), name);
@@ -398,6 +447,35 @@ mod tests {
             ("/Users/someone/lib/", "lib"),
             ("~/someone/lib", "lib"),
             ("../someone/lib", "lib"),
+            ("./Users/someone/lib", "lib"),
+            ("./Users/someone/lib", "lib"),
+            ("lib ./Users/someone/lib", "lib"),
+            ("lib=~/someone/lib", "lib"),
+            ("lib,/Users/someone/x", "lib"),
+            ("lib[/Users/someone/x]", "lib"),
+            ("lib</Users/someone/x>", "lib"),
+            ("lib \"/Users/someone/x\"", "lib"),
+            ("lib'../someone/x'", "lib"),
+            ("\"/Users/someone/x\"", HIDDEN),
+            ("lib&token=s3cretpw", "lib"),
+            ("lib&a&token=s3cretpw&b", "lib&a"),
+            ("someone:s3cretpw@1.0", "someone"),
+            ("someone:s3cret@pw@1.0", "someone"),
+            ("lib,someone:s3cretpw@1.0", "lib,someone"),
+            ("a/s3cretpw@h.example/x", "a"),
+            ("a/b/s3cretpw@buildhost:8080", "a/b"),
+            ("a/someone:s3cretpw@h.example/x", "a"),
+            ("@acme/lib@h.example/x", "@acme/lib"),
+            ("lib (s3cretpw@h.example)", "lib"),
+            ("lib[s3cretpw@h.example]", "lib"),
+            ("a/b,s3cretpw@h.example", "a/b"),
+            ("s3cretpw==@h.example/x", HIDDEN),
+            // Without the package URL, `junit` can be a user name.
+            ("junit:junit@4.13.2", "junit"),
+            // Known: these have the form of `org.slf4j:slf4j-api@1.7.36` and
+            // `actions/checkout@some.branch`.
+            ("some.one:pw@1.0", "some.one:pw@1.0"),
+            ("a/token@h.example", "a/token"),
         ] {
             assert_eq!(shown_name(name), expected, "{name}");
         }
@@ -420,6 +498,11 @@ mod tests {
     fn a_version_in_the_package_url_is_no_host() {
         for (name, purl, expected) in [
             ("rexml@3.1.7.3", "pkg:gem/rexml@3.1.7.3", "rexml@3.1.7.3"),
+            (
+                "junit:junit@4.13.2",
+                "pkg:maven/junit/junit@4.13.2",
+                "junit:junit@4.13.2",
+            ),
             (
                 "org.apache.derby:derby@10.14.2.0",
                 "pkg:maven/org.apache.derby/derby@10.14.2.0",
@@ -461,7 +544,7 @@ mod tests {
     fn very_long_names_take_linear_time() {
         let n = 1_000_000;
         let digits = "1.".repeat(n / 2);
-        for unit in [":", "?", "@", "/", "/@a"] {
+        for unit in [":", "?", "@", "/", "/@a", "&", "&a", "a.b:", "</"] {
             let text = unit.repeat(n / unit.len());
             for name in [
                 format!("{text}@{digits}1"),
