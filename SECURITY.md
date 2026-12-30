@@ -22,6 +22,6 @@ Please include:
 
 ## What to expect
 
-Hullmark is maintained on a best-effort basis. We will acknowledge your report, investigate it, and keep you informed through the private advisory. We cannot guarantee response or fix times.
+We will acknowledge your report, investigate it, and keep you informed through the private advisory. We work on reports on a best-effort basis and cannot promise response or fix times, also during the support period.
 
 Once a fix is released, we publish a GitHub security advisory and credit the reporter if they wish.
