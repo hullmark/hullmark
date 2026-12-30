@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- `vulns` with a directory no longer counts your own npm packages, such as those of a workspace, as checked dependencies. If the SBOM lists nothing else, for example because all dependencies are `devDependencies`, a warning says so, also with `--quiet`, and `--fail-on` exits with 2 instead of 0 if no threshold is reached.
 
 ## [0.1.0] - 2026-12-29
 

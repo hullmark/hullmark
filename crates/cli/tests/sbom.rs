@@ -928,6 +928,44 @@ mod fake_syft {
         assert_eq!(err, "wrote 2 components to s.json\n");
     }
 
+    /// The advice in the warning about npm workspaces with development
+    /// dependencies only works.
+    #[test]
+    #[ignore = "needs syft in PATH"]
+    #[allow(clippy::unwrap_used)]
+    fn real_syft_lists_the_packages_of_npm_workspaces() {
+        let dir = TestDir::new();
+        std::fs::create_dir_all(dir.path("project/packages/a")).unwrap();
+        for (name, content) in [
+            (
+                "package.json",
+                r#"{"name":"root","version":"1.0.0","workspaces":["packages/*"],"devDependencies":{"vite":"^5.0.0"}}"#,
+            ),
+            (
+                "packages/a/package.json",
+                r#"{"name":"a","version":"1.0.0"}"#,
+            ),
+            (
+                "package-lock.json",
+                r#"{"name":"root","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"root","version":"1.0.0","workspaces":["packages/*"],"devDependencies":{"vite":"^5.0.0"}},"node_modules/a":{"resolved":"packages/a","link":true},"node_modules/vite":{"version":"5.0.0","dev":true},"packages/a":{"version":"1.0.0"}}}"#,
+            ),
+        ] {
+            std::fs::write(dir.path("project").join(name), content).unwrap();
+        }
+        for (dev, warned) in [("false", true), ("true", false)] {
+            // Without cached data the lookup fails, after the warnings.
+            let output = hullmark()
+                .current_dir(&dir.0)
+                .env("SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES", dev)
+                .args(["vulns", "project", "--offline", "--cache-dir", "c", "-q"])
+                .output()
+                .unwrap();
+            let err = text(&output.stderr);
+            let warning = "warning: the SBOM lists npm packages from this directory, but no";
+            assert_eq!(err.contains(warning), warned, "{err}");
+        }
+    }
+
     /// The real Syft reads the lock files that the warnings rely on.
     #[test]
     #[ignore = "needs syft in PATH"]

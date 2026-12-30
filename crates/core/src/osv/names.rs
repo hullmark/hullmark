@@ -104,13 +104,9 @@ pub(super) fn query_fields(purl: &str) -> String {
         && Ecosystem::from_purl_type(parsed.ty()) == Ecosystem::Go
         && let Some(version) = parsed.version()
     {
-        let name = match parsed.namespace() {
-            Some(namespace) => format!("{namespace}/{}", parsed.name()),
-            None => parsed.name().to_owned(),
-        };
         return format!(
             r#""package":{{"ecosystem":"Go","name":{}}},"version":{}"#,
-            Value::from(name),
+            Value::from(parsed.full_name()),
             Value::from(version)
         );
     }

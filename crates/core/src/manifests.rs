@@ -115,6 +115,11 @@ pub struct Search {
     /// Whether npm development dependencies are declared and the SBOM lists
     /// all of them, as with pnpm.
     pub npm_dev_listed: bool,
+    /// The names under which the SBOM lists the packages that have a
+    /// `package.json` in the directory: the npm project itself, the packages
+    /// of its workspace and other local ones. Files that were not searched or
+    /// read are missing.
+    pub npm_own: BTreeSet<String>,
 }
 
 /// Searches `root` for manifests that declare dependencies but have no lock
@@ -175,7 +180,7 @@ fn find_with(root: &Path, sbom: &Sbom, limits: &Limits) -> Search {
     };
     let listed = Listed::new(sbom);
     let mut unlocked = files.unlocked(&reader, &listed);
-    let npm_dev_listed = files.check_npm(&reader, &listed, &mut unlocked);
+    let (npm_dev_listed, npm_own) = files.check_npm(&reader, &listed, &mut unlocked);
     let mut found: BTreeMap<Manager, (PathBuf, usize)> = BTreeMap::new();
     for (manager, manifest) in unlocked {
         found
@@ -197,6 +202,7 @@ fn find_with(root: &Path, sbom: &Sbom, limits: &Limits) -> Search {
             .filter(|lock| lock.manager == Manager::Npm)
             .count(),
         npm_dev_listed,
+        npm_own,
     }
 }
 
@@ -209,13 +215,7 @@ impl Listed {
         Self(
             purls
                 .filter(|purl| ["npm", "vcpkg"].contains(&purl.ty()))
-                .map(|purl| {
-                    let name = match purl.namespace() {
-                        Some(namespace) => format!("{namespace}/{}", purl.name()),
-                        None => purl.name().to_owned(),
-                    };
-                    (purl.ty().to_owned(), name)
-                })
+                .map(|purl| (purl.ty().to_owned(), purl.full_name()))
                 .collect(),
         )
     }
@@ -742,25 +742,39 @@ impl Files {
     }
 
     /// Adds the npm projects that use Electron to `unlocked` if the SBOM lacks
-    /// it. Those that are there for want of a lock file are not read again.
-    /// Returns [`Search::npm_dev_listed`].
+    /// it, except those that are there for want of a lock file. Returns
+    /// [`Search::npm_dev_listed`] and [`Search::npm_own`].
     fn check_npm<'a>(
         &'a self,
         reader: &Reader<'_>,
         listed: &Listed,
         unlocked: &mut Vec<(Manager, &'a Path)>,
-    ) -> bool {
+    ) -> (bool, BTreeSet<String>) {
+        let mut own = BTreeSet::new();
+        let has_npm = listed.0.iter().any(|(ty, _)| ty == "npm");
         let without_lock: BTreeSet<&Path> = unlocked.iter().map(|(_, path)| *path).collect();
         let (mut declared, mut missing) = (false, false);
         for (_, path) in self.manifests.iter().filter(|(m, _)| *m == Manager::Npm) {
-            if without_lock.contains(path.as_path()) {
+            // npm leaves the name out of its lock file if it is the one of the
+            // directory. Syft then takes the path from the lock file.
+            own.extend(path_names(parent(path)).filter(|name| listed.has("npm", name)));
+            let has_lock = !without_lock.contains(path.as_path());
+            if !has_lock && !has_npm {
                 continue;
             }
             let json = (reader.read(path, MAX_MANIFEST)).and_then(|text| parse_json(&text));
             let Some(json) = json else {
-                missing = true;
+                missing |= has_lock;
                 continue;
             };
+            let name = json.get("name").and_then(serde_json::Value::as_str);
+            own.extend(
+                name.filter(|name| listed.has("npm", name))
+                    .map(str::to_owned),
+            );
+            if !has_lock {
+                continue;
+            }
             let packages = |key| json.get(key).and_then(serde_json::Value::as_object);
             for (name, version) in packages("devDependencies").into_iter().flatten() {
                 let version = version.as_str().unwrap_or_default();
@@ -780,7 +794,7 @@ impl Files {
                 unlocked.push((Manager::Electron, path));
             }
         }
-        declared && !missing
+        (declared && !missing, own)
     }
 
     /// The directories of Gradle builds, each with its first build file.
@@ -807,6 +821,17 @@ impl Files {
         }
         builds
     }
+}
+
+/// `dir` with `/` as a lock file in it or above it names it: `a/b/c` and
+/// `b/c`, but not `c` or `@scope/c`, which can be names of published packages.
+fn path_names(dir: &Path) -> impl Iterator<Item = String> {
+    let parts: Vec<_> = (dir.iter())
+        .map(|part| part.to_string_lossy().into_owned())
+        .collect();
+    (0..parts.len().saturating_sub(1))
+        .map(move |from| parts[from..].join("/"))
+        .filter(|name| !name.starts_with('@'))
 }
 
 /// Whether the manifest in `dir` declares a workspace, whose members share

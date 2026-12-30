@@ -825,7 +825,7 @@ impl Builder {
             ));
         }
         let fits = match raw.origin {
-            Origin::Other => false,
+            Origin::Other | Origin::NpmPackage => false,
             Origin::Project | Origin::DartPackage => {
                 self.of_directory && component.ecosystem == Ecosystem::Pub
             }

@@ -6,7 +6,7 @@ use hullmark_core::escape_for_log_line;
 use hullmark_core::manifests::{
     MAX_DEPTH, MAX_ENTRIES, MAX_READ, Manager, Search, Unlocked, find_unlocked,
 };
-use hullmark_core::sbom::{Ecosystem, Sbom};
+use hullmark_core::sbom::{Component, Ecosystem, Origin, Sbom};
 
 use crate::stderr;
 
@@ -16,14 +16,46 @@ const NPM_DEV_ENV: &str = "SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES";
 /// Prints what `sbom`, which Syft made for `dir`, leaves out: warnings
 /// about projects without a lock file and about Electron, also with `quiet`,
 /// because the vulnerability check cannot see them, and a note about npm
-/// development dependencies. Returns the warnings, escaped and without
-/// `warning: `.
-pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) -> Vec<String> {
+/// development dependencies.
+pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) {
     let search = find_unlocked(dir, sbom);
-    let warnings = warnings(&search);
-    for warning in &warnings {
+    print(&warnings(&search));
+    if !quiet {
+        npm_note(&search, sbom);
+    }
+}
+
+/// Like [`report`], for `vulns`: also prints the warnings of
+/// [`no_dependencies`], and marks the npm packages of `dir` in `sbom`, so
+/// that they do not count as dependencies. `dir` is `None` for an SBOM file.
+/// Returns the warnings, escaped and without `warning: `.
+pub fn report_for_vulns(dir: Option<&Path>, sbom: &mut Sbom, quiet: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(dir) = dir {
+        let search = find_unlocked(dir, sbom);
+        sbom.mark_npm_packages(&search.npm_own);
+        lines = warnings(&search);
+        print(&lines);
+        // The warning about it names the variable too.
+        if !quiet && !sbom.lists_only_npm_packages_of_its_own() {
+            npm_note(&search, sbom);
+        }
+    }
+    // Also after other warnings: they can be about another project.
+    let more = no_dependencies(sbom);
+    print(&more);
+    lines.extend(more);
+    lines
+}
+
+fn print(warnings: &[String]) {
+    for warning in warnings {
         stderr::line(format!("warning: {warning}"));
     }
+}
+
+/// Prints the note about npm development dependencies, unless it is needless.
+fn npm_note(search: &Search, sbom: &Sbom) {
     // Whoever has set the variable, to any value, knows about it.
     let decided = std::env::var_os(NPM_DEV_ENV).is_some_and(|v| !v.is_empty());
     // The warning about Electron names the variable too. With several lock
@@ -32,12 +64,11 @@ pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) -> Vec<String> {
     let needless = search.npm_locks <= 1 && (electron || search.npm_dev_listed);
     let npm =
         search.npm_locks > 0 || (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Npm);
-    if !quiet && !decided && npm && !needless {
+    if !decided && npm && !needless {
         stderr::line(format!(
             "note: Syft leaves out npm development dependencies (devDependencies) by default. If any of them end up in your product, or if you use Yarn workspaces, where Syft can then also miss run-time dependencies, set the environment variable {NPM_DEV_ENV}=true and run this again"
         ));
     }
-    warnings
 }
 
 /// The warnings, without the path of the searched directory: they become part
@@ -70,21 +101,32 @@ fn warning(unlocked: &Unlocked) -> String {
     format!("the SBOM lacks {lacks}, so `hullmark vulns` cannot check {them}: {reason}. {fix}")
 }
 
-/// A warning if `sbom` lists no dependency at all or none of its Dart
+/// Warnings if `sbom` lists no dependency at all or none of its Dart
 /// projects, or only one package that can be the product. Syft lists most
 /// projects without marking them, so the SBOM of a project without a lock
 /// file can look like one whose dependencies were checked.
-pub fn no_dependencies(sbom: &Sbom) -> Option<&'static str> {
+fn no_dependencies(sbom: &Sbom) -> Vec<String> {
+    let mut lines = Vec::new();
+    if sbom.lists_only_npm_packages_of_its_own() {
+        lines.push(format!(
+            "the SBOM lists npm packages from this directory, but no dependencies. Any that they have are missing and were not checked: Syft leaves out npm development dependencies by default. If there are any, set the environment variable {NPM_DEV_ENV}=true and run this again. If they are still missing, update the lock file"
+        ));
+    }
+    lines.extend(no_other_dependencies(sbom).map(str::to_owned));
+    lines
+}
+
+fn no_other_dependencies(sbom: &Sbom) -> Option<&'static str> {
     let components = || sbom.components.iter();
+    let is_other = |c: &Component| sbom.may_be_dependency(c) || c.origin == Origin::NpmPackage;
     if sbom.lacks_dart_dependencies() {
-        return Some(if components().any(|c| sbom.may_be_dependency(c)) {
+        return Some(if components().any(is_other) {
             "the SBOM lists a Dart or Flutter project, but no packages from a pubspec.lock. Any dependencies the project has are missing and were not checked: make sure that pubspec.lock exists, and create the SBOM again"
         } else {
             "the SBOM lists only Dart or Flutter projects, no dependencies. Any that they have are missing and were not checked: make sure that pubspec.lock exists, and create the SBOM again"
         });
     }
-    if components().any(|c| sbom.is_product(c)) && !components().any(|c| sbom.may_be_dependency(c))
-    {
+    if components().any(|c| sbom.is_product(c)) && !components().any(is_other) {
         return Some(
             "the SBOM lists only the product itself, no dependencies. If the product has any, make sure that their lock file exists, and create the SBOM again",
         );
@@ -162,6 +204,8 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     #[test]
@@ -193,6 +237,7 @@ mod tests {
             complete: true,
             npm_locks: 0,
             npm_dev_listed: false,
+            npm_own: BTreeSet::new(),
         };
         assert!(warnings(&search).is_empty());
         search.complete = false;

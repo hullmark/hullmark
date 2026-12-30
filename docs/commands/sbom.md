@@ -142,7 +142,7 @@ Set the variable below to `true` to include development dependencies, or to `fal
 SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true hullmark sbom generate . -o sbom.cdx.json
 ```
 
-Without the variable, the SBOM of npm workspaces that have only development dependencies lists nothing but your own packages. Syft does not mark them, so `vulns` checks them like dependencies and can report no vulnerabilities although no dependency was checked; only the note points to this.
+Without the variable, the SBOM of an npm project or workspace that has only development dependencies lists nothing but your own packages. [`vulns`](vulns.md#output) with the directory recognises them by their `package.json` and warns that no dependency was checked. With an SBOM file it cannot tell them from dependencies.
 
 With Yarn workspaces, always set it to `true`. Without it, Syft 1.57 can also leave out packages needed at run time, for example when a development tool of the root package needs them too. In our test with a large Yarn monorepo, about 200 of 3,200 run-time packages were missing and the result varied between runs; with the variable, none of them were missing.
 

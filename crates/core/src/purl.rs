@@ -491,6 +491,15 @@ impl Purl {
         &self.name
     }
 
+    /// The namespace and the name, joined with `/` (for example
+    /// `@angular/core`), or the name alone. Decoded, untrusted.
+    pub fn full_name(&self) -> String {
+        match &self.namespace {
+            Some(namespace) => format!("{namespace}/{}", self.name),
+            None => self.name.clone(),
+        }
+    }
+
     /// The version, if any. Decoded, untrusted.
     pub fn version(&self) -> Option<&str> {
         self.version.as_deref()

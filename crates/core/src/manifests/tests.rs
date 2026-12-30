@@ -1,4 +1,5 @@
 use super::*;
+use crate::sbom::Origin;
 
 /// A directory with the given files, removed on drop.
 struct Project(PathBuf);
@@ -217,6 +218,46 @@ fn npm_development_dependencies_are_looked_up_in_the_sbom() {
     assert!(!listed(two, &["pkg:npm/c@1.0.0"]));
     assert!(!listed(NPM, &["pkg:npm/lodash@4.17.20"]));
     assert!(!listed("{", &[]));
+}
+
+/// Also those without a lock file of their own, such as `file:` packages.
+#[test]
+fn the_names_of_own_npm_packages_are_looked_up_in_the_sbom() {
+    let root =
+        r#"{"name": "root", "workspaces": ["packages/*"], "devDependencies": {"vite": "5"}}"#;
+    let files = [
+        ("package.json", root),
+        ("package-lock.json", "{}"),
+        ("packages/a/package.json", r#"{"name": "@ws/A"}"#),
+        ("packages/b/package.json", r#"{"name": 1}"#),
+        ("packages/c/package.json", r#"{"name": "unlisted"}"#),
+        ("packages/d/package.json", "{"),
+        ("web/libs/ui/package.json", r#"{"name": "ui"}"#),
+        ("node_modules/vite/package.json", r#"{"name": "vite"}"#),
+        (
+            "local/package.json",
+            r#"{"name": "local", "dependencies": {"x": "1"}}"#,
+        ),
+    ];
+    let purls = [
+        "pkg:npm/root@1.0.0",
+        "pkg:npm/%40ws/A@1.0.0",
+        "pkg:npm/vite@5.0.0",
+        "pkg:npm/local@1.0.0",
+        "pkg:npm/packages/d@1.0.0",
+        "pkg:npm/libs/ui@1.0.0",
+        "pkg:npm/libs/gone@1.0.0",
+        "pkg:pypi/unlisted@1.0.0",
+    ];
+    let mut sbom = sbom(&purls);
+    let search = find_unlocked(&Project::new("npm-own", &files).0, &sbom);
+    let own: Vec<&str> = search.npm_own.iter().map(String::as_str).collect();
+    assert_eq!(own, ["@ws/A", "libs/ui", "local", "packages/d", "root"]);
+    sbom.mark_npm_packages(&search.npm_own);
+    assert!(!sbom.lists_only_npm_packages_of_its_own());
+    sbom.components.retain(|c| c.origin == Origin::NpmPackage);
+    assert_eq!(sbom.components.len(), 5);
+    assert!(sbom.lists_only_npm_packages_of_its_own());
 }
 
 #[test]
