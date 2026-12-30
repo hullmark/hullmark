@@ -841,22 +841,31 @@ impl Files {
             if !has_lock {
                 continue;
             }
-            let packages = |key| json.get(key).and_then(serde_json::Value::as_object);
-            for (name, version) in packages("devDependencies").into_iter().flatten() {
-                let version = version.as_str().unwrap_or_default();
+            let packages = |key| {
+                (json
+                    .get(key)
+                    .and_then(serde_json::Value::as_object)
+                    .into_iter())
+                .flatten()
+                .map(|(name, version)| (name.as_str(), version.as_str().unwrap_or_default()))
+            };
+            for (name, version) in packages("devDependencies") {
                 if !["workspace:", "link:", "file:"]
                     .iter()
                     .any(|p| version.starts_with(p))
                 {
                     declared = true;
-                    missing |= !listed.has("npm", name);
+                    missing |= !listed.has("npm", installed_name(name, version));
                 }
             }
-            let lacks = |name: &str| {
-                !listed.has("npm", name)
-                    && (NPM_KINDS.iter()).any(|k| packages(k).is_some_and(|p| p.contains_key(name)))
+            let lacks_electron = |(name, version): (&str, &str)| {
+                let installed = installed_name(name, version);
+                [name, installed]
+                    .iter()
+                    .any(|n| ["electron", "electron-nightly"].contains(n))
+                    && !listed.has("npm", installed)
             };
-            if ["electron", "electron-nightly"].into_iter().any(lacks) {
+            if NPM_KINDS.into_iter().flat_map(packages).any(lacks_electron) {
                 unlocked.push((Manager::Electron, path));
             }
         }
@@ -999,6 +1008,21 @@ fn declares_dependencies(manager: Manager, path: &Path, reader: &Reader<'_>) -> 
         | Manager::Vcpkg
         | Manager::Electron
         | Manager::GoStandardLibrary => true,
+    }
+}
+
+/// The package that a `package.json` installs as `name`: another one if
+/// `version` is an alias such as `npm:electron-nightly@22.0.0`. Syft lists it
+/// under its own name. In `npm:^22.0.0`, as Yarn writes it, there is no name.
+fn installed_name<'a>(name: &'a str, version: &'a str) -> &'a str {
+    let Some(target) = version.strip_prefix("npm:") else {
+        return name;
+    };
+    match target.rfind('@') {
+        // The scope, without a version.
+        Some(0) => target,
+        Some(at) => &target[..at],
+        None => name,
     }
 }
 

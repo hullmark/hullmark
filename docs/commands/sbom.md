@@ -150,7 +150,7 @@ A `requirements.txt` written by hand usually names only the packages that you us
 
 Syft leaves out npm development dependencies (`devDependencies` and what only they need) by default. If you use a bundler, code from them can still end up in your product. When the SBOM contains npm packages, or the directory an npm, Yarn, pnpm or Bun lock file, a note says so, unless `--quiet` is given. With only one such lock file, the note is also left out if the SBOM lists every declared development dependency, as with pnpm, or if the warning below is shown.
 
-Electron is usually declared as a development dependency, but the app ships with it, including Chromium and Node.js. If a `package.json` with a lock file names `electron` or `electron-nightly` and the SBOM lacks it, there is a warning, also with `--quiet`:
+Electron is usually declared as a development dependency, but the app ships with it, including Chromium and Node.js. If a `package.json` with a lock file names `electron` or `electron-nightly`, also in an alias such as `npm:electron-nightly@22.0.0`, and the SBOM lacks it, there is a warning, also with `--quiet`:
 
 ```text
 warning: the SBOM lacks Electron, which package.json uses, so `hullmark vulns` cannot check it: it ships with the app, but Syft leaves out npm development dependencies by default. Set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again. If it is still missing, update the lock file.

@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The warning about a missing Electron follows aliases such as `"electron": "npm:electron-nightly@22.0.0"`. It stayed although the SBOM listed Electron, and did not appear if only the alias named Electron.
 - `vulns` no longer calls a package the only one that was checked if local Dart packages were checked too. `check` says that local Dart packages do not count as components of an SBOM.
 - `vulns` with a directory gives one warning, not two, about a Dart or Flutter project without a `pubspec.lock`.
 - The version `go1.22.5` that Syft writes for the Go standard library no longer gives a warning that it differs from the package URL.

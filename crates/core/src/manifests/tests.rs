@@ -197,6 +197,26 @@ fn electron_is_reported_unless_the_sbom_lists_it() {
     let nightly = [("package.json", &*nightly), app[1]];
     assert_eq!(find(&nightly, &["pkg:npm/electron@22.0.0"]), electron(0));
     assert_eq!(find(&nightly, &["pkg:npm/electron-nightly@22.0.0"]), []);
+    // Syft lists an alias under the name of the package.
+    let alias = |name: &str, target: &str| {
+        let app = format!(r#"{{"devDependencies": {{"{name}": "{target}"}}}}"#);
+        move |purls: &[&str]| find(&[("package.json", &*app), ("yarn.lock", "")], purls)
+    };
+    let (v22, nightly) = ("pkg:npm/electron@22.0.0", "pkg:npm/electron-nightly@22.0.0");
+    let electron_as_nightly = alias("electron", "npm:electron-nightly@22.0.0");
+    assert_eq!(electron_as_nightly(&[]), electron(0));
+    assert_eq!(electron_as_nightly(&[v22]), electron(0));
+    assert_eq!(electron_as_nightly(&[nightly]), []);
+    let shell = alias("shell", "npm:electron@^22.0.0");
+    assert_eq!(shell(&[]), electron(0));
+    assert_eq!(shell(&[v22]), []);
+    let fork = alias("electron", "npm:@castlabs/electron-releases@22.0.0");
+    assert_eq!(fork(&[]), electron(0));
+    assert_eq!(fork(&["pkg:npm/%40castlabs/electron-releases@22.0.0"]), []);
+    // The form of Yarn 2 and later, without a name.
+    let yarn = alias("electron", "npm:^22.0.0");
+    assert_eq!(yarn(&[]), electron(0));
+    assert_eq!(yarn(&[v22]), []);
     // A project without a lock file needs that first.
     let npm = [(Manager::Npm, "package.json".to_owned(), 0)];
     assert_eq!(find(&app[..1], &[]), npm);
@@ -217,6 +237,9 @@ fn npm_development_dependencies_are_looked_up_in_the_sbom() {
     assert!(listed(two, &["pkg:npm/%40a/b@1.0.0", "pkg:npm/c@1.0.0"]));
     assert!(!listed(two, &["pkg:npm/c@1.0.0"]));
     assert!(!listed(NPM, &["pkg:npm/lodash@4.17.20"]));
+    let alias = r#"{"devDependencies": {"old": "npm:@a/b@1.0.0"}}"#;
+    assert!(listed(alias, &["pkg:npm/%40a/b@1.0.0"]));
+    assert!(!listed(alias, &["pkg:npm/old@1.0.0"]));
     assert!(!listed("{", &[]));
 }
 
