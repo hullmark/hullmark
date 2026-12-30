@@ -41,7 +41,9 @@ impl Project {
     }
 
     fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.path(name), text).unwrap();
+        let path = self.path(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
     }
 
     fn read(&self, name: &str) -> String {
@@ -228,6 +230,24 @@ fn the_report_says_that_the_policy_text_is_not_checked() {
     ] {
         assert!(terminal.contains(text), "{text}: {terminal}");
     }
+}
+
+#[test]
+fn a_draft_next_to_the_finished_file_is_a_warning() {
+    let project = Project::new();
+    project.write("SECURITY.md", "Write to [REPLACE: address].\n");
+    project.write(".github/SECURITY.md", "Write to us.\n");
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    let terminal = stdout(&output);
+    assert!(
+        terminal.contains("(found .github/SECURITY.md; content not checked)\n      warning: SECURITY.md: still contains \"[REPLACE:\" placeholders;"),
+        "{terminal}"
+    );
+    let report = project.read("CRA-READINESS.md");
+    assert!(
+        report.contains("\n  - Warning: `SECURITY.md`: still contains"),
+        "{report}"
+    );
 }
 
 #[test]

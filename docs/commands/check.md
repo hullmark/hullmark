@@ -88,6 +88,8 @@ A file counts only if:
 
 An SBOM in a format that Hullmark recognises but does not read also counts: CycloneDX XML, CycloneDX JSON of other versions, SPDX tag-value and SPDX 3 JSON-LD. The report then says "content not checked" and names a format to export it to. The check does not notice if such an SBOM lists no components or, for XML and tag-value, is broken.
 
+Except for SBOMs, the files are tried in the order of the paths in the rule, and the first one that counts is enough. Problems of the files before it, such as an expired `security.txt` or a draft with placeholders, appear as warnings with the rule; that a file lacks the text the check looks for does not. The files after it are not read, so keep only one of each.
+
 If there are several SBOM files, one that counts is enough. If none does, the report gives only the problem of the file that is closest to counting.
 
 The update mechanism and the length of the support period cannot be seen in the files; they are questions.

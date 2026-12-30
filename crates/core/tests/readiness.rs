@@ -348,6 +348,45 @@ fn security_txt_must_be_valid() {
 }
 
 #[test]
+fn problems_of_earlier_files_are_warnings() {
+    let dir = TestDir::new();
+    let first = ".well-known/security.txt";
+    let second = "static/.well-known/security.txt";
+    let check = contains(&[first, second], "Contact:");
+    dir.write(first, &SECURITY_TXT.replace("2027", "2020"));
+    dir.write(second, &SECURITY_TXT.replace("2027", "2030"));
+    let result = dir.run(&check);
+    assert_eq!(result.passed.as_deref(), Some(second));
+    assert_eq!(result.problems, []);
+    let txt = ProblemKind::SecurityTxt;
+    assert_eq!(
+        result.warnings,
+        [
+            problem(first, txt(Problem::Expired { line: 2 })),
+            problem(second, txt(Problem::ExpiresTooFar { line: 2 })),
+        ]
+    );
+
+    let policy = exists(&["SECURITY.md", ".github/SECURITY.md"]);
+    dir.write("SECURITY.md", "Write to [REPLACE: address].\n");
+    dir.write(".github/SECURITY.md", "Write to us.\n");
+    let result = dir.run(&policy);
+    assert_eq!(result.passed.as_deref(), Some(".github/SECURITY.md"));
+    assert_eq!(
+        result.warnings,
+        [problem("SECURITY.md", ProblemKind::Placeholder)]
+    );
+
+    // The section may be in either file.
+    dir.write("SECURITY.md", "Write to us.\n");
+    dir.write("README.md", "## Support period\n");
+    let section = contains_with(&["SECURITY.md", "README.md"], "Support period", true, true);
+    let result = dir.run(&section);
+    assert_eq!(result.passed.as_deref(), Some("README.md"));
+    assert_eq!(result.warnings, []);
+}
+
+#[test]
 fn only_regular_files_of_limited_size_count() {
     let dir = TestDir::new();
     std::fs::create_dir_all(dir.repo().join("SECURITY.md")).unwrap_or_default();

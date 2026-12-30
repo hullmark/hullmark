@@ -28,13 +28,15 @@ pub struct CheckResult {
     /// The first path that passed, as written in the rule; `None` if the
     /// check failed.
     pub passed: Option<String>,
-    /// Problems of files that were found but do not count, in the order
-    /// of the rule's paths. Empty with `passed == None`: none of the files
+    /// If the check failed, the problems of files that were found but do not
+    /// count, in the order of the rule's paths. Empty with `passed == None`: none of the files
     /// exists. An `sbom` check gives only the problem of the file that is
     /// closest to counting.
     pub problems: Vec<FileProblem>,
-    /// Remarks on the file that passed, such as an `Expires` date more
-    /// than a year ahead in `security.txt`.
+    /// Problems of the files tried before the one that passed, except that
+    /// the text is missing, then remarks on the file that passed, such as an
+    /// `Expires` date more than a year ahead in `security.txt`. An `sbom`
+    /// check gives none.
     pub warnings: Vec<FileProblem>,
     /// The format of the file that passed, if an `sbom` check accepted it
     /// without checking its content because the format is not read.
@@ -172,10 +174,16 @@ impl Repo {
             };
             let (errors, warnings) = examine(path, &bytes, needle.as_ref(), now);
             if errors.is_empty() {
-                result.passed = Some(path.clone());
-                result.warnings = warnings.into_iter().map(problem).collect();
-                result.problems.clear();
-                return result;
+                // The text may be in any of the files, but what else is
+                // wrong with the earlier ones would go unnoticed.
+                let mut remarks = result.problems;
+                remarks.retain(|p| p.kind != ProblemKind::TextMissing);
+                remarks.extend(warnings.into_iter().map(problem));
+                return CheckResult {
+                    passed: Some(path.clone()),
+                    warnings: remarks,
+                    ..CheckResult::default()
+                };
             }
             result.problems.extend(errors.into_iter().map(problem));
         }
