@@ -39,6 +39,13 @@ const ROOTS: [&str; 12] = [
     "documents",
 ];
 
+/// What names a kind of package before a `:`, as in `npm:lodash@4.17.21`:
+/// `pkg` and package URL types.
+const PACKAGE_TYPES: [&str; 16] = [
+    "pkg", "cargo", "composer", "conan", "docker", "gem", "generic", "github", "golang", "hex",
+    "maven", "npm", "nuget", "perl", "pub", "pypi",
+];
+
 /// What can come before a path or an address in a name.
 const SEPARATORS: [char; 10] = [' ', '(', '=', '#', '&', ',', '[', '<', '"', '\''];
 
@@ -191,7 +198,7 @@ fn last_part(path: &str) -> &str {
 /// - `/`, `./`, `../` or `~/` after one of [`SEPARATORS`];
 /// - `@`, unless it starts a scope or a version follows (`lib@1.0`);
 /// - `user:password@`, unless a version follows the last `@` and what is
-///   before the `:` has a dot (`org.slf4j:slf4j-api@1.7.36`) or is `pkg`;
+///   before the `:` has a dot (`org.slf4j:slf4j-api@1.7.36`) or is a package type;
 /// - `?` or `&` before a query (`?token=...`);
 /// - a percent-encoded character, which can hide any of these.
 ///
@@ -207,15 +214,23 @@ fn address_start(text: &str) -> Option<usize> {
         rest.starts_with(['/', '\\', '~']) || rest.starts_with("./") || rest.starts_with("../")
     };
     // Where the user name or token before the host in `after` starts. `=` can
-    // end a token, and `&` can be part of it.
+    // end a token, and `&`, `,` and `'` can be part of it.
     let user_start = |before: &str, after: &str| {
-        let start = (before.trim_end_matches('='))
-            .rfind(|c| c != '&' && SEPARATORS.contains(&c))
-            .map_or(0, |i| i + 1);
+        let start = (before.trim_end_matches('=').char_indices().rev())
+            .find(|(i, c)| match c {
+                '&' => false,
+                ',' | '\'' => before[..*i].ends_with([' ', '(', '[', '<']),
+                _ => SEPARATORS.contains(c),
+            })
+            .map_or(0, |(i, _)| i + 1);
         let user = &before[start..];
         match user.rfind('/') {
             None => start,
-            Some(slash) if after[host_end(after)..].starts_with(['/', ':']) => {
+            // No branch or action has a comma or a quote in its name.
+            Some(slash)
+                if after[host_end(after)..].starts_with(['/', ':'])
+                    || user[slash..].contains([',', '\'']) =>
+            {
                 let package = is_scoped(user) && user.find('/') == Some(slash);
                 if package { before.len() } else { start + slash }
             }
@@ -251,7 +266,7 @@ fn address_start(text: &str) -> Option<usize> {
                     return Some(user_start(before, after));
                 }
                 let start = before.rfind(SEPARATORS).map_or(0, |i| i + 1);
-                is_group = is_host(&before[start..]) || before == "pkg";
+                is_group = is_host(&before[start..]) || PACKAGE_TYPES.contains(&before);
                 !is_group
             }
             // `</b>` is an HTML tag.
@@ -370,6 +385,9 @@ mod tests {
             "./.github/actions/setup",
             "Foo::Bar@1.0",
             "pkg:npm/lib@1.0.0",
+            "npm:lodash@4.17.21",
+            "hex:phoenix@1.7.0",
+            "perl:Foo::Bar@1.0",
             "org.apache.lucene:lucene-core:jar@8.0.0",
             "R&D tools",
             "a&b",
@@ -467,7 +485,10 @@ mod tests {
             ("@acme/lib@h.example/x", "@acme/lib"),
             ("lib (s3cretpw@h.example)", "lib"),
             ("lib[s3cretpw@h.example]", "lib"),
-            ("a/b,s3cretpw@h.example", "a/b"),
+            ("a/b,s3cretpw@h.example", "a"),
+            ("s3cr,etpw@h.example/x", HIDDEN),
+            ("s3cr'etpw@h.example/x", HIDDEN),
+            ("lib ('s3cretpw@h.example')", "lib"),
             ("s3cretpw==@h.example/x", HIDDEN),
             // Without the package URL, `junit` can be a user name.
             ("junit:junit@4.13.2", "junit"),
@@ -614,6 +635,14 @@ mod tests {
             ("pkg:npm/lib@UNKNOWN", "pkg:npm/lib@UNKNOWN"),
             ("pkg:pypi/keystone@folsom-1", "pkg:pypi/keystone@folsom-1"),
             ("pkg:golang/std@(devel)", "pkg:golang/std@%28devel%29"),
+            (
+                "pkg:golang/std@devel%20go1.23-abc",
+                "pkg:golang/std@devel%20go1.23-abc",
+            ),
+            (
+                "pkg:golang/k8s.io/api@devels3cretpw",
+                "pkg:golang/k8s.io/api",
+            ),
             ("pkg:golang/std@go1.22.5", "pkg:golang/std@go1.22.5"),
             (
                 "pkg:golang/k8s.io/api@v1.0.0",

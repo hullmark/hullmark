@@ -1289,6 +1289,7 @@ fn published_names_are_sent_as_they_are() {
         "pkg:composer/symfony/http-kernel@dev-main",
         "pkg:composer/symfony/http-kernel@4.4.x-dev",
         "pkg:composer/symfony/http-kernel@v5.4.20",
+        "pkg:composer/symfony/http-kernel@DEV-main",
         // OSV ignores the `v`.
         "pkg:npm/lodash@v4.17.20",
         "pkg:npm/lodash@V4.17.20",

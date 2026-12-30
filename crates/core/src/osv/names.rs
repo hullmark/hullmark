@@ -226,10 +226,16 @@ pub(crate) fn starts_like_version(version: &str, ecosystem: &Ecosystem) -> bool 
         Ecosystem::Go => {
             is_tag()
                 || (version.strip_prefix("go")).is_some_and(is_number)
-                || version.trim_start_matches('(').starts_with("devel")
+                || version
+                    .split(' ')
+                    .next()
+                    .map(|word| word.trim_matches(['(', ')']))
+                    == Some("devel")
         }
         // `dev-main` is a branch.
-        Ecosystem::Packagist => is_tag() || version.starts_with("dev-"),
+        Ecosystem::Packagist => {
+            is_tag() || (version.get(..4)).is_some_and(|start| start.eq_ignore_ascii_case("dev-"))
+        }
         // Maven has a few versions such as `.1` and `-SNAPSHOT`.
         Ecosystem::Maven => (version.strip_prefix(['.', '-']).unwrap_or(version))
             .starts_with(|c: char| c.is_ascii_alphanumeric()),
