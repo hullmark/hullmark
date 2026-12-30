@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `SECURITY.md` states the support period: security updates until at least 31 December 2028. The repository has a `.well-known/security.txt`.
 
+### Changed
+
+- Documentation: the README starts with example output, and the pages in `docs/` are shorter and easier to scan.
+
 ## [0.1.0] - 2026-12-29
 
 First release. Hullmark helps small software and device makers prepare for the EU Cyber Resilience Act (CRA, Regulation (EU) 2024/2847). It is a tool, not legal advice and not a certification.
