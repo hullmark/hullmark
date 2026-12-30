@@ -14,7 +14,7 @@ use super::{Component, Ecosystem, Hash, HashAlgorithm, Origin, Sbom, SbomFormat,
 use crate::error::{Error, Result};
 use crate::file::{ReadError, read_limited};
 use crate::purl::{Purl, PurlError};
-use crate::shown::{quoted_name, shown_version};
+use crate::shown::{quoted_name, version_for};
 use crate::text::snippet;
 
 /// Default maximum size of an SBOM document in bytes (50 MiB).
@@ -787,7 +787,7 @@ impl Builder {
                 && !(purl.ty() == "golang"
                     && (version.strip_prefix("go")).is_some_and(|v| purl.same_version(v)))
             {
-                let shown = (shown_version(&version), shown_version(purl_version));
+                let shown = (version_for(&version, purl), version_for(purl_version, purl));
                 self.warn(match shown {
                     (Some(version), Some(purl_version)) => format!(
                         "component `{label}`: version `{}` differs from the package URL version `{}`",
@@ -865,7 +865,11 @@ impl Builder {
         // These sum up, so the limit in `warn` does not hide them.
         let mut last = Vec::new();
         if self.components.is_empty() {
-            last.push("the SBOM lists no components".to_owned());
+            last.push(match self.skipped {
+                0 => "the SBOM lists no components".to_owned(),
+                1 => "the SBOM lists 1 component, which was skipped".to_owned(),
+                n => format!("the SBOM lists {n} components, which were all skipped"),
+            });
         }
         // Only the first component with the product's key, in document
         // order, is the product; others are checked, and so are parts of the

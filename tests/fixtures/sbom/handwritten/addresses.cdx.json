@@ -16,6 +16,8 @@
     {"type": "library", "name": "noversion", "purl": "pkg:npm/noversion?vcs_url=git%2Bhttps://someone:s3cretpw@git.example.com"},
     {"type": "library", "name": "generic", "version": "1.0.0", "purl": "pkg:generic/opt/someone/generic@1.0.0"},
     {"type": "library", "name": "pub", "version": "1.0.0", "purl": "pkg:pub/C%3A%5CUsers%5Csomeone%5Cpub@1.0.0"},
+    {"type": "library", "name": "token", "version": "1.0.0", "purl": "pkg:npm/token@s3cretpw"},
+    {"type": "library", "name": "token2", "version": "s3cretpw", "purl": "pkg:npm/token2@1.0.0"},
     {"type": "library", "name": "badpurl", "version": "1.0.0", "purl": "https://someone:s3cretpw@npm.example.com"},
     {"type": "library", "name": "", "purl": "pkg:npm/noname@https:%2F%2Fsomeone:s3cretpw%40npm.example.com"},
     {"type": "library", "name": "/Users/someone/pathname", "version": "1.0.0"}

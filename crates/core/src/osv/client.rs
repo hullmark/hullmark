@@ -29,8 +29,9 @@ pub const VULNS_URL: &str = "https://api.osv.dev/v1/vulns/";
 /// asked for with `page_token`. More pages are an error, not a silent cut.
 pub const MAX_PAGES: usize = 10;
 
-/// Most package URLs of one lookup that OSV may reject. It names one per
-/// response, so each costs a request.
+/// Most package URLs of one lookup that OSV may reject. One that is asked for
+/// in two spellings (see [`LookedUp::queries`]) counts once. OSV names one
+/// query per response, so each costs a request, or two with two spellings.
 pub const MAX_REJECTED: usize = 25;
 
 /// Most `GET /v1/vulns/{id}` requests in flight at once.
@@ -81,8 +82,8 @@ impl Default for Options {
 /// ecosystem, name and version are sent instead of the purl, because OSV
 /// converts the name in a Go purl to lowercase and then misses records with
 /// capitals.
-/// Names and versions that look like a local path or a URL are not sent
-/// ([`SkipReason::NotPublished`]).
+/// Names and versions that no published package has, such as a local path or
+/// a URL, are not sent ([`SkipReason::NotPublished`]).
 ///
 /// The product the SBOM describes (see [`Sbom::is_product`]) and
 /// components that are not looked up (see [`SkipReason`]) are listed in
@@ -262,9 +263,7 @@ fn find_ids(
     }
     let queries: Vec<Query> = queries.into_iter().collect();
     let mut found: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    // How many queries of each package were rejected.
-    let mut rejected: BTreeMap<usize, usize> = BTreeMap::new();
-    let mut rejections = 0usize;
+    let mut rejected: Vec<&Query> = Vec::new();
     let mut matches = 0usize;
     // Each query with the page token, if this is a later page.
     let mut pending: Vec<(&Query, Option<String>)> = queries.iter().map(|q| (q, None)).collect();
@@ -272,25 +271,37 @@ fn find_ids(
         let mut next = Vec::new();
         for chunk in pending.chunks(MAX_BATCH_QUERIES) {
             let mut chunk = chunk.to_vec();
+            // An answer from before a rejection, with the state before it.
+            let mut older = None;
             let results = loop {
                 if chunk.is_empty() {
                     break Vec::new();
                 }
                 deadline.check()?;
-                match send_batch(client, &chunk, notes)? {
-                    Batch::Results(results) => break results,
-                    Batch::Rejected(index) => {
-                        let ((_, packages), token) = chunk.remove(index);
-                        rejections += 1;
-                        // OSV accepted this purl on an earlier page, so it is
-                        // not the problem.
-                        if token.is_some() || rejections > MAX_REJECTED {
+                match send_batch(client, &chunk, notes) {
+                    Ok(Batch::Results(results)) => break results,
+                    Ok(Batch::Rejected(index, answer)) => {
+                        if let Some((results, origin)) = answer {
+                            older = Some((chunk.clone(), rejected.len(), results, origin));
+                        }
+                        let (query, token) = chunk.remove(index);
+                        rejected.push(query);
+                        // With a token, OSV accepted this purl on an earlier
+                        // page, so it is not the problem.
+                        if token.is_some() || too_many(&rejected) {
                             return Err(bad_request());
                         }
-                        for package in packages {
-                            *rejected.entry(*package).or_default() += 1;
-                        }
                     }
+                    // The run that stored the rejection ended before the next
+                    // answer: the older one is better than none.
+                    Err(err @ Error::OfflineCacheMiss { .. }) => {
+                        let (all, n, results, origin) = older.ok_or(err)?;
+                        chunk = all;
+                        rejected.truncate(n);
+                        notes.cache(origin, None);
+                        break results;
+                    }
+                    Err(err) => return Err(err),
                 }
             };
             for ((query, _), result) in chunk.into_iter().zip(results) {
@@ -319,8 +330,13 @@ fn find_ids(
                 packages.sort_unstable();
                 packages.dedup();
             }
+            // How many queries of each package were rejected.
+            let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
+            for package in rejected.iter().flat_map(|(_, packages)| packages) {
+                *counts.entry(*package).or_default() += 1;
+            }
             // A package with another accepted query was checked.
-            let rejected = (rejected.into_iter())
+            let rejected = (counts.into_iter())
                 .filter(|(i, n)| packages.get(*i).is_some_and(|p| p.queries.len() == *n))
                 .map(|(i, _)| i)
                 .collect();
@@ -345,19 +361,30 @@ fn bad_request() -> Error {
     }
 }
 
+/// Whether OSV rejected more package URLs than [`MAX_REJECTED`]. Two spellings
+/// of a name count once, but an SBOM can have more than two.
+fn too_many(rejected: &[&Query]) -> bool {
+    let names: BTreeSet<String> = (rejected.iter())
+        .map(|(query, _)| query.to_ascii_lowercase())
+        .collect();
+    names.len() > MAX_REJECTED || rejected.len() > 2 * MAX_REJECTED
+}
+
 /// The answer to one `querybatch` request.
 enum Batch {
     /// One result per query.
     Results(Vec<BatchResult>),
-    /// OSV rejected the request because of the query with this index.
-    Rejected(usize),
+    /// OSV rejected the request because of the query with this index; in
+    /// offline mode with the older answer to the same request, if there is one.
+    Rejected(usize, Option<(Vec<BatchResult>, Origin)>),
 }
 
 /// Sends one `querybatch` request, or takes the answer from the cache.
 ///
 /// The cache holds only usable answers. A rejection is kept as a note, for
 /// offline mode only: without it, the shorter request that follows could
-/// not be found there.
+/// not be found there. OSV can reject a package URL that it accepted before,
+/// or accept it again, so offline mode takes the newer of answer and note.
 fn send_batch(
     client: &Client,
     queries: &[(&Query, Option<String>)],
@@ -371,34 +398,48 @@ fn send_batch(
     let answer = client.get_checked(&request, |response, _| {
         if response.status == 400 {
             let index = rejected_index(&response.body, queries.len()).ok_or_else(bad_request)?;
-            return Ok(Checked::KeepCached(Batch::Rejected(index)));
+            return Ok(Checked::KeepCached(Batch::Rejected(index, None)));
         }
         let results = parse_batch(&response.body, queries.len())?;
         Ok(Checked::Store(Batch::Results(results)))
     });
     let cache = client.cache();
+    // The rejected query in the note, if there is a usable one, and its age.
+    let noted = || {
+        let cache = cache?;
+        let (body, age) = cache.load_note(&note, 64).ok()??;
+        let origin = Origin::Cache {
+            age,
+            expired: age >= cache.ttl(),
+            source: cache.location().source(),
+        };
+        Some((rejected_index(&body, queries.len())?, age, origin))
+    };
     match answer {
         Ok((batch, fetched)) => {
+            if client.is_offline()
+                && let Origin::Cache { age, .. } = fetched.origin
+                && let Some((index, noted_age, origin)) = noted()
+                && noted_age < age
+            {
+                notes.cache(origin, None);
+                let older = match batch {
+                    Batch::Results(results) => Some((results, fetched.origin)),
+                    Batch::Rejected(..) => None,
+                };
+                return Ok(Batch::Rejected(index, older));
+            }
             notes.cache(fetched.origin, fetched.cache_error);
-            if let (Batch::Rejected(index), Some(cache)) = (&batch, cache) {
+            if let (Batch::Rejected(index, _), Some(cache)) = (&batch, cache) {
                 let stored = cache.store_note(&note, rejection(*index).as_bytes());
                 notes.cache(Origin::Network, stored.err());
             }
             Ok(batch)
         }
         Err(Error::OfflineCacheMiss { host }) => {
-            let kept = cache.and_then(|c| Some((c, c.load_note(&note, 64).ok()??)));
-            let Some((cache, (body, age))) = kept else {
-                return Err(Error::OfflineCacheMiss { host });
-            };
-            let index = rejected_index(&body, queries.len()).ok_or_else(bad_request)?;
-            let origin = Origin::Cache {
-                age,
-                expired: age >= cache.ttl(),
-                source: cache.location().source(),
-            };
+            let (index, _, origin) = noted().ok_or(Error::OfflineCacheMiss { host })?;
             notes.cache(origin, None);
-            Ok(Batch::Rejected(index))
+            Ok(Batch::Rejected(index, None))
         }
         Err(err) => Err(err),
     }

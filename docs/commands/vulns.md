@@ -54,7 +54,7 @@ If standard error is a terminal, a line such as `looking up 5554 components in O
 | `summary` | The counts: `components`, `checked`, `not_checked`, `records`, `affected_components`, the records per level (`critical`, `high`, `medium`, `low`, `none`, `unknown`), `known_exploited` (`null` if the KEV catalog is unavailable) and `withdrawn`. |
 | `kev` | `available`, and the `catalog_version` or the `error`. |
 | `findings` | One entry per row; see the next table. |
-| `not_checked` | The components that were not looked up, without the exceptions listed [below](#components-that-are-not-checked): `name`, `version`, `purl`, `reason` and `message` (the reason in words). `purl` is the package URL of the SBOM in its canonical form, with qualifiers and subpath, or `null` if there is no valid one. `reason` is `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`. |
+| `not_checked` | The components that were not looked up, without the exceptions listed [below](#components-that-are-not-checked): `name`, `version`, `purl`, `reason` and `message` (the reason in words). `purl` is the package URL of the SBOM in its canonical form, with qualifiers and subpath, or `null` if there is no valid one. `reason` is `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `invalid_version`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`. |
 | `warnings` | Texts; see [Warnings](#warnings) for the ones it leaves out. |
 
 Each entry of `findings` has:
@@ -89,13 +89,14 @@ Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted.
 - the product the SBOM describes. In an SBOM that Syft made for a directory, this is also the Dart or Flutter project whose `pubspec.yaml` lies at the top of that directory;
 - no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does a Go version without a number, such as `devel`);
 - an npm package with the version `0.0.0-use.local`. Yarn gives this version to local packages, from a workspace or a `link:`; OSV would treat it as a very old version of the published package and report vulnerabilities that your copy may not have;
-- a package URL whose name or version looks like a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address, not a published package. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
+- a package URL whose name or version is not that of a published package, for example a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
+- a version that packages of this type do not have, such as `latest` for npm. It can be a token, so it is not sent to OSV and not shown. A [warning](#warnings) names these components, so that a report without vulnerabilities does not look complete. A `v` before a whole version (`v4.17.20`) is accepted;
 - a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
 - a package URL that OSV rejected. The other components are still checked;
 - a package type that Hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`), C and C++ packages (`generic`, `conan`, `vcpkg`) and others. OSV may have records for them. See [Packages that `vulns` does not check](sbom.md#packages-that-vulns-does-not-check);
 - a package type OSV does not cover (CocoaPods). A subspec such as `AFNetworking/NSURLSession` is shown under the package URL of its pod.
 
-Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.
+Review these components another way, for example in the advisories of each project. If a version is missing or cannot be used, correct it in the SBOM and run `vulns` again.
 
 Components with the same package URL (or name and version) share a line, such as `(12 components)`. For each reason except the product, at most 5 lines are shown, then the number of components left out. `--format json` lists every one of them.
 
@@ -108,9 +109,11 @@ A component that has neither a usable name nor a valid package URL cannot be lis
 Names, versions and package URLs can hold local paths, or addresses with a password. The table, Markdown, SARIF and all warnings leave out what looks like one:
 
 - the name is shown up to where the address starts, or only the last part of a path;
-- package URLs are shown without qualifiers and subpath.
+- package URLs are shown without qualifiers and subpath;
+- access tokens in a known form, such as `ghp_...`, are left out of names and versions ([privacy](../privacy.md#what-is-sent-to-osv) lists the forms);
+- a version that does not have the form of versions of its type is left out, because it can be a token. This does not apply to components without a package URL and to package types that Hullmark does not check.
 
-This cannot recognise every form, such as the relative path `work/name/lib`.
+This cannot recognise every form, such as the relative path `work/name/lib`, or `first.last:password@1.0`, which looks like a Maven name. Without a package URL, a Maven name whose group has no dot is cut too: `junit:junit@4.13.2` is shown as `junit`.
 
 JSON keeps the names, versions and package URLs of the SBOM, except in `warnings`; only the package URLs in `findings` lack qualifiers and subpath. Check a report before you publish it, especially JSON.
 
@@ -171,7 +174,7 @@ The option may be repeated (`--fail-on high --fail-on kev`): any threshold fails
 
 `--fail-on kev` needs the catalog. If it is unavailable and another threshold is reached, `vulns` exits with 1 and a warning says that KEV could not be checked. If no other threshold is reached and there are records that are not withdrawn, Hullmark cannot say that no record is known to be exploited, so it prints the results and then exits with 3 (network or I/O error).
 
-Other errors: an SBOM file that does not exist, is not valid or is not supported exits with 2; one that cannot be read, for example without permission, exits with 3; a failed OSV lookup (network error, an error status, more than 25 lookups that OSV rejects, a response that cannot be parsed or exceeds a limit, data missing from the cache in offline mode) exits with 3, and nothing is printed on standard output. See [exit codes](../exit-codes.md).
+Other errors: an SBOM file that does not exist, is not valid or is not supported exits with 2; one that cannot be read, for example without permission, exits with 3; a failed OSV lookup (network error, an error status, more than 25 package URLs that OSV rejects, a response that cannot be parsed or exceeds a limit, data missing from the cache in offline mode) exits with 3, and nothing is printed on standard output. See [exit codes](../exit-codes.md).
 
 The report is limited to 64 MiB of data in memory. It lists every vulnerability with every component it affects, so an SBOM that repeats a vulnerable package URL thousands of times can exceed the limit. Then `vulns` exits with 3 instead of printing part of the findings. Remove the repeated components, or split the SBOM and check the parts. A report with 5,000 findings normally stays well below the limit. A table that would take more than 16 MiB with aligned columns is printed without alignment.
 
@@ -183,7 +186,7 @@ Warnings go to standard error, also with `--quiet`:
 - for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file), and [Electron](sbom.md#npm-development-dependencies) and the [Go standard library](sbom.md#go-standard-library) if they are missing;
 - an SBOM that lists only the product, only npm packages of the directory itself, only one package that may be the product, or a Dart or Flutter project but no packages from a `pubspec.lock`;
 - an SBOM that lists Go modules but not the Go standard library;
-- components that were not checked, with the count per reason (the product alone gives no warning);
+- components that were not checked, with the count per reason (the product alone gives no warning). A second warning names the ones whose version cannot be used;
 - values OSV sent that were dropped;
 - in offline mode, the age of cached data that is 24 hours old or older. More recent data gives only a note, which `--quiet` hides and no report contains;
 - the first problem with the cache;
@@ -192,13 +195,13 @@ Warnings go to standard error, also with `--quiet`:
 
 The reports contain some of them too:
 
-- **JSON** has them in `warnings`, except those about `--fail-on` and about components that were not checked (these are in `not_checked`).
-- **Markdown and SARIF** have the ones about the SBOM: problems found while reading it, and missing dependencies. Both also say if the KEV catalog is unavailable.
+- **JSON** has them in `warnings`, except those about `--fail-on` and the counts of components that were not checked (these are in `not_checked`).
+- **Markdown and SARIF** have the ones about the SBOM: problems found while reading it, missing dependencies, and versions that cannot be used. Both also say if the KEV catalog is unavailable.
 - **The table** does not contain warnings: `hullmark vulns sbom.cdx.json > report.txt` leaves them out of the file.
 
 Problems found while reading the SBOM include:
 
-- a component whose name is missing or longer than 4096 bytes. If it has a valid package URL, it is listed and checked under the name in that URL. If not, it is skipped;
+- a component whose name is missing or longer than 4096 bytes. If it has a valid package URL, it is listed and checked under the name in that URL. If not, it is skipped. If that leaves no component, another warning says so;
 - an invalid package URL: the component is listed as not checked, without a package URL;
 - a version that differs from the one in the package URL.
 

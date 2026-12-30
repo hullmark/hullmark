@@ -7,6 +7,8 @@
 //! accepted. Of the registries, only NuGet has names with letters outside
 //! ASCII; malicious packages use them to look like others.
 
+use std::ops::RangeInclusive;
+
 #[cfg(feature = "net")]
 use serde_json::Value;
 
@@ -60,6 +62,9 @@ pub(super) fn queries(
         if !number.starts_with(|c: char| c.is_ascii_digit()) {
             return Err(SkipReason::NoVersion);
         }
+    }
+    if !has_version_form(version, ecosystem) {
+        return Err(SkipReason::InvalidVersion);
     }
     if *ecosystem == Ecosystem::SwiftPM && namespace.is_none() {
         return Err(SkipReason::NoNamespace);
@@ -152,7 +157,11 @@ pub(crate) fn is_published_name(purl: &Purl, ecosystem: &Ecosystem) -> bool {
         }
         _ => is_plain(part),
     };
-    if namespace.len() + name.len() > MAX_PART_LEN || !name.split('/').all(is_name) {
+    if namespace.len() + name.len() > MAX_PART_LEN
+        || !name.split('/').all(is_name)
+        || has_token(namespace)
+        || has_token(name)
+    {
         return false;
     }
     let parts: Vec<&str> = namespace.split('/').filter(|p| !p.is_empty()).collect();
@@ -179,7 +188,8 @@ pub(crate) fn is_published_name(purl: &Purl, ecosystem: &Ecosystem) -> bool {
     }
 }
 
-/// Whether `version` can be the version of a published package.
+/// Whether `version` can be the version of a published package, whatever its
+/// type (see [`has_version_form`]).
 #[cfg(feature = "net")]
 fn is_published_version(version: &str, ecosystem: &Ecosystem) -> bool {
     // Maven has a few versions such as `.1` and `-SNAPSHOT`.
@@ -190,6 +200,154 @@ fn is_published_version(version: &str, ecosystem: &Ecosystem) -> bool {
     version.len() <= MAX_PART_LEN
         && number.starts_with(|c: char| c.is_ascii_alphanumeric())
         && is_plain(version)
+}
+
+/// Whether `version` has the form of published versions of `ecosystem`: how it
+/// starts, no [`has_token`], and no word of 32 or more characters without a
+/// `.`, such as a token of hexadecimal digits. PyPI has such versions, and a
+/// branch in Composer can be as long.
+///
+/// Where all versions start with a number, other text can be a token that an SBOM
+/// tool took from an address (`pkg:npm/lib@ghp_...`). OSV ignores a `v`
+/// before a version, but tokens can start with `v1.` too, so it needs a whole
+/// version after it. PyPI and Maven have versions such as `folsom-1` and
+/// `r239`.
+pub(crate) fn has_version_form(version: &str, ecosystem: &Ecosystem) -> bool {
+    let is_number = |text: &str| text.starts_with(|c: char| c.is_ascii_digit());
+    let is_tag = || is_number(version.strip_prefix(['v', 'V']).unwrap_or(version));
+    let is_branch = (version.get(..4)).is_some_and(|start| start.eq_ignore_ascii_case("dev-"));
+    let may_be_long = match ecosystem {
+        Ecosystem::PyPI | Ecosystem::Maven => true,
+        Ecosystem::Packagist => is_branch,
+        // `1.21 (vendor text)` of the standard library.
+        Ecosystem::Go => version.contains([' ', '(']),
+        _ => false,
+    };
+    if has_token(version) || (!may_be_long && version.len() >= 32 && !version.contains('.')) {
+        return false;
+    }
+    match ecosystem {
+        Ecosystem::Cargo | Ecosystem::Npm | Ecosystem::Pub | Ecosystem::Hex => {
+            is_number(version) || is_v_version(version, 3..=3, &['-', '+'])
+        }
+        Ecosystem::NuGet => {
+            is_number(version) || is_v_version(version, 2..=usize::MAX, &['-', '+'])
+        }
+        Ecosystem::RubyGems => {
+            is_number(version) || is_v_version(version, 2..=usize::MAX, &['-', '+', '.'])
+        }
+        Ecosystem::SwiftPM => is_tag(),
+        // `go1.22.5`, and `devel` or `(devel)` for a working copy.
+        Ecosystem::Go => {
+            is_tag()
+                || (version.strip_prefix("go")).is_some_and(is_number)
+                || version
+                    .split(' ')
+                    .next()
+                    .map(|word| word.trim_matches(['(', ')']))
+                    == Some("devel")
+        }
+        // `dev-main` is a branch.
+        Ecosystem::Packagist => is_tag() || is_branch,
+        // Maven has a few versions such as `.1` and `-SNAPSHOT`.
+        Ecosystem::Maven => (version.strip_prefix(['.', '-']).unwrap_or(version))
+            .starts_with(|c: char| c.is_ascii_alphanumeric()),
+        _ => version.starts_with(|c: char| c.is_ascii_alphanumeric()),
+    }
+}
+
+/// How known access tokens start, in lowercase with `-` for `_`, and how many
+/// characters must follow at least; the last field says whether `-` and `_`
+/// can be among them. Then a digit or a capital must be among the first 60,
+/// because the name of a tool can go on with words too. No name or version in the OSV data has
+/// this form.
+const TOKENS: [(&str, usize, bool); 14] = [
+    ("ghp-", 30, false),
+    ("gho-", 30, false),
+    ("ghu-", 30, false),
+    ("ghs-", 30, false),
+    ("ghr-", 30, false),
+    ("github-pat-", 20, true),
+    ("glpat-", 20, true),
+    ("npm-", 30, false),
+    ("pypi-age", 20, true),
+    ("xoxa-", 20, true),
+    ("xoxb-", 20, true),
+    ("xoxp-", 20, true),
+    ("xoxr-", 20, true),
+    ("xoxs-", 20, true),
+];
+
+/// Whether [`token_at`] finds a token anywhere in `text`.
+pub(crate) fn has_token(text: &str) -> bool {
+    let lowercase = is_lowercase(text);
+    (text.char_indices()).any(|(i, _)| token_at(text, i, lowercase))
+}
+
+/// Whether `text` has no capitals, as the names and versions of types that
+/// ignore case. Tokens can have lost their capitals there.
+pub(crate) fn is_lowercase(text: &str) -> bool {
+    !text.bytes().any(|b| b.is_ascii_uppercase())
+}
+
+/// Whether an access token in a known form (GitHub, GitLab, npm, PyPI, Slack,
+/// AWS, or a JSON Web Token) starts at `start` in `text`, for which
+/// `lowercase` is [`is_lowercase`]. It takes a constant time.
+pub(crate) fn token_at(text: &str, start: usize, lowercase: bool) -> bool {
+    let (before, rest) = text.as_bytes().split_at(start);
+    // Most characters start no token.
+    let first = (rest.first()).is_some_and(|b| b"aeghnpx".contains(&b.to_ascii_lowercase()));
+    if !first || before.last().is_some_and(u8::is_ascii_alphabetic) {
+        return false;
+    }
+    let same = |a: u8, b: u8| a.eq_ignore_ascii_case(&b) || (a == b'_' && b == b'-');
+    let starts = |prefix: &str| {
+        rest.len() > prefix.len() && rest.iter().zip(prefix.bytes()).all(|(a, b)| same(*a, b))
+    };
+    // How many of the next characters, at most `max`, can be in a token.
+    let run = |skip: usize, max: usize, marks: bool| {
+        (rest.iter().skip(skip).take(max))
+            .take_while(|b| b.is_ascii_alphanumeric() || (marks && matches!(b, b'-' | b'_')))
+            .count()
+    };
+    let digit = |n: usize| rest.iter().take(n).any(u8::is_ascii_digit);
+    // Names of packages are words in lowercase; about one GitLab token in 30
+    // has no digit, but hardly any has neither a digit nor a capital.
+    let random_in_run = |skip: usize| {
+        (rest.iter().skip(skip).take(run(skip, 60, true)))
+            .any(|b| b.is_ascii_digit() || b.is_ascii_uppercase())
+    };
+    if starts("akia") || starts("asia") {
+        let capitals = (rest.iter().take(20)).all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+        return run(0, 21, false) == 20 && (capitals || (lowercase && digit(20)));
+    }
+    if starts("eyj") {
+        return run(3, 20, true) == 20 && (rest.starts_with(b"eyJ") || (lowercase && digit(23)));
+    }
+    TOKENS.iter().any(|(prefix, min, marks)| {
+        let n = prefix.len();
+        starts(prefix) && run(n, *min, *marks) == *min && (!marks || random_in_run(n))
+    })
+}
+
+/// Whether `version` is `v` or `V` and `parts` numbers joined by `.`,
+/// alone or before one of `ends`.
+fn is_v_version(version: &str, parts: RangeInclusive<usize>, ends: &[char]) -> bool {
+    let Some(mut rest) = version.strip_prefix(['v', 'V']) else {
+        return false;
+    };
+    for n in 1.. {
+        let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        if after.len() == rest.len() {
+            return false;
+        }
+        let next = after.strip_prefix('.');
+        match next.filter(|next| next.starts_with(|c: char| c.is_ascii_digit())) {
+            Some(next) => rest = next,
+            None => return parts.contains(&n) && (after.is_empty() || after.starts_with(ends)),
+        }
+    }
+    false
 }
 
 /// Whether `part` has only ASCII letters, digits and `.-_+~!` (`~user` on
