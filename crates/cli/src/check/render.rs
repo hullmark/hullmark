@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 
 use hullmark_core::readiness::{FileProblem, Item, ProblemKind, Report, Status, UnreadFormat};
 use hullmark_core::rules::{Check, CraRef, Rule, RuleOrigin, Severity};
+use hullmark_core::security_txt;
 use hullmark_core::{
     RuleSet, escape_for_log_line, escape_for_markdown_prose, escape_for_terminal,
     markdown_code_span,
@@ -315,14 +316,23 @@ fn met_how(item: &Item, s: Style) -> String {
             format!("answer: {}", answer_label(item.rule, Some(answer), s))
         }
         Status::MetByCheck(result) => {
-            let found = s.code(result.passed.as_deref().unwrap_or_default());
-            match result.unchecked {
-                Some(format) => format!("found {found}, content not checked: {}", unread(format)),
-                None if matches!(item.rule.check, Some(Check::Sbom { .. })) => {
-                    format!("found {found}; completeness not checked")
-                }
-                None => format!("found {found}"),
+            let path = result.passed.as_deref().unwrap_or_default();
+            let found = s.code(path);
+            if let Some(format) = result.unchecked {
+                return format!("found {found}, content not checked: {}", unread(format));
             }
+            let limit = match item.rule.check {
+                Some(Check::Sbom { .. }) => "; completeness not checked",
+                Some(Check::FileContains { heading: true, .. }) => {
+                    "; text of the section not checked"
+                }
+                // The format of a security.txt is checked.
+                Some(Check::FileExists { .. }) if !security_txt::is_named(path) => {
+                    "; content not checked"
+                }
+                _ => "",
+            };
+            format!("found {found}{limit}")
         }
         _ => String::new(),
     }

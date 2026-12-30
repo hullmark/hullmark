@@ -202,7 +202,9 @@ number such as `2.` begins with `text` (`## Support period` and
   (`<!--`), up to the line with `-->`.
 
 The check only finds the heading; it does not check what the section says, for
-example whether it gives a month and year.
+example whether it gives a month and year. The report says "text of the
+section not checked", and for a file that only has to exist "content not
+checked".
 
 For `file_exists` and `file_contains`, a file only counts if it has at most
 1 MiB, is not empty or only whitespace, and does not contain the placeholder

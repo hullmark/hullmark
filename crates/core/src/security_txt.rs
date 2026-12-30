@@ -69,6 +69,13 @@ pub enum Problem {
     },
 }
 
+/// Whether the last part of a `/`-separated path is `security.txt`, in any
+/// letter case.
+pub fn is_named(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.eq_ignore_ascii_case("security.txt")
+}
+
 /// Checks the format of a `security.txt` file at the time `now`.
 ///
 /// Every line must be empty, a `#` comment or `Field: value`, with LF or

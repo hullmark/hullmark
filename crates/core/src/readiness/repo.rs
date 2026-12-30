@@ -494,8 +494,7 @@ fn examine(
     {
         errors.push(ProblemKind::TextMissing);
     }
-    let name = path.rsplit('/').next().unwrap_or(path);
-    if name.eq_ignore_ascii_case("security.txt") {
+    if security_txt::is_named(path) {
         match std::str::from_utf8(bytes) {
             Ok(text) => {
                 for problem in security_txt::validate(text, now) {

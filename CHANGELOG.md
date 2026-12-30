@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `check` no longer counts a `security.txt` whose `Contact` has no address, such as `mailto:`, `tel:` or `https://` with nothing after it. `Policy` and `Canonical` need a host too. The score of a project with such a file goes down.
 - `check` checks the fields of a `security.txt` with an OpenPGP signature. Until now it counted every signed file, also an expired one or one without a contact. The signature itself is still not checked, and the report has a warning that says so.
+- `check` says what it did not check in files that count: "text of the section not checked" for the support period and "content not checked" for the security policy. An empty "Support period" section still counts.
 - `check`: the texts on fines for a late 24-hour early warning now say that Article 64 on penalties applies from 11 December 2027. The reporting duty has applied since 11 September 2026.
 - `check`: the note on technical documentation now says that the single set of documentation of Article 31(3) is for high-risk AI systems as referred to in Article 12, not for every product that other EU acts cover.
 

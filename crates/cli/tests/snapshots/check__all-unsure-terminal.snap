@@ -93,9 +93,9 @@ Gaps (27), high severity first:
       See Regulation (EU) 2024/2847: Article 13(13), Article 13(22), Article 13(23).
 
 Met (3):
-  support.period-declared: Support period section is published (found SECURITY.md)
+  support.period-declared: Support period section is published (found SECURITY.md; text of the section not checked)
   vuln.contact: Vulnerability contact and single point of contact (found .well-known/security.txt)
-  vuln.cvd-policy: Coordinated vulnerability disclosure policy (found SECURITY.md)
+  vuln.cvd-policy: Coordinated vulnerability disclosure policy (found SECURITY.md; content not checked)
 
 Answers about your product (not scored):
   scope.digital-element: Not sure yet

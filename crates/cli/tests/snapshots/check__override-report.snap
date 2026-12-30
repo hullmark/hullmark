@@ -230,10 +230,10 @@ High severity first.
 
 ## Met
 
-- Support period section is published (`support.period-declared`): found `SECURITY.md`
+- Support period section is published (`support.period-declared`): found `SECURITY.md`; text of the section not checked
 - Length of the support period (`support.period-length`): answer: Matches the expected time of use and is at least five years; basis documented
 - Vulnerability contact and single point of contact (`vuln.contact`): found `.well-known/security.txt`
-- Coordinated vulnerability disclosure policy (`vuln.cvd-policy`): found `SECURITY.md`
+- Coordinated vulnerability disclosure policy (`vuln.cvd-policy`): found `SECURITY.md`; content not checked
 - Regular security tests and reviews (`vuln.testing`): answer: Yes
 
 ## Answers about your product (not scored)

@@ -233,9 +233,9 @@ High severity first.
 
 ## Met
 
-- Support period section is published (`support.period-declared`): found `SECURITY.md`
+- Support period section is published (`support.period-declared`): found `SECURITY.md`; text of the section not checked
 - Vulnerability contact and single point of contact (`vuln.contact`): found `.well-known/security.txt`
-- Coordinated vulnerability disclosure policy (`vuln.cvd-policy`): found `SECURITY.md`
+- Coordinated vulnerability disclosure policy (`vuln.cvd-policy`): found `SECURITY.md`; content not checked
 
 ## Answers about your product (not scored)
 

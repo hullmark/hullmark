@@ -216,6 +216,21 @@ fn empty_files_are_gaps_with_a_fitting_hint() {
 }
 
 #[test]
+fn the_report_says_that_the_policy_text_is_not_checked() {
+    let project = Project::new();
+    project.write("SECURITY.md", "## Support period\n");
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-report"]);
+    let terminal = stdout(&output);
+    for text in [
+        "is published (found SECURITY.md; text of the section not checked)\n",
+        "disclosure policy (found SECURITY.md; content not checked)\n",
+        "point of contact (found .well-known/security.txt)\n",
+    ] {
+        assert!(terminal.contains(text), "{text}: {terminal}");
+    }
+}
+
+#[test]
 fn a_problem_names_its_file_once() {
     let project = Project::new();
     project.write(
