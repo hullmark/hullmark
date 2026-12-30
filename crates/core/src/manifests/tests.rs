@@ -1,4 +1,5 @@
 use super::*;
+use crate::purl::Purl;
 use crate::sbom::Origin;
 
 /// A directory with the given files, removed on drop.
@@ -170,8 +171,7 @@ fn manifests_without_dependencies_are_fine() {
 }
 
 fn sbom(purls: &[&str]) -> Sbom {
-    let component =
-        |purl: &&str| crate::sbom::Component::from_purl(crate::purl::Purl::parse(purl).unwrap());
+    let component = |purl: &&str| crate::sbom::Component::from_purl(Purl::parse(purl).unwrap());
     Sbom {
         components: purls.iter().map(component).collect(),
         ..Sbom::default()
@@ -277,10 +277,15 @@ fn the_names_of_own_npm_packages_are_looked_up_in_the_sbom() {
     let own: Vec<&str> = search.npm_own.iter().map(String::as_str).collect();
     assert_eq!(own, ["@ws/A", "libs/ui", "local", "packages/d", "root"]);
     sbom.mark_npm_packages(&search.npm_own);
-    assert!(!sbom.lists_only_npm_packages_of_its_own());
+    assert!(!sbom.lacks_npm_dependencies());
     sbom.components.retain(|c| c.origin == Origin::NpmPackage);
     assert_eq!(sbom.components.len(), 5);
-    assert!(sbom.lists_only_npm_packages_of_its_own());
+    assert!(sbom.lacks_npm_dependencies());
+    // Packages of other languages say nothing about npm.
+    let python = Purl::parse("pkg:pypi/flask@3.0.0").unwrap();
+    sbom.components
+        .push(crate::sbom::Component::from_purl(python));
+    assert!(sbom.lacks_npm_dependencies());
 }
 
 #[test]

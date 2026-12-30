@@ -171,10 +171,10 @@ impl Sbom {
     }
 
     /// Whether the SBOM lists npm packages of the scanned directory
-    /// ([`Origin::NpmPackage`]) but nothing that can be a dependency.
-    pub fn lists_only_npm_packages_of_its_own(&self) -> bool {
-        (self.components.iter()).any(|c| c.origin == Origin::NpmPackage)
-            && !(self.components.iter()).any(|c| self.may_be_dependency(c))
+    /// ([`Origin::NpmPackage`]) but no other npm package.
+    pub fn lacks_npm_dependencies(&self) -> bool {
+        let npm = || (self.components.iter()).filter(|c| c.ecosystem == Ecosystem::Npm);
+        npm().any(|c| c.origin == Origin::NpmPackage) && !npm().any(|c| self.may_be_dependency(c))
     }
 
     /// Whether the SBOM lists the Go standard library, which some tools call

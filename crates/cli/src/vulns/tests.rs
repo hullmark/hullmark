@@ -1085,7 +1085,7 @@ fn npm_packages_of_the_directory_are_no_dependencies() {
     let root = from_purl("root", "pkg:npm/root@1.0.0");
     let member = from_purl("@ws/a", "pkg:npm/%40ws/a@1.0.0");
     let lodash = from_purl("lodash", "pkg:npm/lodash@4.17.20");
-    let warning = "the SBOM lists npm packages from this directory, but no dependencies.";
+    let warning = "the SBOM lists npm packages from this directory, but no npm dependencies.";
     let own = [root.clone(), member.clone()];
     let (out, warnings) = check_directory(&files, &directory(&own), "{},{}");
     assert!(matches!(out.exit, Err(CliError::NothingChecked)));
@@ -1110,6 +1110,15 @@ fn npm_packages_of_the_directory_are_no_dependencies() {
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(exit(&out), Exit::Ok);
     assert!(out.stdout.contains("No known vulnerabilities"));
+    // Dependencies of another language were checked, but they are no reason
+    // to say nothing about npm.
+    let flask = from_purl("flask", "pkg:pypi/flask@3.0.0");
+    let jinja = from_purl("jinja2", "pkg:pypi/jinja2@3.1.6");
+    let doc = directory(&[own[0].clone(), flask, jinja]);
+    let (out, warnings) = check_directory(&files, &doc, "{},{},{}");
+    assert_eq!(exit(&out), Exit::Ok);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with(warning), "{warnings:?}");
     // Next to a Dart project.
     let doc = directory(&[own[0].clone(), dart("app", "1.0.0", "/pubspec.yaml")]);
     let (out, warnings) = check_directory(&files, &doc, "{}");

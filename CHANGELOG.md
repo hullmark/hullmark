@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `vulns` with a directory no longer counts your own npm packages, such as those of a workspace, as checked dependencies. If the SBOM lists nothing else, because all dependencies are `devDependencies` or the project has none, a warning says so, also with `--quiet`, and `--fail-on` exits with 2 instead of 0 if no threshold is reached. A CI job for such a project can start to fail.
+- `vulns` with a directory no longer counts your own npm packages, such as those of a workspace, as checked dependencies. If the SBOM lists no other npm packages, because all dependencies are `devDependencies` or the project has none, a warning says so, also with `--quiet`. If it lists no dependencies of another language either, `--fail-on` exits with 2 instead of 0 if no threshold is reached. A CI job for such a project can start to fail.
 - The warning about a missing Electron follows aliases such as `"electron": "npm:electron-nightly@22.0.0"`. Before, it stayed although the SBOM listed Electron, and did not appear if only the alias named Electron.
 - `vulns` no longer calls a package the only one that was checked if local Dart packages were checked too. `check` says that local Dart packages do not count as components of an SBOM.
 - `vulns` with a directory gives one warning, not two, about a Dart or Flutter project without a `pubspec.lock`.

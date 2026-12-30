@@ -39,7 +39,7 @@ pub fn mark_and_report(dir: Option<&Path>, sbom: &mut Sbom, quiet: bool) -> Vec<
         lines = warnings(&search);
         print(&lines);
         // The warning about it names the variable too.
-        if !quiet && !sbom.lists_only_npm_packages_of_its_own() {
+        if !quiet && !sbom.lacks_npm_dependencies() {
             npm_note(&search, sbom);
         }
     }
@@ -109,17 +109,17 @@ fn warning(unlocked: &Unlocked) -> String {
     format!("the SBOM lacks {lacks}, so `hullmark vulns` cannot check {them}: {reason}. {fix}")
 }
 
-/// Warnings if `sbom` lists no dependency at all or none of its Dart
-/// projects, or only one package that can be the product. Syft lists most
+/// Warnings if `sbom` lists no dependency at all, none of its Dart projects
+/// or none of its npm packages, or only one package that can be the product. Syft lists most
 /// projects without marking them, so the SBOM of a project without a lock
 /// file can look like one whose dependencies were checked. Nothing is said
 /// again about Dart and Go if `reported`, the managers of the warnings about
 /// the directory, has them.
 fn no_dependencies(sbom: &Sbom, reported: &[Manager]) -> Vec<String> {
     let mut lines = Vec::new();
-    if sbom.lists_only_npm_packages_of_its_own() {
+    if sbom.lacks_npm_dependencies() {
         lines.push(format!(
-            "the SBOM lists npm packages from this directory, but no dependencies. Any that they have are missing and were not checked: Syft leaves out npm development dependencies by default. If there are any, set the environment variable {NPM_DEV_ENV}=true and run this again. If they are still missing, update the lock file"
+            "the SBOM lists npm packages from this directory, but no npm dependencies. Any that they have are missing and were not checked: Syft leaves out npm development dependencies by default. If there are any, set the environment variable {NPM_DEV_ENV}=true and run this again. If they are still missing, update the lock file"
         ));
     }
     lines.extend(no_other_dependencies(sbom, reported).map(str::to_owned));
