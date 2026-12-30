@@ -320,6 +320,32 @@ fn an_npm_package_with_another_version_is_a_dependency() {
     assert!(is_own(ini, "pkg:npm/test/ini@4.1.1"));
 }
 
+/// The lock file can be older than the version in `package.json`.
+#[test]
+fn npm_packages_newer_than_the_lock_file_are_own() {
+    let own = |files: &[(&str, &str)], purls: &[&str]| {
+        let own = find_unlocked(&Project::new("npm-stale", files).0, &sbom(purls)).npm_own;
+        Vec::from_iter(own.iter().map(Purl::to_string))
+    };
+    let root = r#"{"name": "root", "version": "1.1.0", "workspaces": ["packages/*"]}"#;
+    let member = r#"{"name": "@w/a", "version": "1.1.0"}"#;
+    let files = [
+        ("package.json", root),
+        ("package-lock.json", "{}"),
+        ("packages/a/package.json", member),
+    ];
+    // As Syft lists them: a linked package twice.
+    let (old_root, old_member) = ("pkg:npm/root@1.0.0", "pkg:npm/%40w/a@1.0.0");
+    let link = "pkg:npm/%40w/a";
+    let all = [old_root, link, old_member];
+    assert_eq!(own(&files, &all), all);
+    // Without a link or a lock file beside it, it can be a published one.
+    assert_eq!(own(&files, &[old_root, old_member]), [old_root]);
+    assert_eq!(own(&files[2..], &[old_member]), [""; 0]);
+    // A link alone says nothing: the package can lie elsewhere.
+    assert_eq!(own(&files[..2], &all), [old_root]);
+}
+
 #[test]
 fn the_go_standard_library_is_reported_unless_the_sbom_lists_it() {
     let files = [
@@ -353,6 +379,8 @@ fn projects_of_devices_and_games_are_reported() {
     let native = "[env:native]\nplatform = native ; tests\ntest_framework = unity\n";
     pio(native, false);
     pio(&format!("{native}lib_deps = a/b\n"), true);
+    let extra = "[platformio]\nextra_configs = boards.ini\n";
+    pio(&format!("{extra}{native}"), true);
     pio(&format!("{native}[env:a]\nplatform = ststm32\n"), true);
     let unity = |path, text, reported| one(Manager::Unity, path, text, reported);
     let json = r#"{"dependencies": {"com.unity.nuget.newtonsoft-json": "2.0.0"}}"#;

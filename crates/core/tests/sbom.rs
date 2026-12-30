@@ -2240,7 +2240,13 @@ fn go_programs_in_node_modules_do_not_count_as_the_product() {
     let lists = |packages: &[(&str, &str, &str)]| {
         syft_directory(packages).map(|doc| {
             let (sbom, _) = parse(doc.as_bytes()).unwrap();
-            assert!(sbom.components.iter().all(|c| sbom.may_be_dependency(c)));
+            let in_npm = |c: &&Component| !sbom.may_be_dependency(c);
+            let in_npm = sbom.components.iter().filter(in_npm).count();
+            let expected = packages
+                .iter()
+                .filter(|p| p.2.contains("/node_modules/"))
+                .count();
+            assert_eq!(in_npm, expected, "{doc}");
             (sbom.lists_go_modules(), sbom.lists_go_standard_library())
         })
     };

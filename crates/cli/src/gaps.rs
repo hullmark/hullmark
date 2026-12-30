@@ -136,6 +136,14 @@ fn no_dependencies(sbom: &Sbom, reported: &[Manager]) -> Vec<String> {
         ));
     }
     lines.extend(no_other_dependencies(sbom, reported).map(str::to_owned));
+    let has = |is: fn(&Sbom, &Component) -> bool| sbom.components.iter().any(|c| is(sbom, c));
+    if lines.is_empty()
+        && reported.is_empty()
+        && has(|_, c| c.origin == Origin::NodeModules)
+        && !has(Sbom::may_be_dependency)
+    {
+        lines.push("the SBOM lists Go programs that npm installed in node_modules, but no dependencies of the product. Any that it has are missing and were not checked: make sure that their lock file exists, and create the SBOM again".to_owned());
+    }
     if sbom.lists_go_modules()
         && !sbom.lists_go_standard_library()
         && !reported.contains(&Manager::GoStandardLibrary)
@@ -164,7 +172,7 @@ fn no_other_dependencies(sbom: &Sbom, reported: &[Manager]) -> Option<&'static s
     let is_local = |c: &Component| {
         matches!(
             c.origin,
-            Origin::Project | Origin::DartPackage | Origin::NpmPackage
+            Origin::Project | Origin::DartPackage | Origin::NpmPackage | Origin::NodeModules
         )
     };
     sbom.may_list_only_the_product().then_some(if components().any(is_local) {

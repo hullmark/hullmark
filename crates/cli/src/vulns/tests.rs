@@ -1214,6 +1214,40 @@ fn npm_packages_of_the_directory_are_no_dependencies() {
     assert!(warnings[1].starts_with("the SBOM lists a Dart or Flutter project, but no"));
 }
 
+/// As in `npm version` without `npm install`: Syft lists the old versions.
+#[test]
+fn npm_packages_newer_than_the_lock_file_are_no_dependencies() {
+    let files = [
+        (
+            "package.json",
+            r#"{"name":"root","version":"1.1.0","workspaces":["packages/*"],"devDependencies":{"vite":"5"}}"#,
+        ),
+        ("package-lock.json", "{}"),
+        (
+            "packages/a/package.json",
+            r#"{"name":"@ws/a","version":"1.1.0"}"#,
+        ),
+    ];
+    let own = [
+        from_purl("root", "pkg:npm/root@1.0.0"),
+        from_purl("@ws/a", "pkg:npm/%40ws/a@1.0.0"),
+        from_purl("@ws/a", "pkg:npm/%40ws/a"),
+    ];
+    let (out, warnings) = check_directory(&files, &directory(&own), "{},{}");
+    assert!(matches!(out.exit, Err(CliError::NothingChecked)));
+    assert!(warnings[0].contains("but no npm dependencies"));
+    // Nor are the modules of a program that npm installed.
+    let esbuild = r#"{"type":"library","name":"stdlib","purl":"pkg:golang/stdlib@1.20.1","properties":[{"name":"syft:location:0:path","value":"/node_modules/esbuild/bin/esbuild"}]}"#;
+    let doc = directory(&[own[0].clone(), esbuild.to_owned()]);
+    let (out, warnings) = check_directory(&files, &doc, "{},{}");
+    assert!(matches!(out.exit, Err(CliError::NothingChecked)));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    // The error refers to a warning, so there is one without npm packages too.
+    let (_, warnings) = check_document(&directory(&[esbuild.to_owned()]), "table", "{}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("the SBOM lists Go programs that npm installed"));
+}
+
 /// Syft finds the Go standard library only in compiled programs.
 #[test]
 fn a_missing_go_standard_library_is_a_warning() {
@@ -1241,10 +1275,15 @@ fn a_missing_go_standard_library_is_a_warning() {
     let properties = r#""properties":[{"name":"syft:location:0:path","value":"/node_modules/esbuild/bin/esbuild"}],"purl""#;
     let tool = std.replace(r#""purl""#, properties);
     let vite = from_purl("vite", "pkg:npm/vite@5.0.0");
-    let doc = directory(&[tool, vite]);
+    let doc = directory(&[tool.clone(), vite.clone()]);
     let (_, warnings) = check_document(&doc, "table", "{},{}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("the SBOM lists only one package that is not from"));
+    let react = from_purl("react", "pkg:npm/react@19.0.0");
+    let doc = directory(&[tool, vite, react]);
+    let (_, warnings) = check_document(&doc, "table", "{},{},{}");
     assert!(warnings.is_empty(), "{warnings:?}");
-    let (_, warnings) = check_directory(&[("go.mod", "module a")], &doc, "{},{}");
+    let (_, warnings) = check_directory(&[("go.mod", "module a")], &doc, "{},{},{}");
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].starts_with("the SBOM lacks the Go standard library, which go.mod uses"));
 }

@@ -147,12 +147,13 @@ impl Sbom {
 
     /// Whether `component` can be a dependency of the product: not the product
     /// itself, a package of the scanned directory ([`Origin::DartPackage`],
-    /// [`Origin::NpmPackage`]), or a step of the build.
+    /// [`Origin::NpmPackage`]), a Go program that npm installed
+    /// ([`Origin::NodeModules`]), or a step of the build.
     pub fn may_be_dependency(&self, component: &Component) -> bool {
         !self.is_product(component)
             && !matches!(
                 component.origin,
-                Origin::DartPackage | Origin::NpmPackage | Origin::CiStep
+                Origin::DartPackage | Origin::NpmPackage | Origin::NodeModules | Origin::CiStep
             )
     }
 
@@ -296,7 +297,7 @@ pub enum Origin {
     NpmPackage,
     /// A Go program in `node_modules`, or a module in it: npm installs such
     /// tools, for example esbuild. It is looked up, but says nothing about the
-    /// Go version of the product.
+    /// Go version or the dependencies of the product.
     NodeModules,
     /// A GitHub Actions workflow or a composite action: a step of the build.
     CiStep,
