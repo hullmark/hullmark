@@ -15,6 +15,9 @@ use crate::security_txt;
 /// have their own limit, [`MAX_CHECKED_SBOM_SIZE`].
 pub const MAX_CHECKED_FILE_SIZE: u64 = 1024 * 1024;
 
+/// How many problems of one file a [`CheckResult`] lists.
+const MAX_PROBLEMS: usize = 10;
+
 /// A repository directory whose files checks may read.
 #[derive(Debug, Clone)]
 pub struct Repo {
@@ -28,13 +31,16 @@ pub struct CheckResult {
     /// The first path that passed, as written in the rule; `None` if the
     /// check failed.
     pub passed: Option<String>,
-    /// Problems of files that were found but do not count, in the order
-    /// of the rule's paths. Empty with `passed == None`: none of the files
-    /// exists. An `sbom` check gives only the problem of the file that is
-    /// closest to counting.
+    /// If the check failed, the problems of files that were found but do not
+    /// count, in the order of the rule's paths: at most the first 10 of each
+    /// file, then [`ProblemKind::More`]. Empty with `passed == None`: none of
+    /// the files exists. An `sbom` check gives only the problem of the file
+    /// that is closest to counting.
     pub problems: Vec<FileProblem>,
-    /// Remarks on the file that passed, such as an `Expires` date more
-    /// than a year ahead in `security.txt`.
+    /// Problems of the files tried before the one that passed (as many as in
+    /// `problems`), except that the text is missing, then remarks on the file that passed, such as an
+    /// `Expires` date more than a year ahead in `security.txt`. An `sbom`
+    /// check gives none.
     pub warnings: Vec<FileProblem>,
     /// The format of the file that passed, if an `sbom` check accepted it
     /// without checking its content because the format is not read.
@@ -80,7 +86,7 @@ pub enum ProblemKind {
     /// An SBOM that exceeds a limit of the reader other than its size; the
     /// reader's message.
     SbomLimit(String),
-    /// An SBOM file in UTF-16; only UTF-8 is read.
+    /// A file that starts with a UTF-16 byte order mark; only UTF-8 is read.
     Utf16,
     /// XML that is not a CycloneDX SBOM, such as a Maven `bom.xml`.
     OtherXml,
@@ -94,6 +100,8 @@ pub enum ProblemKind {
     InvalidPath,
     /// The file could not be read; the I/O error kind.
     Unreadable(ErrorKind),
+    /// The file has this many more problems, which are not listed.
+    More(usize),
 }
 
 impl Repo {
@@ -125,14 +133,15 @@ impl Repo {
     ///
     /// A file counts only if it is a regular file of at most
     /// [`MAX_CHECKED_FILE_SIZE`] inside the repository (symbolic links are
-    /// followed only while they stay inside), is not empty or blank, does
-    /// not contain the placeholder `[REPLACE:`, contains the text of a
+    /// followed only while they stay inside), is not in UTF-16 (by its byte
+    /// order mark), is not empty or blank, does not contain the placeholder
+    /// `[REPLACE:`, contains the text of a
     /// `file_contains` check (with its `ignore_case` option; with `heading`,
     /// at the start of a Markdown heading outside code blocks and HTML
     /// comments), and, if it is named `security.txt`, passes
-    /// [`security_txt::validate`]; `Expires` more than a year ahead and a
-    /// signed file are only warnings. Problems are returned in the result,
-    /// not as errors.
+    /// [`security_txt::validate`]; `Expires` more than a year ahead and an
+    /// OpenPGP signature, which is not verified, are only warnings. Problems
+    /// are returned in the result, not as errors.
     ///
     /// For an `sbom` check, the file may have up to [`MAX_CHECKED_SBOM_SIZE`]
     /// bytes and only has to be an SBOM that
@@ -173,10 +182,16 @@ impl Repo {
             };
             let (errors, warnings) = examine(path, &bytes, needle.as_ref(), now);
             if errors.is_empty() {
-                result.passed = Some(path.clone());
-                result.warnings = warnings.into_iter().map(problem).collect();
-                result.problems.clear();
-                return result;
+                // The text may be in any of the files, but what else is
+                // wrong with the earlier ones would go unnoticed.
+                let mut remarks = result.problems;
+                remarks.retain(|p| p.kind != ProblemKind::TextMissing);
+                remarks.extend(warnings.into_iter().map(problem));
+                return CheckResult {
+                    passed: Some(path.clone()),
+                    warnings: remarks,
+                    ..CheckResult::default()
+                };
             }
             result.problems.extend(errors.into_iter().map(problem));
         }
@@ -476,13 +491,18 @@ fn without_number(text: &[u8]) -> &[u8] {
     }
 }
 
-/// The problems and warnings of one file's content.
+/// The problems (at most [`MAX_PROBLEMS`], then their number) and warnings of
+/// one file's content.
 fn examine(
     path: &str,
     bytes: &[u8],
     needle: Option<&Needle>,
     now: SystemTime,
 ) -> (Vec<ProblemKind>, Vec<ProblemKind>) {
+    // Placeholders and headings cannot be found in UTF-16.
+    if bytes.starts_with(b"\xFF\xFE") || bytes.starts_with(b"\xFE\xFF") {
+        return (vec![ProblemKind::Utf16], Vec::new());
+    }
     if is_blank(bytes) {
         return (vec![ProblemKind::Empty], Vec::new());
     }
@@ -495,8 +515,7 @@ fn examine(
     {
         errors.push(ProblemKind::TextMissing);
     }
-    let name = path.rsplit('/').next().unwrap_or(path);
-    if name.eq_ignore_ascii_case("security.txt") {
+    if security_txt::is_named(path) {
         match std::str::from_utf8(bytes) {
             Ok(text) => {
                 for problem in security_txt::validate(text, now) {
@@ -511,6 +530,11 @@ fn examine(
             }
             Err(_) => errors.push(ProblemKind::NotUtf8),
         }
+    }
+    let more = errors.len().saturating_sub(MAX_PROBLEMS);
+    if more > 0 {
+        errors.truncate(MAX_PROBLEMS);
+        errors.push(ProblemKind::More(more));
     }
     (errors, warnings)
 }

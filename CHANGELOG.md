@@ -22,11 +22,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `vulns` with a directory no longer counts your own npm packages, such as those of a workspace, as checked dependencies. If the SBOM lists nothing else, for example because all dependencies are `devDependencies`, a warning says so, also with `--quiet`, and `--fail-on` exits with 2 instead of 0 if no threshold is reached.
 - The warning about a missing Electron follows aliases such as `"electron": "npm:electron-nightly@22.0.0"`. It stayed although the SBOM listed Electron, and did not appear if only the alias named Electron.
 - `vulns` no longer calls a package the only one that was checked if local Dart packages were checked too. `check` says that local Dart packages do not count as components of an SBOM.
 - `vulns` with a directory gives one warning, not two, about a Dart or Flutter project without a `pubspec.lock`.
 - The version `go1.22.5` that Syft writes for the Go standard library no longer gives a warning that it differs from the package URL.
-- `vulns` with a directory no longer counts your own npm packages, such as those of a workspace, as checked dependencies. If the SBOM lists nothing else, for example because all dependencies are `devDependencies`, a warning says so, also with `--quiet`, and `--fail-on` exits with 2 instead of 0 if no threshold is reached.
+- The score of `check` can go down without a change in your project, so `--fail-under` can fail: some `security.txt` and `SECURITY.md` files that counted in 0.1.0 no longer do. The next entries say which.
+- `check` no longer counts a `security.txt` whose `Contact` has no address, such as `mailto:`, `tel:` or `https://` with nothing after it. `Policy` and `Canonical` need a host too.
+- `check` checks the fields of a `security.txt` with an OpenPGP signature. Until now it counted every signed file, also an expired one or one without a contact. A file whose signature is missing, for example because it was cut off, does not count either. The signature itself is still not checked, and the report has a warning that says so.
+- `check` no longer counts a `SECURITY.md` in UTF-16, where it cannot see placeholders, and says to save it as UTF-8. For a support period section in such a file, it no longer says that the heading is missing.
+- `check` says what it did not check in files that count: "text of the section not checked" for the support period and "content not checked" for the security policy. An empty "Support period" section still counts.
+- `check` warns about a file with problems, such as an expired `security.txt` or a `SECURITY.md` with placeholders, if a file in another place counts. Until now it did not mention the first file.
+- `check` lists at most 10 problems of one file, then the number of the others. A broken `security.txt` could make the report several megabytes long.
+- `deadlines` warns if the time of the incident notification (`--notified`) is more than 72 hours after `--aware`. The dates do not change.
+- `check` says that a `security.txt` starts with a byte order mark and how to save it. Until now it reported a wrong first line or a missing `Contact`.
+- `check --rules-dir`: if a replaced question lacks an answer that a built-in rule needs, the error names the file with the question instead of the built-in rule.
+- `check` says next to the score how many questions about the product are answered "Not sure yet". The score does not change.
+- `init` warns if there is already a `security.md` or another spelling of `SECURITY.md` in the project directory, on file systems that tell them apart.
+- `check`: the texts on fines for a late 24-hour early warning now say that Article 64 on penalties applies from 11 December 2027. The reporting duty has applied since 11 September 2026.
+- `check`: the note on technical documentation now says that the single set of documentation of Article 31(3) is for high-risk AI systems as referred to in Article 12, not for every product that other EU acts cover.
 
 ## [0.1.0] - 2026-12-29
 
