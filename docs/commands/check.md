@@ -64,7 +64,7 @@ How the score is counted:
 - **Met**: checks that pass, and questions whose answer is one of the answers that count as met. For the built-in rules that is "Yes"; for the support period, a documented period that matches the expected time of use (at least five years, or shorter for a shorter expected use). An answer that a requirement, or a part of it, does not apply counts only if the risk assessment question is answered "Yes"; otherwise it is a gap that says so. "Partly", "No", "Planned", "Not sure yet" and unanswered questions are gaps.
 - **May apply**: scored rules whose applicability depends on unanswered scope questions are listed separately.
 
-The percentage is the number of met rules divided by the number of applicable rules plus those that may apply, rounded down. Unanswered scope questions therefore cannot raise it. `--fail-under N` compares the percentage with N. If no scored rule applies or may apply, the report says so instead of showing a score, and `--fail-under` counts it as 100. Gaps are sorted by severity (high first), then by id.
+The percentage is the number of met rules divided by the number of applicable rules plus those that may apply, rounded down. Unanswered scope questions therefore cannot raise it. If scope or category questions are answered "Not sure yet", the report gives their number next to the score. `--fail-under N` compares the percentage with N. If no scored rule applies or may apply, the report says so instead of showing a score, and `--fail-under` counts it as 100. Gaps are sorted by severity (high first), then by id.
 
 A new version of Hullmark can add or change rules, and then the same answers and files can give another score. If you use `--fail-under`, pin the version.
 

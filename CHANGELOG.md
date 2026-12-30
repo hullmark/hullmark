@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `deadlines` warns if the time of the incident notification (`--notified`) is more than 72 hours after `--aware`. The dates do not change.
 - `check` says that a `security.txt` starts with a byte order mark and how to save it. Until now it reported a wrong first line or a missing `Contact`.
 - `check --rules-dir`: if a replaced question lacks an answer that a built-in rule needs, the error names the file with the question instead of the built-in rule.
+- `check` says next to the score how many questions about the product are answered "Not sure yet". The score does not change.
 - `check`: the texts on fines for a late 24-hour early warning now say that Article 64 on penalties applies from 11 December 2027. The reporting duty has applied since 11 September 2026.
 - `check`: the note on technical documentation now says that the single set of documentation of Article 31(3) is for high-risk AI systems as referred to in Article 12, not for every product that other EU acts cover.
 

@@ -7,7 +7,9 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use hullmark_core::readiness::{FileProblem, Item, ProblemKind, Report, Status, UnreadFormat};
+use hullmark_core::readiness::{
+    FileProblem, Item, ProblemKind, Report, Status, UNSURE, UnreadFormat,
+};
 use hullmark_core::rules::{Check, CraRef, Rule, RuleOrigin, Severity};
 use hullmark_core::security_txt;
 use hullmark_core::{
@@ -218,6 +220,12 @@ fn score(report: &Report) -> String {
         0 => String::new(),
         1 => " 1 rule does not apply, based on your answers.".to_owned(),
         n => format!(" {n} rules do not apply, based on your answers."),
+    });
+    let unsure = report.context.iter().filter(|c| c.answer == Some(UNSURE));
+    text.push_str(&match unsure.count() {
+        0 => String::new(),
+        1 => " 1 question about your product is answered \"Not sure yet\".".to_owned(),
+        n => format!(" {n} questions about your product are answered \"Not sure yet\"."),
     });
     text
 }
@@ -565,7 +573,33 @@ fn link(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use hullmark_core::readiness::ContextAnswer;
+
     use super::*;
+
+    #[test]
+    fn score_counts_the_open_questions_about_the_product() {
+        let rules = RuleSet::builtin().unwrap();
+        let rule = &rules.rules()[0];
+        let report = |answers: &[Option<&'static str>]| Report {
+            gaps: Vec::new(),
+            met: Vec::new(),
+            unknown: vec![rule],
+            not_applicable: 0,
+            context: (answers.iter())
+                .map(|&answer| ContextAnswer { rule, answer })
+                .collect(),
+            notes: Vec::new(),
+        };
+        let none = score(&report(&[Some("yes"), None]));
+        assert!(!none.contains("Not sure yet"), "{none}");
+        let one = score(&report(&[Some(UNSURE), Some("yes")]));
+        let end = " 1 question about your product is answered \"Not sure yet\".";
+        assert!(one.ends_with(end), "{one}");
+        let two = score(&report(&[Some(UNSURE), Some(UNSURE)]));
+        let end = " 2 questions about your product are answered \"Not sure yet\".";
+        assert!(two.ends_with(end), "{two}");
+    }
 
     #[test]
     fn score_uses_the_singular_for_one_rule() {
