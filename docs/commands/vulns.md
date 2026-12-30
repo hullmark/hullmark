@@ -181,7 +181,7 @@ Warnings go to standard error, also with `--quiet`:
 
 - problems found while reading the SBOM (listed below);
 - for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file), and [Electron](sbom.md#npm-development-dependencies) and the [Go standard library](sbom.md#go-standard-library) if they are missing;
-- an SBOM that lists only the product, no npm packages except those of the directory itself, only one package that may be the product, or a Dart or Flutter project but no packages from a `pubspec.lock`;
+- an SBOM that lists only the product, npm packages of the directory itself but no others, only one package that may be the product, or a Dart or Flutter project but no packages from a `pubspec.lock`;
 - an SBOM that lists Go modules but not the Go standard library;
 - components that were not checked, with the count per reason (the product alone gives no warning);
 - values OSV sent that were dropped;
