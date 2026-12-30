@@ -16,6 +16,10 @@ pub enum Problem {
     /// The file is larger than [`MAX_SIZE`].
     #[error("the file is larger than {MAX_SIZE} bytes")]
     TooLarge,
+    /// The file starts with a UTF-8 byte order mark, which readers can take
+    /// for a part of the first line.
+    #[error("starts with a byte order mark; save it as UTF-8 without BOM")]
+    ByteOrderMark,
     /// The file has an OpenPGP cleartext signature, which is not verified.
     /// The fields are checked. RFC 9116 recommends signing, so `check`
     /// reports this as a warning rather than an error.
@@ -87,6 +91,7 @@ pub fn is_named(path: &str) -> bool {
 /// may appear once; `Policy` and `Canonical` must be `https://` URIs with a
 /// host. Unknown fields are allowed, as RFC 9116 asks.
 ///
+/// A byte order mark is a problem; the text after it is checked as usual.
 /// In a file with an OpenPGP cleartext signature, the lines up to the
 /// signature are checked, and [`Problem::Signed`] is added. Armor headers
 /// such as `Hash: SHA256` have the form of unknown fields.
@@ -96,9 +101,14 @@ pub fn validate(text: &str, now: SystemTime) -> Vec<Problem> {
     if text.len() > MAX_SIZE {
         return vec![Problem::TooLarge];
     }
+    let unmarked = text.strip_prefix('\u{feff}');
+    let text = unmarked.unwrap_or(text);
     let signed = text.lines().next().map(str::trim_end) == Some(SIGNED_MESSAGE);
     let now = unix_seconds(now);
     let mut problems = Vec::new();
+    if unmarked.is_some() {
+        problems.push(Problem::ByteOrderMark);
+    }
     let (mut contact, mut expires, mut languages) = (false, None, None);
     for (n, raw) in text.split('\n').enumerate() {
         let line = n + 1;
@@ -405,6 +415,18 @@ mod tests {
             );
         }
         assert_eq!(check(&"#".repeat(MAX_SIZE + 1)), [Problem::TooLarge]);
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_the_only_problem_of_a_valid_file() {
+        let marked = format!("\u{feff}{VALID}");
+        assert_eq!(check(&marked), [Problem::ByteOrderMark]);
+        let contact_first = marked.replace("# comment\n", "");
+        assert_eq!(check(&contact_first), [Problem::ByteOrderMark]);
+        assert_eq!(
+            check(&format!("\u{feff}{}", sign(VALID))),
+            [Problem::ByteOrderMark, Problem::Signed]
+        );
     }
 
     /// `text` as `gpg --clearsign` writes it, with a made-up signature.
