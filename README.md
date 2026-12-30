@@ -46,13 +46,13 @@ log4j-core        2.14.1   GHSA-jfh8-c2jp-5v3q  CVE-2021-44228  critical 10.0   
 
 ## Install
 
-Download `SHA256SUMS` and the archive for your system from *Assets* in the [v0.1.0 release](https://github.com/hullmark/hullmark/releases/tag/v0.1.0):
+Download `SHA256SUMS` and the archive for your system from *Assets* in the [v0.1.1 release](https://github.com/hullmark/hullmark/releases/tag/v0.1.1):
 
 | System | Archive |
 |---|---|
-| Linux, x86-64 | `hullmark-0.1.0-x86_64-unknown-linux-musl.tar.gz` |
-| Linux, ARM64 | `hullmark-0.1.0-aarch64-unknown-linux-musl.tar.gz` |
-| Windows, x86-64 | `hullmark-0.1.0-x86_64-pc-windows-msvc.zip` |
+| Linux, x86-64 | `hullmark-0.1.1-x86_64-unknown-linux-musl.tar.gz` |
+| Linux, ARM64 | `hullmark-0.1.1-aarch64-unknown-linux-musl.tar.gz` |
+| Windows, x86-64 | `hullmark-0.1.1-x86_64-pc-windows-msvc.zip` |
 
 There are no macOS binaries yet. On macOS, [build from source](#build-from-source).
 
@@ -67,8 +67,8 @@ sha256sum --ignore-missing -c SHA256SUMS
 On Windows (PowerShell), compare the two hashes. Upper and lower case do not matter:
 
 ```powershell
-Get-FileHash hullmark-0.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256
-Select-String hullmark-0.1.0-x86_64-pc-windows-msvc.zip SHA256SUMS
+Get-FileHash hullmark-0.1.1-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+Select-String hullmark-0.1.1-x86_64-pc-windows-msvc.zip SHA256SUMS
 ```
 
 The checksum finds a damaged download. It does not protect against a replaced one, because `SHA256SUMS` comes from the same page as the archive.
@@ -80,16 +80,16 @@ To check that our release workflow built the archive, see [verifying a download]
 On Linux, use the name of your archive:
 
 ```sh
-tar -xzf hullmark-0.1.0-x86_64-unknown-linux-musl.tar.gz
-sudo install -m 755 hullmark-0.1.0-x86_64-unknown-linux-musl/hullmark /usr/local/bin/
+tar -xzf hullmark-0.1.1-x86_64-unknown-linux-musl.tar.gz
+sudo install -m 755 hullmark-0.1.1-x86_64-unknown-linux-musl/hullmark /usr/local/bin/
 hullmark --version
 ```
 
 On Windows (PowerShell):
 
 ```powershell
-Expand-Archive hullmark-0.1.0-x86_64-pc-windows-msvc.zip -DestinationPath .
-.\hullmark-0.1.0-x86_64-pc-windows-msvc\hullmark.exe --version
+Expand-Archive hullmark-0.1.1-x86_64-pc-windows-msvc.zip -DestinationPath .
+.\hullmark-0.1.1-x86_64-pc-windows-msvc\hullmark.exe --version
 ```
 
 To run `hullmark` from any folder on Windows, move `hullmark.exe` to a folder in your `PATH`.
@@ -97,7 +97,7 @@ To run `hullmark` from any folder on Windows, move `hullmark.exe` to a folder in
 The binaries are not signed with a Windows certificate, so Windows may block them. If that happens and you have verified the download, allow only this file:
 
 ```powershell
-Unblock-File .\hullmark-0.1.0-x86_64-pc-windows-msvc\hullmark.exe
+Unblock-File .\hullmark-0.1.1-x86_64-pc-windows-msvc\hullmark.exe
 ```
 
 Do not turn off SmartScreen or Smart App Control for this. If Windows still blocks the file, build from source.
@@ -107,7 +107,7 @@ Do not turn off SmartScreen or Smart App Control for this. If Windows still bloc
 Install Rust through [rustup](https://rustup.rs), which picks up the toolchain version from `rust-toolchain.toml`:
 
 ```sh
-git clone --branch v0.1.0 https://github.com/hullmark/hullmark
+git clone --branch v0.1.1 https://github.com/hullmark/hullmark
 cd hullmark
 cargo install --locked --path crates/cli
 hullmark --version

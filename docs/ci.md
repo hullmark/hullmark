@@ -16,7 +16,7 @@ This step is for Linux x86-64 runners:
 ```yaml
       - name: Install Hullmark
         env:
-          HULLMARK_VERSION: "0.1.0"
+          HULLMARK_VERSION: "0.1.1"
           HULLMARK_SHA256: "REPLACE_WITH_SHA256"
         run: |
           name="hullmark-$HULLMARK_VERSION-x86_64-unknown-linux-musl"

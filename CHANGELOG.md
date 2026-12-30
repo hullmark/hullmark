@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.1] - 2026-12-30
+
 ### Added
 
 - A warning if a Go project is scanned without its compiled program: the SBOM then lacks the Go standard library, and `vulns` could report no known vulnerabilities without checking it. `vulns` also warns about an SBOM file that lists Go modules but not the standard library. Go programs that npm installs in `node_modules`, such as esbuild, do not count. The warnings are printed with `--quiet` too, and are in the JSON, Markdown and SARIF reports.
@@ -42,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `init` warns if there is already a `security.md` or another spelling of `SECURITY.md` in the project directory, on file systems that tell them apart.
 - `check`: the texts on fines for a late 24-hour early warning now say that Article 64 on penalties applies from 11 December 2027. The reporting duty has applied since 11 September 2026.
 - `check`: the note on technical documentation now says that the single set of documentation of Article 31(3) is for high-risk AI systems as referred to in Article 12, not for every product that other EU acts cover.
-- `vulns` no longer sends OSV access tokens in a known form (GitHub, GitLab, npm, PyPI, Slack, AWS access key IDs, JSON Web Tokens) in the name or version of a package, and no version that cannot be one of a published package because of its form, such as `pkg:npm/lib@latest`. Tokens in other forms can still be sent; `docs/privacy.md` has the rules. Versions must start with a digit, or `v` and a whole version (`v4.17.20`), for npm, Cargo, NuGet, RubyGems, Pub and Hex; with a digit or `v` and a digit for Swift; and for Composer also with `dev-`. Except for PyPI, Maven and Composer branches, a version of 32 or more characters needs a `.`. Such components are listed as not checked with the new reason `invalid_version`, and a warning names them, also in the JSON, Markdown and SARIF reports. The table, Markdown, SARIF and warnings leave out the version, and tokens in a known form in any name or version.
+- `vulns` no longer sends OSV access tokens in a known form (GitHub, GitLab, npm, PyPI, Slack, AWS access key IDs, JSON Web Tokens) in the name or version of a package, and no version that cannot be one of a published package because of its form, such as `pkg:npm/lib@latest`. Tokens in other forms can still be sent; `docs/privacy.md` has the rules. Versions must start with a digit, or `v` and a whole version (`v4.17.20`), for npm, Cargo, NuGet, RubyGems, Pub and Hex; with a digit or `v` and a digit for Swift; and for Composer also with `dev-`. Except for PyPI, Maven and Composer branches, a version of 32 or more characters needs a `.`. Such components are listed as not checked with the new reason `invalid_version`, and a warning names them, also in the JSON, Markdown and SARIF reports. The table, Markdown, SARIF and warnings leave out the version, and tokens in a known form in any name or version. JSON keeps the names, versions and package URLs of the SBOM, so check a JSON report before you publish it.
 - More forms of paths, passwords and tokens in the names of an SBOM are left out of tables, Markdown, SARIF and warnings: after `&`, `,`, `[`, `<` or a quote, after `./` (`./Users/name/lib`), `user:password@1.0`, and a token between `/` and a host (`lib/token@host/path`). Without a package URL, a name such as `junit:junit@4.13.2` is now shown as `junit`, because it has the form of a user name and password.
 - `vulns --offline` uses the newest answer of OSV if OSV rejected a package URL that it had accepted before: the package is listed as not checked, as in the online run, instead of being checked with the older answer.
 - `vulns` stops only if OSV rejects more than 25 package URLs. A name with capitals that is asked for in two spellings counted twice, so 13 of them could end the lookup with exit code 3. It also stops after 50 rejected requests, which takes more than two spellings of the same names.
@@ -75,5 +79,6 @@ First release. Hullmark helps small software and device makers prepare for the E
 - Binaries for Linux (x86_64, aarch64) and Windows (x86_64); there are no macOS binaries yet, build from source there. Each comes with a CycloneDX SBOM, plus SHA-256 checksums and GitHub build provenance attestations. The archives include the licenses of third-party code in `THIRD-PARTY-LICENSES.txt`. `docs/releasing.md` shows how to verify a download.
 - Guides: a CRA FAQ for small makers (`docs/cra-faq.md`) and using Hullmark in CI (`docs/ci.md`). `docs/stability.md` lists what stays stable in 0.1.x.
 
-[Unreleased]: https://github.com/hullmark/hullmark/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/hullmark/hullmark/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/hullmark/hullmark/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hullmark/hullmark/releases/tag/v0.1.0

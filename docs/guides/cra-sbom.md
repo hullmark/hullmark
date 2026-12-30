@@ -149,6 +149,6 @@ Summary: 4 OSV records (aliases not merged) affect 3 of 3 checked components: 0 
 
 ---
 
-Updated on 30 December 2026. Sources last checked on 29 December 2026. Commands tested with Hullmark 0.1.0.
+Updated on 30 December 2026. Sources last checked on 29 December 2026. Commands tested with Hullmark 0.1.1.
 
 **Disclaimer:** This guide is not legal advice and not a certification. It does not say whether the CRA applies to your product or whether your SBOM is sufficient. For a decision about a specific product, read the sources or ask a lawyer.
