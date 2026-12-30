@@ -181,6 +181,22 @@ fn a_measure_before_awareness_gives_a_warning() {
 }
 
 #[test]
+fn a_notification_after_72_hours_gives_a_warning() {
+    let aware = "2027-01-08T10:00Z";
+    for in_time in ["2027-01-11T10:00Z", "2027-01-11T12:00+02:00"] {
+        assert!(incident(aware, Some(in_time)).warnings.is_empty());
+    }
+    for late in ["2027-01-11T10:00:01Z", "2027-03-20T10:00Z"] {
+        let d = incident(aware, Some(late));
+        assert_eq!(d.warnings.len(), 1, "{late}");
+        assert!(d.warnings[0].starts_with("The notification time is more than 72 hours"));
+    }
+    // The date itself does not change.
+    let d = incident(aware, Some("2027-03-20T10:00Z"));
+    assert_eq!(final_report(&d).0, "Tue 2027-04-20");
+}
+
+#[test]
 fn awareness_before_article_14_applied_gives_a_warning() {
     let warning = |d: Deadlines| d.warnings.into_iter().next().unwrap_or_default();
     let early = warning(vulnerability("2026-09-10T19:59:59Z", None));

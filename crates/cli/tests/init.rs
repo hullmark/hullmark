@@ -414,6 +414,22 @@ fn a_policy_in_another_directory_gives_a_warning() {
     assert_eq!(text(&output.stderr), format!("{GITHUB}{DOCS}"));
 }
 
+/// Other systems often ignore letter case: there it is the same file.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_policy_in_other_letter_case_gives_a_warning() {
+    const WARNING: &str = "warning: there is already a security policy in security.md; keep only one, named SECURITY.md, which hullmark check looks for\n";
+    let dir = TestDir::new();
+    std::fs::write(dir.path("security.md"), "private text\n").unwrap();
+    for args in [&["--quiet", "--dry-run"][..], &["-q"], &["-q", "--force"]] {
+        let output = dir.run(args);
+        assert_eq!(output.status.code(), Some(0), "{args:?}");
+        assert_eq!(text(&output.stderr), WARNING, "{args:?}");
+        assert!(!text(&output.stdout).contains("private text"), "{args:?}");
+    }
+    assert_eq!(dir.read("security.md"), "private text\n");
+}
+
 #[test]
 fn another_security_txt_gives_a_warning() {
     let dir = TestDir::new();

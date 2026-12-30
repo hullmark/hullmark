@@ -41,7 +41,9 @@ impl Project {
     }
 
     fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.path(name), text).unwrap();
+        let path = self.path(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
     }
 
     fn read(&self, name: &str) -> String {
@@ -213,6 +215,65 @@ fn empty_files_are_gaps_with_a_fitting_hint() {
     }
     // Only for the missing SBOM itself.
     assert_eq!(terminal.matches("hullmark sbom generate").count(), 1);
+}
+
+#[test]
+fn the_report_says_that_the_policy_text_is_not_checked() {
+    let project = Project::new();
+    project.write("SECURITY.md", "## Support period\n");
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml"), "--no-report"]);
+    let terminal = stdout(&output);
+    for text in [
+        "is published (found SECURITY.md; text of the section not checked)\n",
+        "disclosure policy (found SECURITY.md; content not checked)\n",
+        "point of contact (found .well-known/security.txt)\n",
+    ] {
+        assert!(terminal.contains(text), "{text}: {terminal}");
+    }
+}
+
+#[test]
+fn a_draft_next_to_the_finished_file_is_a_warning() {
+    let project = Project::new();
+    project.write("SECURITY.md", "Write to [REPLACE: address].\n");
+    project.write(".github/SECURITY.md", "Write to us.\n");
+    let output = project.run(&["--answers", &answers("paid-eu-partial.toml")]);
+    let terminal = stdout(&output);
+    assert!(
+        terminal.contains("(found .github/SECURITY.md; content not checked)\n      warning: SECURITY.md: still contains \"[REPLACE:\" placeholders;"),
+        "{terminal}"
+    );
+    let report = project.read("CRA-READINESS.md");
+    assert!(
+        report.contains("\n  - Warning: `SECURITY.md`: still contains"),
+        "{report}"
+    );
+}
+
+#[test]
+fn many_problems_of_a_file_are_counted() {
+    let project = Project::new();
+    let valid = project.read(".well-known/security.txt");
+    let bad = format!("{valid}{}", "x\n".repeat(30_000));
+    project.write(".well-known/security.txt", &bad);
+    project.write("security.txt", &bad);
+    let args = ["--answers", &answers("paid-eu-partial.toml"), "--force"];
+    let more = "and 29990 more problems\n";
+    let gap = stdout(&project.run(&args));
+    assert!(
+        gap.contains(&format!("\n      .well-known/security.txt: {more}")),
+        "{gap}"
+    );
+    assert_eq!(gap.matches(more).count(), 2);
+    assert!(project.read("CRA-READINESS.md").len() < 100_000);
+    project.write("static/.well-known/security.txt", &valid);
+    let met = stdout(&project.run(&args));
+    assert!(
+        met.contains(&format!("\n      warning: security.txt: {more}")),
+        "{met}"
+    );
+    assert_eq!(met.matches(more).count(), 2);
+    assert!(project.read("CRA-READINESS.md").len() < 100_000);
 }
 
 #[test]

@@ -79,10 +79,11 @@ Regulation (EU) 2024/2847: https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng
 - If the event falls on different dates in UTC and at the offsets you entered (for the event and for `--aware`), the earliest date is used. We found no rule on which time zone decides when the last day ends, so aim to submit earlier that day.
 - **Weekends and public holidays** do not move any date. If the final report date is a Saturday or Sunday, a note names the following Monday, because Article 3(4) of [Regulation (EEC, Euratom) No 1182/71](https://publications.europa.eu/resource/cellar/9877b04e-d808-11ea-adf7-01aa75ed71a1.0001.02/DOC_1) extends periods in days or months to the end of the next working day. That this applies to Article 14 is our reading: neither the CRA nor the reporting section of the Commission guidance (9.1) refers to it. Public holidays are not checked, also not on weekdays.
 
-A warning appears in two cases:
+A warning appears in three cases:
 
 - You became aware before Article 14 started to apply on 11 September 2026 (Article 71(2)). There is no warning once that day has begun anywhere in the EU or at the offset of `--aware`. The Commission guidance C/2026/6013 (not binding, point 217) says that exploitation you were already aware of before that date does not have to be reported retroactively. It does not mention incidents, but the Commission's [CRA FAQ](https://ec.europa.eu/newsroom/dae/redirection/document/122331) (5.3, not binding), which covers both, says the duty to notify applies if you become aware after the reporting rules started to apply.
 - The measure was available before you became aware. We found no guidance on how the 14 days are counted then.
+- The incident notification was submitted more than 72 hours after you became aware. A typing error in `--notified` or `--aware` would also move the final report date, so check both times.
 
 ## Not covered
 

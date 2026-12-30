@@ -308,11 +308,30 @@ fn security_txt_must_be_valid() {
         )]
     );
 
-    let signed = format!("-----BEGIN PGP SIGNED MESSAGE-----\n{SECURITY_TXT}");
-    dir.write(".well-known/security.txt", &signed);
+    let sign = |text: &str| {
+        format!(
+            "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n{text}-----BEGIN PGP SIGNATURE-----\n\nabcd\n-----END PGP SIGNATURE-----\n"
+        )
+    };
+    dir.write(".well-known/security.txt", &sign(SECURITY_TXT));
     let signed = dir.run(&check);
     assert!(signed.passed.is_some());
-    assert_eq!(signed.warnings.len(), 1);
+    assert_eq!(
+        signed.warnings,
+        [problem(
+            ".well-known/security.txt",
+            ProblemKind::SecurityTxt(Problem::Signed)
+        )]
+    );
+    // The signature does not hide that the file has expired.
+    let old = SECURITY_TXT.replace("2027", "2020");
+    dir.write(".well-known/security.txt", &sign(&old));
+    let expired = dir.run(&check);
+    assert_eq!(expired.passed, None);
+    assert_eq!(
+        kinds(&expired),
+        [ProblemKind::SecurityTxt(Problem::Expired { line: 5 })]
+    );
 
     dir.write(".well-known/security.txt", "Contact: [REPLACE: address]\n");
     let draft = dir.run(&check);
@@ -326,6 +345,95 @@ fn security_txt_must_be_valid() {
     )
     .unwrap_or_default();
     assert!(kinds(&dir.run(&check)).contains(&ProblemKind::NotUtf8));
+}
+
+#[test]
+fn text_files_in_utf_16_do_not_count() {
+    let dir = TestDir::new();
+    let texts = [
+        "## Support period\n\nUntil [REPLACE: month and year].\n",
+        "## Support period\n",
+        "",
+    ];
+    for text in texts {
+        let little: Vec<u8> = (text.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        let big: Vec<u8> = (text.encode_utf16().flat_map(u16::to_be_bytes)).collect();
+        for (mark, bytes) in [(b"\xFF\xFE", little), (b"\xFE\xFF", big)] {
+            for name in ["SECURITY.md", "security.txt"] {
+                let bytes = [&mark[..], &bytes].concat();
+                std::fs::write(dir.repo().join(name), bytes).unwrap_or_default();
+            }
+            for check in [
+                exists(&["SECURITY.md"]),
+                contains_with(&["SECURITY.md"], "Support period", true, true),
+                contains(&["security.txt"], "Contact:"),
+            ] {
+                assert_eq!(kinds(&dir.run(&check)), [ProblemKind::Utf16], "{text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn problems_of_earlier_files_are_warnings() {
+    let dir = TestDir::new();
+    let first = ".well-known/security.txt";
+    let second = "static/.well-known/security.txt";
+    let check = contains(&[first, second], "Contact:");
+    dir.write(first, &SECURITY_TXT.replace("2027", "2020"));
+    dir.write(second, &SECURITY_TXT.replace("2027", "2030"));
+    let result = dir.run(&check);
+    assert_eq!(result.passed.as_deref(), Some(second));
+    assert_eq!(result.problems, []);
+    let txt = ProblemKind::SecurityTxt;
+    assert_eq!(
+        result.warnings,
+        [
+            problem(first, txt(Problem::Expired { line: 2 })),
+            problem(second, txt(Problem::ExpiresTooFar { line: 2 })),
+        ]
+    );
+
+    let policy = exists(&["SECURITY.md", ".github/SECURITY.md"]);
+    dir.write("SECURITY.md", "Write to [REPLACE: address].\n");
+    dir.write(".github/SECURITY.md", "Write to us.\n");
+    let result = dir.run(&policy);
+    assert_eq!(result.passed.as_deref(), Some(".github/SECURITY.md"));
+    assert_eq!(
+        result.warnings,
+        [problem("SECURITY.md", ProblemKind::Placeholder)]
+    );
+
+    // The section may be in either file.
+    dir.write("SECURITY.md", "Write to us.\n");
+    dir.write("README.md", "## Support period\n");
+    let section = contains_with(&["SECURITY.md", "README.md"], "Support period", true, true);
+    let result = dir.run(&section);
+    assert_eq!(result.passed.as_deref(), Some("README.md"));
+    assert_eq!(result.warnings, []);
+}
+
+#[test]
+fn a_file_with_many_problems_lists_ten() {
+    let dir = TestDir::new();
+    let first = ".well-known/security.txt";
+    let check = contains(&[first, "security.txt"], "Contact:");
+    let bad = |line| ProblemKind::SecurityTxt(Problem::InvalidLine { line });
+    let ten: Vec<ProblemKind> = (3..13).map(bad).collect();
+    for (lines, more) in [(10, None), (11, Some(1)), (32_000, Some(31_990))] {
+        dir.write(first, &format!("{SECURITY_TXT}{}", "x\n".repeat(lines)));
+        let expected: Vec<ProblemKind> = (ten.iter().cloned())
+            .chain(more.map(ProblemKind::More))
+            .collect();
+        assert_eq!(kinds(&dir.run(&check)), expected, "{lines}");
+        // The same as warnings, next to a file that counts.
+        dir.write("security.txt", SECURITY_TXT);
+        let result = dir.run(&check);
+        assert_eq!(result.passed.as_deref(), Some("security.txt"));
+        let warnings: Vec<ProblemKind> = result.warnings.into_iter().map(|w| w.kind).collect();
+        assert_eq!(warnings, expected, "{lines}");
+        std::fs::remove_file(dir.repo().join("security.txt")).unwrap_or_default();
+    }
 }
 
 #[test]
