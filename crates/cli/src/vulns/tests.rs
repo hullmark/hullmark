@@ -482,7 +482,7 @@ fn a_dropped_version_is_a_warning_in_every_report() {
             let start = expected.split(" because").next().unwrap();
             // The table has no warnings, only the component and the reason.
             let shown = if format == "table" {
-                "not checked: pkg:npm/lodash - the version"
+                "not checked: pkg:npm/lodash"
             } else {
                 start
             };
@@ -492,6 +492,21 @@ fn a_dropped_version_is_a_warning_in_every_report() {
     check_all(
         &purls,
         "1 component not checked because the package URL has no usable version: pkg:npm/lodash",
+    );
+    // The same name without its versions is there once.
+    let same = [
+        "pkg:npm/is-odd@3.0.1",
+        "pkg:npm/lodash@latest",
+        "pkg:npm/lodash@next",
+        "pkg:npm/lodash@beta",
+        "pkg:npm/lodash@canary",
+        "pkg:npm/lodash@rc",
+        "pkg:npm/lodash@x",
+        "pkg:npm/zzz@next",
+    ];
+    check_all(
+        &same,
+        "7 components not checked because the package URL has no usable version: pkg:npm/lodash, pkg:npm/zzz",
     );
     purls.extend([
         "pkg:cargo/b@x",

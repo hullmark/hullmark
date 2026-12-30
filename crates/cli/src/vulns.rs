@@ -269,19 +269,22 @@ fn check(
 /// the SBOM kept a package from being checked.
 fn invalid_versions(report: &VulnReport) -> Option<String> {
     const NAMED: usize = 5;
-    let labels: Vec<String> = (report.not_checked.iter())
+    let mut labels: Vec<String> = (report.not_checked.iter())
         .filter(|n| n.reason == SkipReason::InvalidVersion)
         .map(|n| escape_for_terminal(&n.label()))
         .collect();
-    let s = if labels.len() == 1 { "" } else { "s" };
+    let components = labels.len();
+    // Several versions of a package have the same label without them.
+    let mut seen = BTreeSet::new();
+    labels.retain(|label| seen.insert(label.clone()));
+    let s = if components == 1 { "" } else { "s" };
     let mut names = labels.get(..NAMED).unwrap_or(&labels).join(", ");
     if labels.len() > NAMED {
         let _ = write!(names, " and {} more", labels.len() - NAMED);
     }
     (!labels.is_empty()).then(|| {
         format!(
-            "{} component{s} not checked because the package URL has no usable version: {names}; correct the version in the SBOM and run vulns again",
-            labels.len()
+            "{components} component{s} not checked because the package URL has no usable version: {names}; correct the version in the SBOM and run vulns again"
         )
     })
 }
