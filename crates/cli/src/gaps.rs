@@ -199,6 +199,11 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
             "Syft needs packages.lock.json, which is missing",
             "Set `RestorePackagesWithLockFile` to `true` in the project file and run `dotnet restore`.",
         ),
+        Manager::PackagesConfig => (
+            "NuGet",
+            "Syft does not read packages.config",
+            "Move the packages to PackageReference and create packages.lock.json, or add them to the SBOM by hand.",
+        ),
         Manager::Python => (
             "Python",
             "Syft needs uv.lock, poetry.lock, pdm.lock, Pipfile.lock or a requirements.txt with exact versions (==), and there is none",

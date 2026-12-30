@@ -331,6 +331,58 @@ fn an_esp_idf_project_is_reported_once() {
 }
 
 #[test]
+fn python_files_that_syft_does_not_read_are_reported() {
+    let python = |path| [(Manager::Python, path, 0)];
+    let pylock = "lock-version = '1.0'\n[[packages]]\nname = 'jinja2'\n";
+    let project = "[project]\ndependencies = ['jinja2']\n";
+    for name in ["pylock.toml", "pylock.app.toml"] {
+        check("py-in", &[(name, pylock)], &python(name));
+    }
+    check("py-in", &[("pylock.toml", "lock-version = '1.0'\n")], &[]);
+    check("py-in", &[("pylock.dev.toml", pylock)], &[]);
+    // Once for a project.
+    let both = [("pylock.toml", pylock), ("pyproject.toml", project)];
+    check("py-in", &both, &python("pylock.toml"));
+    let input = ("requirements.in", "jinja2==2.11.2\n");
+    check("py-in", &[input], &python("requirements.in"));
+    let unpinned = [input, ("requirements.txt", "jinja2\n")];
+    check("py-in", &unpinned, &python("requirements.in"));
+    check("py-in", &[("requirements.in", "-e .\n")], &[]);
+    check("py-in", &[("requirements-dev.in", "pytest\n")], &[]);
+    check("py-in", &[("docs/requirements.in", "sphinx\n")], &[]);
+    let pinned = "jinja2==2.11.2\n";
+    check("py-in", &[input, ("requirements.txt", pinned)], &[]);
+    let nested = [
+        ("requirements/requirements.in", "jinja2\n"),
+        ("requirements/requirements.txt", pinned),
+    ];
+    check("py-in", &nested, &[]);
+    check(
+        "py-in",
+        &nested[..1],
+        &python("requirements/requirements.in"),
+    );
+}
+
+#[test]
+fn nuget_packages_outside_project_files_are_reported() {
+    let config = "<packages><package id=\"A\" version=\"1\"/></packages>";
+    let reference = "<PackageReference Include=\"A\" />";
+    let lock = ("app/packages.lock.json", "{}");
+    let old = ("app/packages.config", config);
+    let expected = [(Manager::PackagesConfig, "app/packages.config", 0)];
+    check("nuget-old", &[old], &expected);
+    check("nuget-old", &[old, lock], &[]);
+    check("nuget-old", &[("packages.config", "<packages />")], &[]);
+    for name in ["Directory.Build.props", "Directory.Build.targets"] {
+        let props = (name, reference);
+        check("nuget-old", &[props], &[(Manager::NuGet, name, 0)]);
+        check("nuget-old", &[props, lock], &[]);
+        check("nuget-old", &[(name, "<Project />")], &[]);
+    }
+}
+
+#[test]
 fn vcpkg_dependencies_are_reported_unless_the_sbom_lists_them() {
     let manifest = r#"{"name": "plugin", "dependencies": ["curl", {"name": "libpng"}]}"#;
     let own = "pkg:vcpkg/plugin@1.0.0";

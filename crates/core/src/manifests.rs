@@ -82,6 +82,9 @@ pub enum Manager {
     /// npm, Yarn, pnpm and Bun.
     Npm,
     NuGet,
+    /// NuGet packages in the older `packages.config`, which Syft does not
+    /// read.
+    PackagesConfig,
     Python,
     Composer,
     Bundler,
@@ -469,6 +472,10 @@ fn manifest(name: &str) -> Option<Manager> {
         "pubspec.yaml" => Manager::Dart,
         "package.json" => Manager::Npm,
         "pyproject.toml" | "Pipfile" => Manager::Python,
+        _ if is_pylock(name) || is_requirements_in(name) => Manager::Python,
+        "packages.config" => Manager::PackagesConfig,
+        // For every project below the directory.
+        "Directory.Build.props" | "Directory.Build.targets" => Manager::NuGet,
         "composer.json" => Manager::Composer,
         "Gemfile" => Manager::Bundler,
         "Cargo.toml" => Manager::Cargo,
@@ -513,6 +520,17 @@ fn lock_file(name: &str) -> Option<Manager> {
 /// `requirements.txt` and variants, but not those for development only.
 fn is_requirements(name: &str) -> bool {
     is_read_as_requirements(name) && !is_for_development(name)
+}
+
+/// `requirements.in` and variants, from which pip-tools and uv make a
+/// requirements file.
+fn is_requirements_in(name: &str) -> bool {
+    name.contains("requirements") && name.ends_with(".in") && !is_for_development(name)
+}
+
+/// `pylock.toml` or `pylock.<name>.toml`, which Syft does not read.
+fn is_pylock(name: &str) -> bool {
+    name.starts_with("pylock.") && name.ends_with(".toml") && !is_for_development(name)
 }
 
 /// Whether Syft reads a file with this name as a requirements file.
@@ -702,7 +720,7 @@ impl Files {
         // Whether a lock file for `dir` may lie where the walk did not get.
         let unknown = |manager, dir: &Path| match manager {
             // Paths sort by component: what lies below `dir` follows it.
-            Manager::Gradle | Manager::NuGet => {
+            Manager::Gradle | Manager::NuGet | Manager::PackagesConfig => {
                 (unsearched.range(dir..).next()).is_some_and(|d| d.starts_with(dir))
             }
             Manager::Swift => !unsearched.is_empty(),
@@ -719,9 +737,19 @@ impl Files {
             .collect();
         let mut workspaces: BTreeMap<(Manager, &Path), bool> = BTreeMap::new();
         let mut unlocked = Vec::new();
+        let mut python: BTreeSet<&Path> = BTreeSet::new();
         for (manager, path) in &self.manifests {
             let (manager, path) = (*manager, path.as_path());
-            let dir = parent(path);
+            let mut dir = parent(path);
+            if manager == Manager::Python && path.extension().is_some_and(|e| e == "in") {
+                // As for the requirements files above.
+                if dir.ends_with("requirements") {
+                    dir = parent(dir);
+                }
+                if is_for_development(&dir.file_name().unwrap_or_default().to_string_lossy()) {
+                    continue;
+                }
+            }
             if unknown(manager, dir) {
                 continue;
             }
@@ -729,9 +757,10 @@ impl Files {
                 Manager::Gradle => builds.get(dir) == Some(&path) && !locked_builds.contains(dir),
                 Manager::Swift => (swift.get(path).and_then(Option::as_ref))
                     .is_none_or(|packages| !packages.is_subset(&swift_pins)),
-                Manager::NuGet => {
-                    let below = (locked.range((manager, dir)..).next())
-                        .is_some_and(|(m, lock_dir)| *m == manager && lock_dir.starts_with(dir));
+                Manager::NuGet | Manager::PackagesConfig => {
+                    let below = (locked.range((Manager::NuGet, dir)..).next()).is_some_and(
+                        |(m, lock_dir)| *m == Manager::NuGet && lock_dir.starts_with(dir),
+                    );
                     !below && declares_dependencies(manager, path, reader)
                 }
                 Manager::Vcpkg => (reader.read(path, MAX_MANIFEST))
@@ -755,8 +784,11 @@ impl Files {
             }
             if missing {
                 if manager == Manager::Python {
-                    // One warning for a project with both files.
+                    // One warning for a project with several files.
                     unpinned.remove(dir);
+                    if !python.insert(dir) {
+                        continue;
+                    }
                 }
                 unlocked.push((manager, path));
             }
@@ -955,6 +987,10 @@ fn declares_dependencies(manager: Manager, path: &Path, reader: &Reader<'_>) -> 
         }),
         Manager::Bundler => line_starts(&["gem ", "gem(", "gemspec"]),
         Manager::NuGet => text.contains("<PackageReference"),
+        Manager::PackagesConfig => text.contains("<package "),
+        Manager::Python if path.extension().is_some_and(|e| e == "in") => {
+            requirements(&text) != Requirements::Empty
+        }
         Manager::Python => (text.parse::<toml::Table>()).map_or(true, |t| python_dependencies(&t)),
         Manager::Cargo => (text.parse::<toml::Table>()).map_or(true, |t| cargo_dependencies(&t)),
         Manager::Gradle
@@ -1064,7 +1100,7 @@ fn cargo_dependencies(manifest: &toml::Table) -> bool {
 }
 
 /// Dependencies in a `pyproject.toml` (also optional ones, groups, and a
-/// list that the build takes from elsewhere) or a `Pipfile`.
+/// list that the build takes from elsewhere), a `Pipfile` or a `pylock.toml`.
 fn python_dependencies(manifest: &toml::Table) -> bool {
     let is_filled = |list: &toml::Value| list.as_array().is_some_and(|l| !l.is_empty());
     let project = table(manifest, &["project"]);
@@ -1074,6 +1110,7 @@ fn python_dependencies(manifest: &toml::Table) -> bool {
         .flat_map(|groups| groups.values())
         .filter_map(|group| group.get("dependencies")?.as_table());
     dynamic
+        || manifest.get("packages").is_some_and(is_filled)
         || project
             .and_then(|p| p.get("dependencies"))
             .is_some_and(is_filled)

@@ -62,8 +62,8 @@ wrote 1 component to sbom.json
 | Swift packages: `Package.swift`, Xcode projects | `Package.resolved` |
 | Dart and Flutter: `pubspec.yaml` | `pubspec.lock` |
 | npm, Yarn, pnpm, Bun: `package.json` | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `deno.lock`; not `npm-shrinkwrap.json` or `bun.lockb` |
-| .NET: `*.csproj`, `*.fsproj`, `*.vbproj` with `PackageReference` | `packages.lock.json`, or `*.deps.json` in the build output |
-| Python: `pyproject.toml`, `Pipfile`, `*requirements*.txt` without exact versions, `requirements/*.txt` | `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `*requirements*.txt` (only entries with an exact version, `==`), or a `.venv` or `venv` with installed packages |
+| .NET: `*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Build.props`, `Directory.Build.targets` with `PackageReference`; `packages.config` | `packages.lock.json`, or `*.deps.json` in the build output |
+| Python: `pyproject.toml`, `Pipfile`, `pylock.toml`, `*requirements*.in`, `*requirements*.txt` without exact versions, `requirements/*.txt` | `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `*requirements*.txt` (only entries with an exact version, `==`), or a `.venv` or `venv` with installed packages |
 | Composer: `composer.json` | `composer.lock` |
 | Bundler: `Gemfile` | `Gemfile.lock` |
 | Cargo: `Cargo.toml` | `Cargo.lock` |
@@ -77,7 +77,7 @@ wrote 1 component to sbom.json
 
 No warning does not mean that the SBOM is complete:
 
-- Only the files in the table are looked at. There is no warning for CMake (`FetchContent`), Zephyr (`west.yml`), Arduino libraries (`library.properties`), an ESP-IDF project without `idf_component.yml`, `setup.py`, `setup.cfg`, `packages.config`, `PackageReference` in `Directory.Build.props`, `gems.rb` or Carthage. For Maven, Syft reads `pom.xml`, which names only direct dependencies.
+- Only the files in the table are looked at. There is no warning for CMake (`FetchContent`), Zephyr (`west.yml`), Arduino libraries (`library.properties`), an ESP-IDF project without `idf_component.yml`, `setup.py`, `setup.cfg`, `gems.rb` or Carthage. For Maven, Syft reads `pom.xml`, which names only direct dependencies.
 - The content of most lock files is not checked: an empty, damaged or outdated one goes unnoticed. For Swift, every package must be pinned by name; for requirements files and Gradle, see the next two points. A virtual environment (`.venv`, `venv`) can be outdated as well: it counts as soon as any package is installed in it.
 - One exact version is enough for a requirements file, although Syft skips its other entries. Exact means a single `name==version`: entries such as `name>=1,==1.5`, `name==1.*` and `name==$VERSION` do not count. A requirements file without exact versions gets no warning if it contains a line of plain text. Files with `dev`, `docs`, `lint` or `test` as a word in the name do not count as lock files. Syft does not follow `-r`, and it reads an included file only if its name contains `requirements`.
 - One `gradle.lockfile` with libraries of the app is enough for a whole Gradle build (a directory with a settings file). If only some of its app modules are locked, there is no warning about the others.
