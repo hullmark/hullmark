@@ -112,8 +112,8 @@ If you work alone, write what you do instead of a second person, for example an 
 | (a) | No known exploitable vulnerabilities | Yes | Scan before each release; every finding gets a decision and a reason. No release with a finding that is exploitable in the product | R5 |
 | (b) | Secure by default, reset possible | Yes | Lists are private; no link exists until the user creates one. "Reset app" restores the original settings | R9 |
 | (c) | Security updates, automatic where applicable | Yes | Through the app stores, automatically unless the user turns that off. The app shows a notice about a security update, and the user can postpone it. We update the backend | R5 |
-| (d) | Protection from unauthorised access, reports of it | Yes | Accounts, permission check for each list, e-mail about a sign-in on a new device, short-lived reset links | R1, R2, R11 |
-| (e) | Confidentiality of data | Yes | TLS, storage encryption of the phone, encrypted database and backups | R2, R3, R4, R9, R11 |
+| (d) | Protection from unauthorised access, reports of it | Yes | Accounts, permission check for each list, optional app lock, sign-out of other devices, e-mail about a sign-in on a new device, short-lived reset links | R1, R2, R4, R11 |
+| (e) | Confidentiality of data | Yes | TLS, storage encryption of the phone, encrypted database and backups | R2, R3, R9, R11 |
 | (f) | Integrity of data, commands, programs, configuration | Yes | Signed apps, TLS, checksum of the local database with a message if it is damaged | R3, R6 |
 | (g) | Only necessary data | Yes | E-mail address, password hash, lists, and records of sign-ins and changes for row (l). No location, no contacts, no advertising data | R10 |
 | (h) | Essential functions stay available, also after an incident | Yes | Offline use, rate limits, daily backups. **Open:** the last restore test failed | R7 |

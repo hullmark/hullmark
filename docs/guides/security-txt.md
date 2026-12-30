@@ -59,7 +59,7 @@ versions and how to report a vulnerability.
 
 `init` sets `Expires` to 364 days after today. The [support period guide](cra-support-period.md) helps you choose the date for `--support-until`.
 
-**3. Fill in the rest.** Here, all 6 placeholders are in `SECURITY.md`: your versions and response times. Promise only times you can keep. In `security.txt`, delete the comment lines at the top once you have reviewed it.
+**3. Fill in the rest.** Here, all 6 placeholders are in `SECURITY.md`: your versions, response times and how long reports stay confidential. Promise only times you can keep. In `security.txt`, delete the comment lines at the top once you have reviewed it.
 
 | Field | Required | What to write |
 |---|---|---|
