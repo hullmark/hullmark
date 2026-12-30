@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Guides for small makers in `docs/guides/`: whether the CRA applies to an iOS or Android app, how to choose a support period, how to prepare for the 24-hour early warning, and what to do with an SBOM.
 
+### Changed
+
+- Documentation: the README starts with example output, and the pages in `docs/` are shorter and easier to scan.
+
 ## [0.1.0] - 2026-12-29
 
 First release. Hullmark helps small software and device makers prepare for the EU Cyber Resilience Act (CRA, Regulation (EU) 2024/2847). It is a tool, not legal advice and not a certification.

@@ -1,6 +1,6 @@
 # Using Hullmark in CI
 
-Run Hullmark in your CI pipeline to create an SBOM for every build, check it for known vulnerabilities, preview the security policy drafts, and score the readiness checklist. This page covers [`sbom generate`, `sbom inspect`](commands/sbom.md), [`vulns`](commands/vulns.md), [`init --dry-run`](commands/init.md) and [`check`](commands/check.md).
+Run Hullmark in your CI pipeline to create an SBOM for every build, check it for known vulnerabilities, check the security policy files, and run the readiness checklist. This page covers [`sbom generate`, `sbom inspect`](commands/sbom.md), [`vulns`](commands/vulns.md), [`init`](commands/init.md) and [`check`](commands/check.md).
 
 Hullmark is a tool, not legal advice. Its output helps you prepare and supports self-assessment; it does not make a product meet any regulation.
 
@@ -28,7 +28,7 @@ This step is for Linux x86-64 runners:
           echo "$dir/$name" >> "$GITHUB_PATH"
 ```
 
-To get the value for `HULLMARK_SHA256`, download the archive once on your machine, [verify it](../README.md#verify-the-download) including its attestation, and copy its hash from `SHA256SUMS`. If the job later downloads a different file, it stops before unpacking it. When you update the version, update the hash too.
+To get the value for `HULLMARK_SHA256`, download the archive once on your machine, [verify it](releasing.md#verifying-a-download), including its attestation, and copy its hash from `SHA256SUMS`. If the job later downloads a different file, it stops before unpacking it. When you update the version, update the hash too.
 
 For Linux ARM64 runners, use the `aarch64-unknown-linux-musl` archive and its hash.
 
@@ -96,23 +96,9 @@ jobs:
           path: sbom.cdx.json
 ```
 
-## Preview the security policy drafts
+## Check the security policy files
 
-`init --dry-run` shows as a diff what `init` would write, and writes nothing. In CI it shows whether `SECURITY.md` and `.well-known/security.txt` still match the options you keep in the pipeline:
-
-```console
-$ hullmark -q init --dry-run --contact mailto:security@example.com --support-until 2031-12
-
-## Support period
-
-We provide security updates for this product until at least
-the end of December 2031. See [SECURITY.md](SECURITY.md) for the supported
-versions and how to report a vulnerability.
-```
-
-Here the files were written with the same options on the same day, so there is no diff, only the README section. When they differ, the diff comes first. `init` sets `Expires` in `security.txt` to 364 days after the day it runs, so from the next day on the diff always shows a changed `Expires` line, even when nothing else changed. Use the dry run to read the changes in the log, not as a pass or fail check. A dry run exits with 0 whether or not files would change; an invalid value exits with 2.
-
-To fail a job while the files are missing or still contain placeholders, check both explicitly. `grep` exits with 0 when it finds a match, so a match fails the step:
+[`hullmark init`](commands/init.md) drafts `SECURITY.md` and `.well-known/security.txt`. To fail a job while one of them is missing or still contains placeholders, check both explicitly. `grep` exits with 0 when it finds a match, so a match fails the step:
 
 ```sh
 for f in SECURITY.md .well-known/security.txt; do
@@ -128,7 +114,7 @@ This also finds placeholders in commented-out `security.txt` lines such as `# Po
 | Code | Meaning | What a CI job can do |
 |---:|---|---|
 | 0 | Success | Continue. |
-| 1 | Findings above the threshold | `vulns --fail-on` found a record at or above a threshold, or the score is below `check --fail-under`. Review the findings or the gaps. |
+| 1 | Threshold check failed | `vulns --fail-on` found a record at or above a threshold, or the score is below `check --fail-under`. Review the findings or the gaps. |
 | 2 | Usage or configuration error | Fix the command, the options or `hullmark.toml`; running again will not help. Also returned for an invalid or unsupported SBOM, a missing Syft, `vulns --fail-on` when no dependency could be checked, and an invalid or missing answers file for `check`. |
 | 3 | Network or I/O error | A file could not be read or written, Syft failed or timed out, or a lookup failed. A retry may help. |
 
@@ -142,7 +128,7 @@ hint: pass the path of a CycloneDX or SPDX JSON file
 
 ## Network, offline mode and the cache
 
-`vulns` sends package types, names and versions from your SBOM to OSV and downloads the CISA KEV catalog. `sbom generate` reaches the network only through Syft, as described above. [Privacy](privacy.md) lists exactly what is sent and what never is. If a new KEV catalog lacks many entries of the cached one, Hullmark uses both together, with a warning, for at least 3 days.
+`vulns` sends package types, names and versions from your SBOM to OSV and downloads the CISA KEV catalog. `sbom generate` reaches the network only through Syft, as described above. [Privacy](privacy.md) lists exactly what is sent and what never is.
 
 These options control the lookups:
 
@@ -261,8 +247,8 @@ jobs:
 - **Upload after exit code 1.** By default GitHub skips the remaining steps once a step fails, so the report would be missing exactly when there are findings. The `if:` condition uploads it for exit codes 0 and 1, and the job still fails on 1. After 2 or 3 the report can be empty, so it is not uploaded.
 - **Permissions.** Only this job gets `security-events: write`. Keep the workflow default at `contents: read`.
 - **No `--offline` on `vulns`.** With it, the lookup would use only what the cache already holds.
-- **Dependencies missing from the SBOM.** Only `sbom generate`, and `vulns` with a directory, warn about projects without a lock file, whose dependencies are not in the SBOM. `vulns` with an SBOM file and `check` do not repeat these warnings (`vulns` warns only if the SBOM lists nothing but the product, a single package, or a Dart project without packages from a `pubspec.lock`), so read the log of the step that creates the SBOM. See [What the SBOM may miss](commands/sbom.md#what-the-sbom-may-miss).
-- **Alert location.** Every alert points to `sbom.cdx.json`, not to a line in your code or lockfile.
+- **Dependencies missing from the SBOM.** The step that creates the SBOM warns about projects without a lock file. `vulns` with an SBOM file and `check` do not repeat most of these warnings, so read the log of that step. See [What the SBOM may miss](commands/sbom.md#what-the-sbom-may-miss).
+- **Alert location.** Every alert points to `sbom.cdx.json`, not to a line in your code or lock file.
 
 ## Run the readiness checklist
 

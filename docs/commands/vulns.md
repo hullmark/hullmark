@@ -15,7 +15,7 @@ What is sent over the network, and what never is, is described in [privacy](../p
 A table on standard output (`--format table`, the default), one row per OSV record and package:
 
 ```console
-$ hullmark vulns sbom.json
+$ hullmark vulns sbom.cdx.json
 Component                            Version  Vulnerability                    Aliases         Severity            KEV  Fixed in
 org.apache.logging.log4j/log4j-core  2.14.1   GHSA-jfh8-c2jp-5v3q              CVE-2021-44228  critical 10.0       yes  2.15.0, 2.3.1
 evil                                 1.0.0    TEST-WITHDRAWN-0001 (withdrawn)  -               critical 9.8        no   -
@@ -42,40 +42,7 @@ The example uses recorded OSV responses for a test SBOM; `TEST-*` records are sy
 - **Version** is the version in the package URL, which was looked up. If the SBOM states another version for the component, a warning says so, and JSON has both.
 - **Aliases** are other IDs of the same record. The table and Markdown show at most two CVE IDs, those in the KEV catalog first, or one other ID if there is no CVE ID. `+16` after them means that the record has 16 more, which JSON lists. Records that are aliases of each other (for example a GitHub and a PyPI advisory for one CVE) are not merged yet: each is its own row and is counted on its own, and the summary says "OSV records", not vulnerabilities. In all 0.1.x versions, an entry of `findings` in JSON and a SARIF result, with its `ruleId` and fingerprint, stand for one OSV record.
 - **Fixed in** lists the versions that OSV names as fixed for this package, in the order of the record: from `SEMVER` and `ECOSYSTEM` ranges of the affected entries with the same package URL (without version), or the same OSV ecosystem and name (for NuGet and Cargo without regard to case, for Cargo also with `-` equal to `_`). `GIT` ranges name commits, not versions, and are left out. If the record names no range for this package, the cell is `-`.
-- **Not checked** lists the components that were not looked up, with the reason:
-  - the product the SBOM describes. In an SBOM that Syft made for a directory, this is also the Dart or Flutter project whose `pubspec.yaml` lies at the top of that directory;
-  - no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does a Go version without a number, such as `devel`);
-  - an npm package with the version `0.0.0-use.local`. Yarn gives this version to local packages, from a workspace or a `link:`; OSV would treat it as a very old version of the published package and report vulnerabilities that your copy may not have;
-  - a package URL whose name or version looks like a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address, not a published package. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
-  - a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
-  - a package URL that OSV rejected. The other components are still checked;
-  - a package type that Hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`) and others. OSV may have records for them;
-  - a package type OSV does not cover (CocoaPods). A subspec such as `AFNetworking/NSURLSession` is shown under the package URL of its pod.
-
-  Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.
-
-  Components with the same package URL (or name and version) share a line, such as `(12 components)`. For each reason except the product, at most 5 lines are shown, then the number of components left out. `--format json` lists every one of them.
-
-  The product is listed if it is one of the components: in SPDX if the document describes exactly one package, in CycloneDX only if `components` lists it too.
-
-  Parts of the product with its package URL and version, such as the binaries of a crate, count as the product. No format lists them, JSON included.
-
-  A component that has neither a usable name nor a valid package URL cannot be listed. It is skipped, is not in any count, and gives a [warning](#warnings).
-
-  Names, versions and package URLs can hold local paths, or addresses with a password. The table, Markdown, SARIF and all warnings leave out what looks like one:
-
-  - the name is shown up to where the address starts, or only the last part of a path;
-  - package URLs are shown without qualifiers and subpath.
-
-  This cannot recognise every form, such as the relative path `work/name/lib`.
-
-  JSON keeps the names, versions and package URLs of the SBOM, except in `warnings`; only the package URLs in `findings` lack qualifiers and subpath. Check a report before you publish it, above all JSON.
-
-  "0 checked" is not "no vulnerabilities": if nothing was looked up, the summary says so, and a warning on standard error (also with `--quiet`) gives the counts; with `--fail-on`, `vulns` then exits with 2, because no threshold can be decided.
-
-  Syft usually lists your own project without marking it. If the SBOM of a directory has only one package, GitHub Actions aside, Hullmark cannot tell whether that is your project or a dependency. It checks the package, but a warning says that dependencies may be missing.
-
-  Dart packages further down in the directory, such as `packages/ui_kit` or a copy in `third_party/`, are checked like any other package, because a copy of a published package can have known vulnerabilities. They do not show that dependencies were checked, which Syft takes from `pubspec.lock`. If nothing else was checked, a warning says so, and `--fail-on` exits with 2 unless a vulnerability that was found reaches the threshold.
+- **Not checked** lists the components that were not looked up, with the reason; see [below](#components-that-are-not-checked).
 - **Summary**: the last line. Counts are per OSV record, not per row.
 
 If standard error is a terminal, a line such as `looking up 5554 components in OSV...` is printed before the lookup, which can take many seconds for a large SBOM. It is left out with `--quiet` and in offline mode.
@@ -87,7 +54,7 @@ If standard error is a terminal, a line such as `looking up 5554 components in O
 | `summary` | The counts: `components`, `checked`, `not_checked`, `records`, `affected_components`, the records per level (`critical`, `high`, `medium`, `low`, `none`, `unknown`), `known_exploited` (`null` if the KEV catalog is unavailable) and `withdrawn`. |
 | `kev` | `available`, and the `catalog_version` or the `error`. |
 | `findings` | One entry per row; see the next table. |
-| `not_checked` | The components that were not looked up, without the exceptions [above](#output): `name`, `version`, `purl`, `reason` and `message` (the reason in words). `purl` is the package URL of the SBOM in its canonical form, with qualifiers and subpath, or `null` if there is no valid one. `reason` is `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`. |
+| `not_checked` | The components that were not looked up, without the exceptions listed [below](#components-that-are-not-checked): `name`, `version`, `purl`, `reason` and `message` (the reason in words). `purl` is the package URL of the SBOM in its canonical form, with qualifiers and subpath, or `null` if there is no valid one. `reason` is `product`, `no_purl`, `no_version`, `local_package`, `not_published`, `no_namespace`, `rejected`, `distro_not_supported_yet`, `type_not_supported_yet` or `unsupported_ecosystem`. |
 | `warnings` | Texts; see [Warnings](#warnings) for the ones it leaves out. |
 
 Each entry of `findings` has:
@@ -114,6 +81,44 @@ Each entry of `findings` has:
 - `partialFingerprints` is derived from the ID and the package URL, so a finding keeps its identity between runs and one record that affects two packages stays two alerts. The package URL includes the version: an update to another vulnerable version gives a new alert. `locations` is not part of the fingerprint and may change in a later version.
 
 Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted. In the table it is printed with control and invisible characters escaped and CI service messages broken up, as described in [exit codes](../exit-codes.md#text-from-files). In Markdown every character that Markdown or HTML could interpret (`|`, `` ` ``, `*`, `_`, `[`, `]`, `<`, `>` and all other ASCII punctuation) gets a backslash and line breaks are escaped, so text cannot add links, HTML, emphasis, table cells or lines. In JSON and SARIF it keeps its value, with control characters and the `[` of CI service messages written as `\u` escapes; SARIF message texts also escape control characters and `\`, `[` and `]`, so they cannot form SARIF links. With `--format json` or `sarif` the summary line goes to standard error, unless `--quiet`.
+
+## Components that are not checked
+
+`vulns` lists the components that were not looked up, with the reason:
+
+- the product the SBOM describes. In an SBOM that Syft made for a directory, this is also the Dart or Flutter project whose `pubspec.yaml` lies at the top of that directory;
+- no package URL, or no known version in it (`UNKNOWN` counts as no version, and so does a Go version without a number, such as `devel`);
+- an npm package with the version `0.0.0-use.local`. Yarn gives this version to local packages, from a workspace or a `link:`; OSV would treat it as a very old version of the published package and report vulnerabilities that your copy may not have;
+- a package URL whose name or version looks like a local path (`pkg:swift/Users/name/lib@1.0.0`), a URL or a Git address, not a published package. It is not sent to OSV. [Privacy](../privacy.md#what-is-sent-to-osv) lists the rules;
+- a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
+- a package URL that OSV rejected. The other components are still checked;
+- a package type that Hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`) and others. OSV may have records for them;
+- a package type OSV does not cover (CocoaPods). A subspec such as `AFNetworking/NSURLSession` is shown under the package URL of its pod.
+
+Review these components another way, for example in the advisories of each project. If a version is missing, add it to the SBOM and run `vulns` again.
+
+Components with the same package URL (or name and version) share a line, such as `(12 components)`. For each reason except the product, at most 5 lines are shown, then the number of components left out. `--format json` lists every one of them.
+
+The product is listed if it is one of the components: in SPDX if the document describes exactly one package, in CycloneDX only if `components` lists it too.
+
+Parts of the product with its package URL and version, such as the binaries of a crate, count as the product. No format lists them, JSON included.
+
+A component that has neither a usable name nor a valid package URL cannot be listed. It is skipped, is not in any count, and gives a [warning](#warnings).
+
+Names, versions and package URLs can hold local paths, or addresses with a password. The table, Markdown, SARIF and all warnings leave out what looks like one:
+
+- the name is shown up to where the address starts, or only the last part of a path;
+- package URLs are shown without qualifiers and subpath.
+
+This cannot recognise every form, such as the relative path `work/name/lib`.
+
+JSON keeps the names, versions and package URLs of the SBOM, except in `warnings`; only the package URLs in `findings` lack qualifiers and subpath. Check a report before you publish it, especially JSON.
+
+"0 checked" is not "no vulnerabilities": if nothing was looked up, the summary says so, and a warning on standard error (also with `--quiet`) gives the counts; with `--fail-on`, `vulns` then exits with 2, because no threshold can be decided.
+
+Syft usually lists your own project without marking it. If the SBOM of a directory has only one package, GitHub Actions aside, Hullmark cannot tell whether that is your project or a dependency. It checks the package, but a warning says that dependencies may be missing.
+
+Dart packages further down in the directory, such as `packages/ui_kit` or a copy in `third_party/`, are checked like any other package, because a copy of a published package can have known vulnerabilities. They do not show that dependencies were checked, which Syft takes from `pubspec.lock`. If nothing else was checked, a warning says so, and `--fail-on` exits with 2 unless a vulnerability that was found reaches the threshold.
 
 ## Severity
 
@@ -186,7 +191,7 @@ The reports contain some of them too:
 
 - **JSON** has them in `warnings`, except those about `--fail-on` and about components that were not checked (these are in `not_checked`).
 - **Markdown and SARIF** have the ones about the SBOM: problems found while reading it, and missing dependencies. Both also say if the KEV catalog is unavailable.
-- **The table** does not contain warnings: `hullmark vulns sbom.json > report.txt` leaves them out of the file.
+- **The table** does not contain warnings: `hullmark vulns sbom.cdx.json > report.txt` leaves them out of the file.
 
 Problems found while reading the SBOM include:
 

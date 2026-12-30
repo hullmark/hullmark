@@ -82,7 +82,7 @@ The mere act of reporting does not increase your liability (Article 17(4)). Arti
 
 ## The reporting sheet
 
-Copy this into a file that you can open when your own systems are down. Fill in the first part now.
+Copy this into a file that you can open when your own systems are down. Fill in the first part now. Keep the file private: once filled in, it can describe a vulnerability that is not fixed yet.
 
 ```text
 PREPARED IN ADVANCE
