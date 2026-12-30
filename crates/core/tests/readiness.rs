@@ -348,6 +348,33 @@ fn security_txt_must_be_valid() {
 }
 
 #[test]
+fn text_files_in_utf_16_do_not_count() {
+    let dir = TestDir::new();
+    let texts = [
+        "## Support period\n\nUntil [REPLACE: month and year].\n",
+        "## Support period\n",
+        "",
+    ];
+    for text in texts {
+        let little: Vec<u8> = (text.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        let big: Vec<u8> = (text.encode_utf16().flat_map(u16::to_be_bytes)).collect();
+        for (mark, bytes) in [(b"\xFF\xFE", little), (b"\xFE\xFF", big)] {
+            for name in ["SECURITY.md", "security.txt"] {
+                let bytes = [&mark[..], &bytes].concat();
+                std::fs::write(dir.repo().join(name), bytes).unwrap_or_default();
+            }
+            for check in [
+                exists(&["SECURITY.md"]),
+                contains_with(&["SECURITY.md"], "Support period", true, true),
+                contains(&["security.txt"], "Contact:"),
+            ] {
+                assert_eq!(kinds(&dir.run(&check)), [ProblemKind::Utf16], "{text}");
+            }
+        }
+    }
+}
+
+#[test]
 fn problems_of_earlier_files_are_warnings() {
     let dir = TestDir::new();
     let first = ".well-known/security.txt";

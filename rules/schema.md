@@ -207,7 +207,8 @@ section not checked", and for a file that only has to exist "content not
 checked".
 
 For `file_exists` and `file_contains`, a file only counts if it has at most
-1 MiB, is not empty or only whitespace, and does not contain the placeholder
+1 MiB, is not empty or only whitespace, does not start with a UTF-16 byte order
+mark, and does not contain the placeholder
 `[REPLACE:` left by `hullmark init` (a draft that is not filled in yet). A
 file named `security.txt` must also pass the format checks of RFC 9116 (an
 `Expires` more than a year ahead only gives a warning). In a signed file the

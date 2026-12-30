@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `check` checks the fields of a `security.txt` with an OpenPGP signature. Until now it counted every signed file, also an expired one or one without a contact. The signature itself is still not checked, and the report has a warning that says so.
 - `check` says what it did not check in files that count: "text of the section not checked" for the support period and "content not checked" for the security policy. An empty "Support period" section still counts.
 - `check` warns about a file with problems, such as an expired `security.txt` or a `SECURITY.md` with placeholders, if a file in another place counts. Until now it did not mention the first file.
+- `check` no longer counts a `SECURITY.md` in UTF-16, where it cannot see placeholders, and says to save it as UTF-8. For a support period section in such a file, it no longer says that the heading is missing.
 - `check`: the texts on fines for a late 24-hour early warning now say that Article 64 on penalties applies from 11 December 2027. The reporting duty has applied since 11 September 2026.
 - `check`: the note on technical documentation now says that the single set of documentation of Article 31(3) is for high-risk AI systems as referred to in Article 12, not for every product that other EU acts cover.
 

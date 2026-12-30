@@ -82,7 +82,7 @@ pub enum ProblemKind {
     /// An SBOM that exceeds a limit of the reader other than its size; the
     /// reader's message.
     SbomLimit(String),
-    /// An SBOM file in UTF-16; only UTF-8 is read.
+    /// A file that starts with a UTF-16 byte order mark; only UTF-8 is read.
     Utf16,
     /// XML that is not a CycloneDX SBOM, such as a Maven `bom.xml`.
     OtherXml,
@@ -126,7 +126,8 @@ impl Repo {
     ///
     /// A file counts only if it is a regular file of at most
     /// [`MAX_CHECKED_FILE_SIZE`] inside the repository (symbolic links are
-    /// followed only while they stay inside), is not empty or blank, does
+    /// followed only while they stay inside), is not in UTF-16 (by its byte
+    /// order mark), is not empty or blank, does
     /// not contain the placeholder `[REPLACE:`, contains the text of a
     /// `file_contains` check (with its `ignore_case` option; with `heading`,
     /// at the start of a Markdown heading outside code blocks and HTML
@@ -490,6 +491,10 @@ fn examine(
     needle: Option<&Needle>,
     now: SystemTime,
 ) -> (Vec<ProblemKind>, Vec<ProblemKind>) {
+    // Placeholders and headings cannot be found in UTF-16.
+    if bytes.starts_with(b"\xFF\xFE") || bytes.starts_with(b"\xFE\xFF") {
+        return (vec![ProblemKind::Utf16], Vec::new());
+    }
     if is_blank(bytes) {
         return (vec![ProblemKind::Empty], Vec::new());
     }
