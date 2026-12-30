@@ -73,11 +73,12 @@ pub enum Problem {
 ///
 /// Every line must be empty, a `#` comment or `Field: value`, with LF or
 /// CRLF line endings and no other control characters than tabs. Spaces
-/// and tabs around a value are ignored. `Contact` (a
-/// `mailto:`, `tel:` or `https://` URI) is required; `Expires` is required
-/// once, as an RFC 3339 date-time after `now` and at most 366 days ahead.
-/// `Preferred-Languages` may appear once; `Policy` and `Canonical` must be
-/// `https://` URIs. Unknown fields are allowed, as RFC 9116 asks.
+/// and tabs around a value are ignored. `Contact` (a `mailto:` URI with an
+/// address before any `?`, a `tel:` URI with a number or an `https://` URI
+/// with a host) is required; `Expires` is required once, as an RFC 3339
+/// date-time after `now` and at most 366 days ahead. `Preferred-Languages`
+/// may appear once; `Policy` and `Canonical` must be `https://` URIs with a
+/// host. Unknown fields are allowed, as RFC 9116 asks.
 ///
 /// Returns every problem found; an empty list means the format is valid.
 pub fn validate(text: &str, now: SystemTime) -> Vec<Problem> {
@@ -113,8 +114,10 @@ pub fn validate(text: &str, now: SystemTime) -> Vec<Problem> {
         let problem = match name.to_ascii_lowercase().as_str() {
             "contact" => {
                 contact = true;
-                let ok = is_uri(value) && has_scheme(value, &["mailto:", "tel:", "https://"]);
-                (!ok).then(|| invalid("Contact", "a mailto:, tel: or https:// URI"))
+                let ok = is_uri(value)
+                    && (is_mailto(value) || is_tel(value) || https_authority(value).is_some());
+                let expected = "a mailto: URI with an address, a tel: URI with a number or an https:// URI with a host";
+                (!ok).then(|| invalid("Contact", expected))
             }
             "expires" if expires.is_some() => Some(Problem::Repeated {
                 line,
@@ -144,8 +147,8 @@ pub fn validate(text: &str, now: SystemTime) -> Vec<Problem> {
                 } else {
                     "Canonical"
                 };
-                let ok = is_uri(value) && has_scheme(value, &["https://"]);
-                (!ok).then(|| invalid(field, "an https:// URI"))
+                let ok = is_uri(value) && https_authority(value).is_some();
+                (!ok).then(|| invalid(field, "an https:// URI with a host"))
             }
             _ => None,
         };
@@ -168,12 +171,44 @@ fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_graphic())
 }
 
-/// Whether `text` starts with one of `schemes`, ignoring ASCII case.
-pub(crate) fn has_scheme(text: &str, schemes: &[&str]) -> bool {
-    schemes.iter().any(|s| {
-        text.get(..s.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(s))
-    })
+/// What follows `scheme` at the start of `text`, ignoring ASCII case.
+fn after_scheme<'a>(text: &'a str, scheme: &str) -> Option<&'a str> {
+    let (head, rest) = text.split_at_checked(scheme.len())?;
+    head.eq_ignore_ascii_case(scheme).then_some(rest)
+}
+
+/// Whether a URI is `mailto:` with an address containing `@` before any `?`.
+pub(crate) fn is_mailto(uri: &str) -> bool {
+    after_scheme(uri, "mailto:")
+        .and_then(|rest| rest.split('?').next()?.split_once('@'))
+        .is_some_and(|(user, host)| !user.is_empty() && !host.is_empty())
+}
+
+/// Whether a URI is `tel:` with a digit before any parameters.
+fn is_tel(uri: &str) -> bool {
+    after_scheme(uri, "tel:")
+        .and_then(|rest| rest.split(';').next())
+        .is_some_and(|number| number.bytes().any(|b| b.is_ascii_digit()))
+}
+
+/// The authority (`user@host:port`) of an `https://` URI, if it has a host
+/// and the port, if any, is numeric.
+pub(crate) fn https_authority(uri: &str) -> Option<&str> {
+    let authority = after_scheme(uri, "https://")?
+        .split(['/', '?', '#'])
+        .next()?;
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    // The port follows the last `:` unless that is inside an IPv6 `[...]`.
+    let host = match host.rsplit_once(':') {
+        Some((host, port)) if !port.contains(']') => {
+            if !port.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            host
+        }
+        _ => host,
+    };
+    (!host.is_empty()).then_some(authority)
 }
 
 /// Whether `text` is a URI made of the characters RFC 3986 allows, with
@@ -298,6 +333,22 @@ mod tests {
             ("Contact: security@example.com", "Contact"),
             ("Contact: https://example.com/a b", "Contact"),
             ("Contact: https://example.com/%zz", "Contact"),
+            // A scheme alone is not an address.
+            ("Contact: mailto:", "Contact"),
+            ("Contact: mailto:security", "Contact"),
+            ("Contact: mailto:security@", "Contact"),
+            ("Contact: MAILTO:@example.com", "Contact"),
+            ("Contact: mailto:?subject=a@example.com", "Contact"),
+            ("Contact: tel:", "Contact"),
+            ("Contact: tel:+", "Contact"),
+            ("Contact: tel:;ext=1", "Contact"),
+            ("Contact: https://", "Contact"),
+            ("Contact: https:///report", "Contact"),
+            ("Contact: https://?a", "Contact"),
+            ("Contact: https://:443/", "Contact"),
+            ("Contact: https://user@/", "Contact"),
+            ("Policy: https://", "Policy"),
+            ("Canonical: https:///.well-known/security.txt", "Canonical"),
             ("Policy: http://example.com/", "Policy"),
             ("Canonical: <https://example.com/>", "Canonical"),
             ("Preferred-Languages: en; de", "Preferred-Languages"),
@@ -306,6 +357,20 @@ mod tests {
             assert!(
                 matches!(problems[..], [Problem::InvalidValue { line: 3, field: f, .. }] if f == field),
                 "{line}: {problems:?}"
+            );
+        }
+        for contact in [
+            "MAILTO:security@example.com?subject=a%20b",
+            "tel:+1-201-555-0123",
+            "tel:911;phone-context=+1",
+            "HTTPS://example.com",
+            "https://user@example.com:8443/report?a@b:c",
+            "https://[2001:db8::1]/",
+        ] {
+            assert_eq!(
+                check(&format!("{base}Contact: {contact}\n")),
+                [],
+                "{contact}"
             );
         }
         assert_eq!(check(&"#".repeat(MAX_SIZE + 1)), [Problem::TooLarge]);
