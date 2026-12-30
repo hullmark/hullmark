@@ -1,0 +1,6 @@
+# Report vulnerabilities in Hullmark privately through GitHub (RFC 9116).
+# Renew this file before the Expires date.
+Contact: https://github.com/hullmark/hullmark/security/advisories/new
+Expires: 2027-12-28T00:00:00Z
+Policy: https://github.com/hullmark/hullmark/blob/main/SECURITY.md
+Preferred-Languages: en
