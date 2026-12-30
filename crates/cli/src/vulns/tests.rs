@@ -1107,6 +1107,30 @@ fn npm_packages_of_the_directory_are_no_dependencies() {
     assert!(warnings[1].starts_with("the SBOM lists a Dart or Flutter project, but no"));
 }
 
+/// Syft finds the Go standard library only in compiled programs.
+#[test]
+fn a_missing_go_standard_library_is_a_warning() {
+    let errors = from_purl("errors", "pkg:golang/github.com/pkg/errors@v0.9.1");
+    let pflag = from_purl("pflag", "pkg:golang/github.com/spf13/pflag@v1.0.5");
+    let doc = directory(&[errors.clone(), pflag.clone()]);
+    let warning =
+        "the SBOM lists Go modules, but not the Go standard library, so it was not checked";
+    let (out, warnings) = check_document(&doc, "markdown", "{},{}");
+    assert_eq!(exit(&out), Exit::Ok);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with(warning), "{warnings:?}");
+    assert!(out.stdout.contains("the Go standard library, so it"));
+    // Once for a directory.
+    let (_, warnings) = check_directory(&[("go.mod", "module a")], &doc, "{},{}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("the SBOM lacks the Go standard library, which go.mod uses"));
+    // As Syft writes it.
+    let std = r#"{"type":"library","name":"stdlib","version":"go1.27.3","purl":"pkg:golang/stdlib@1.27.3"}"#;
+    let doc = directory(&[errors, pflag, std.to_owned()]);
+    let (_, warnings) = check_document(&doc, "table", "{},{},{}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
 /// The only package can be a real one, so it is checked, but not called clean.
 #[test]
 fn the_only_package_of_a_directory_is_checked_with_a_warning() {

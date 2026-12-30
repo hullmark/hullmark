@@ -261,6 +261,26 @@ fn the_names_of_own_npm_packages_are_looked_up_in_the_sbom() {
 }
 
 #[test]
+fn the_go_standard_library_is_reported_unless_the_sbom_lists_it() {
+    let files = [
+        ("go.mod", "module a\n"),
+        ("tools/go.mod", "module b\n"),
+        ("vendor/c/go.mod", "module c\n"),
+    ];
+    let project = Project::new("go", &files);
+    let find = |purls: &[&str]| list(find_unlocked(&project.0, &sbom(purls)));
+    let missing = [(Manager::GoStandardLibrary, "go.mod".to_owned(), 1)];
+    let module = "pkg:golang/github.com/pkg/errors@v0.9.1";
+    let other = "pkg:golang/example.com/stdlib@v1.0.0";
+    for purls in [&[][..], &[module, other], &["pkg:npm/stdlib@1.0.0"]] {
+        assert_eq!(find(purls), missing, "{purls:?}");
+    }
+    for name in ["stdlib", "std"] {
+        assert_eq!(find(&[module, &format!("pkg:golang/{name}@1.22.5")]), []);
+    }
+}
+
+#[test]
 fn vcpkg_dependencies_are_reported_unless_the_sbom_lists_them() {
     let manifest = r#"{"name": "plugin", "dependencies": ["curl", {"name": "libpng"}]}"#;
     let own = "pkg:vcpkg/plugin@1.0.0";

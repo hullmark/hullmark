@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A warning if a Go project is scanned without its compiled program: the SBOM then lacks the Go standard library, which `vulns` reported as no known vulnerabilities. `vulns` also warns about an SBOM file that lists Go modules but not the standard library. The warnings are printed with `--quiet` too, and are in the JSON, Markdown and SARIF reports.
+
 ### Fixed
 
+- The version `go1.22.5` that Syft writes for the Go standard library no longer gives a warning that it differs from the package URL.
 - `vulns` with a directory no longer counts your own npm packages, such as those of a workspace, as checked dependencies. If the SBOM lists nothing else, for example because all dependencies are `devDependencies`, a warning says so, also with `--quiet`, and `--fail-on` exits with 2 instead of 0 if no threshold is reached.
 
 ## [0.1.0] - 2026-12-29

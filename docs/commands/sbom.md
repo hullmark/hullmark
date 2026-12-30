@@ -47,7 +47,7 @@ An SBOM from `sbom generate` lists what Syft finds in the files of the directory
 
 ### Projects without a lock file
 
-For most package managers, Syft reads lock files only. `sbom generate`, and `vulns` with a directory, warn about projects that have dependencies but no lock file that Syft reads. Gradle builds and Podfiles always count as having dependencies, and so do manifests that cannot be read. There is one warning per package manager, and one for [Electron](#npm-development-dependencies), with one project as an example. Warnings go to standard error, also with `--quiet`, and do not change the exit code:
+For most package managers, Syft reads lock files only. `sbom generate`, and `vulns` with a directory, warn about projects that have dependencies but no lock file that Syft reads. Gradle builds and Podfiles always count as having dependencies, and so do manifests that cannot be read. There is one warning per package manager, one for [Electron](#npm-development-dependencies) and one for the [Go standard library](#go-standard-library), with one project as an example. Warnings go to standard error, also with `--quiet`, and do not change the exit code:
 
 ```console
 $ hullmark sbom generate android-app -o sbom.json
@@ -115,6 +115,16 @@ Syft does not read `build.gradle`, version catalogs (`libs.versions.toml`) or `v
   ./gradlew cyclonedxBom
   hullmark vulns build/reports/cyclonedx/bom.json
   ```
+
+### Go standard library
+
+Every Go program contains the Go standard library, which has known vulnerabilities of its own. Syft does not list it for a `go.mod`: the version there is only the lowest one that can build the module. It takes the real version from a compiled program. If the directory has a `go.mod` and the SBOM lacks the standard library, there is a warning, also with `--quiet`:
+
+```text
+warning: the SBOM lacks the Go standard library, which go.mod uses, so `hullmark vulns` cannot check it: Syft finds its version only in a compiled program. Build the program as you release it, and run this again with the program in the directory.
+```
+
+The SBOM then lists the modules in the program too, so many of them appear twice. If you do not want that, scan a directory that contains only the program. One program with the standard library is enough to end the warning, even if other programs are built with another Go version.
 
 ### Python requirements files
 

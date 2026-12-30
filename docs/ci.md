@@ -180,7 +180,15 @@ A note on standard error reports records that `critical`, `high` and `medium` ca
 note: 5 OSV records with unknown severity (no valid CVSS v3 vector) not counted for --fail-on; review them, or add --fail-on unknown
 ```
 
-These are, for example, records for the Go standard library and records with only a CVSS v4 vector. For a Go project, add `--fail-on unknown`; otherwise a vulnerable standard library does not fail the job. Records of malicious packages (`MAL-*`) count as critical.
+These are, for example, records for the Go standard library and records with only a CVSS v4 vector. For a Go project, add `--fail-on unknown`; otherwise a vulnerable standard library does not fail the job. The SBOM must list the standard library for this, and Syft finds it only in a compiled program, not in `go.mod`. So build the program first, with the Go version of your release, and leave it in the directory that you scan:
+
+```sh
+go build -o bin/ ./...
+hullmark sbom generate . -o sbom.cdx.json
+hullmark vulns sbom.cdx.json --fail-on high --fail-on unknown
+```
+
+Without the program, `sbom generate` and `vulns` warn that the standard library is missing, and it is not checked. Records of malicious packages (`MAL-*`) count as critical.
 
 If no threshold is reached, the line is a warning instead of a note, and `--quiet` does not hide it.
 

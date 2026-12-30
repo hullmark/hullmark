@@ -68,7 +68,8 @@ const SKIPPED_DIRS: [&str; 27] = [
     "venv",
 ];
 
-/// What an SBOM can lack: the dependencies of a package manager, or Electron.
+/// What an SBOM can lack: the dependencies of a package manager, Electron or
+/// the Go standard library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Manager {
     Gradle,
@@ -87,6 +88,10 @@ pub enum Manager {
     /// The Electron run time. Apps declare it as a development dependency,
     /// which Syft leaves out, although it ships with them.
     Electron,
+    /// The Go standard library, which is part of every Go program. A `go.mod`
+    /// gives only the lowest Go version that can build it, and Syft takes the
+    /// real one from a compiled program.
+    GoStandardLibrary,
 }
 
 /// Projects of one package manager whose dependencies Syft does not see.
@@ -124,8 +129,8 @@ pub struct Search {
 
 /// Searches `root` for manifests that declare dependencies but have no lock
 /// file that Syft reads. `sbom` is the SBOM that Syft made for `root`:
-/// Electron, npm development dependencies and vcpkg packages are looked up in
-/// it. Problems do not fail the search: directories that cannot be read make
+/// Electron, the Go standard library, npm development dependencies and vcpkg
+/// packages are looked up in it. Problems do not fail the search: directories that cannot be read make
 /// it incomplete, and a manifest that cannot be read or parsed counts as
 /// declaring dependencies. A `package.json` like that with a lock file says
 /// nothing about Electron.
@@ -206,22 +211,27 @@ fn find_with(root: &Path, sbom: &Sbom, limits: &Limits) -> Search {
     }
 }
 
-/// The packages of an SBOM by package URL type and name.
-struct Listed(BTreeSet<(String, String)>);
+/// What the SBOM lists.
+struct Listed {
+    /// npm and vcpkg packages by package URL type and name.
+    packages: BTreeSet<(String, String)>,
+    go_standard_library: bool,
+}
 
 impl Listed {
     fn new(sbom: &Sbom) -> Self {
         let purls = sbom.components.iter().filter_map(|c| c.purl.as_ref());
-        Self(
-            purls
+        Self {
+            packages: purls
                 .filter(|purl| ["npm", "vcpkg"].contains(&purl.ty()))
                 .map(|purl| (purl.ty().to_owned(), purl.full_name()))
                 .collect(),
-        )
+            go_standard_library: sbom.lists_go_standard_library(),
+        }
     }
 
     fn has(&self, ty: &str, name: &str) -> bool {
-        self.0.contains(&(ty.to_owned(), name.to_owned()))
+        self.packages.contains(&(ty.to_owned(), name.to_owned()))
     }
 }
 
@@ -450,6 +460,7 @@ fn manifest(name: &str) -> Option<Manager> {
         "Gemfile" => Manager::Bundler,
         "Cargo.toml" => Manager::Cargo,
         "vcpkg.json" => Manager::Vcpkg,
+        "go.mod" => Manager::GoStandardLibrary,
         _ if [".csproj", ".fsproj", ".vbproj"]
             .iter()
             .any(|e| name.ends_with(e)) =>
@@ -708,6 +719,7 @@ impl Files {
                 }
                 Manager::Vcpkg => (reader.read(path, MAX_MANIFEST))
                     .is_none_or(|text| lacks_vcpkg_dependencies(path, &text, listed)),
+                Manager::GoStandardLibrary => !listed.go_standard_library,
                 Manager::Dart if dart_local.contains(dir) => false,
                 _ => {
                     let covered = dir.ancestors().any(|lock_dir| {
@@ -751,7 +763,7 @@ impl Files {
         unlocked: &mut Vec<(Manager, &'a Path)>,
     ) -> (bool, BTreeSet<String>) {
         let mut own = BTreeSet::new();
-        let has_npm = listed.0.iter().any(|(ty, _)| ty == "npm");
+        let has_npm = listed.packages.iter().any(|(ty, _)| ty == "npm");
         let without_lock: BTreeSet<&Path> = unlocked.iter().map(|(_, path)| *path).collect();
         let (mut declared, mut missing) = (false, false);
         for (_, path) in self.manifests.iter().filter(|(m, _)| *m == Manager::Npm) {
@@ -878,7 +890,8 @@ fn declares_dependencies(manager: Manager, path: &Path, reader: &Reader<'_>) -> 
         | Manager::CocoaPods
         | Manager::Swift
         | Manager::Vcpkg
-        | Manager::Electron => true,
+        | Manager::Electron
+        | Manager::GoStandardLibrary => true,
     }
 }
 

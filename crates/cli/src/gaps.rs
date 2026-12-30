@@ -13,10 +13,12 @@ use crate::stderr;
 /// Syft's setting for npm development dependencies (Syft 1.57).
 const NPM_DEV_ENV: &str = "SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES";
 
+const NO_GO_STANDARD_LIBRARY: &str = "the SBOM lists Go modules, but not the Go standard library, so it was not checked: tools such as Syft find its version only in a compiled program. Build the program as you release it, and create the SBOM from a directory that contains it";
+
 /// Prints what `sbom`, which Syft made for `dir`, leaves out: warnings
-/// about projects without a lock file and about Electron, also with `quiet`,
-/// because the vulnerability check cannot see them, and a note about npm
-/// development dependencies.
+/// about projects without a lock file, Electron and the Go standard library,
+/// also with `quiet`, because the vulnerability check cannot see them, and a
+/// note about npm development dependencies.
 pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) {
     let search = find_unlocked(dir, sbom);
     print(&warnings(&search));
@@ -31,8 +33,10 @@ pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) {
 /// Returns the warnings, escaped and without `warning: `.
 pub fn report_for_vulns(dir: Option<&Path>, sbom: &mut Sbom, quiet: bool) -> Vec<String> {
     let mut lines = Vec::new();
+    let mut go_reported = false;
     if let Some(dir) = dir {
         let search = find_unlocked(dir, sbom);
+        go_reported = (search.unlocked.iter()).any(|u| u.manager == Manager::GoStandardLibrary);
         sbom.mark_npm_packages(&search.npm_own);
         lines = warnings(&search);
         print(&lines);
@@ -42,7 +46,11 @@ pub fn report_for_vulns(dir: Option<&Path>, sbom: &mut Sbom, quiet: bool) -> Vec
         }
     }
     // Also after other warnings: they can be about another project.
-    let more = no_dependencies(sbom);
+    let mut more = no_dependencies(sbom);
+    let lists_go = (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Go);
+    if lists_go && !go_reported && !sbom.lists_go_standard_library() {
+        more.push(NO_GO_STANDARD_LIBRARY.to_owned());
+    }
     print(&more);
     lines.extend(more);
     lines
@@ -92,7 +100,8 @@ fn warning(unlocked: &Unlocked) -> String {
         n => format!(" and {n} more projects"),
     };
     let project = escape_for_log_line(&unlocked.example.display().to_string());
-    let (lacks, them) = if unlocked.manager == Manager::Electron {
+    let single = [Manager::Electron, Manager::GoStandardLibrary];
+    let (lacks, them) = if single.contains(&unlocked.manager) {
         let use_ = if unlocked.others == 0 { "uses" } else { "use" };
         (format!("{name}, which {project}{more} {use_}"), "it")
     } else {
@@ -199,6 +208,11 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
             "it ships with the app, but Syft leaves out npm development dependencies by default",
             "Set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again. If it is still missing, update the lock file.",
         ),
+        Manager::GoStandardLibrary => (
+            "the Go standard library",
+            "Syft finds its version only in a compiled program",
+            "Build the program as you release it, and run this again with the program in the directory.",
+        ),
     }
 }
 
@@ -228,6 +242,12 @@ mod tests {
         assert!(warning(&unlocked).contains("package.json and 2 more projects, so "));
         unlocked.manager = Manager::Electron;
         assert!(warning(&unlocked).contains("package.json and 2 more projects use, so "));
+        unlocked.manager = Manager::GoStandardLibrary;
+        let line = warning(&unlocked);
+        assert!(
+            line.starts_with("the SBOM lacks the Go standard library, which "),
+            "{line}"
+        );
     }
 
     #[test]

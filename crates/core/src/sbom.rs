@@ -177,6 +177,17 @@ impl Sbom {
             && !(self.components.iter()).any(|c| self.may_be_dependency(c))
     }
 
+    /// Whether the SBOM lists the Go standard library, which some tools call
+    /// `std`. Syft finds it only in compiled programs, not in a `go.mod`.
+    pub fn lists_go_standard_library(&self) -> bool {
+        (self.components.iter()).any(|c| {
+            c.ecosystem == Ecosystem::Go
+                && (c.purl.as_ref()).is_some_and(|purl| {
+                    purl.namespace().is_none() && matches!(purl.name(), "std" | "stdlib")
+                })
+        })
+    }
+
     /// Whether the SBOM lists Dart projects but no package from a
     /// `pubspec.lock`.
     pub fn lacks_dart_dependencies(&self) -> bool {

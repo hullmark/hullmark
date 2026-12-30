@@ -127,7 +127,7 @@ A record about a malicious package (its ID or an alias starts with `MAL-`) is `c
 
 Other records without a valid CVSS v3 vector have the level `unknown`; the table shows the CVSS version, if there is another vector, and JSON the vector. This does not mean that they are harmless. In particular:
 
-- records for the **Go standard library** (`GO-*`) have no severity in OSV;
+- records for the **Go standard library** (`GO-*`) have no severity in OSV. They are found only if the SBOM [lists the standard library](sbom.md#go-standard-library);
 - records with **only a CVSS v4 vector**, as in some newer advisories: Hullmark does not compute v4 scores yet. If a later version does, these records will get a level and can then reach `--fail-on critical`, `high` or `medium`.
 
 `--fail-on critical`, `high` and `medium` do not catch these records; [`--fail-on unknown`](#--fail-on-and-exit-codes) does. Other severity entries in OSV records (such as Ubuntu's) are not used.
@@ -175,8 +175,9 @@ The report is limited to 64 MiB of data in memory. It lists every vulnerability 
 Warnings go to standard error, also with `--quiet`:
 
 - problems found while reading the SBOM (listed below);
-- for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file), and [Electron](sbom.md#npm-development-dependencies) if it is missing;
+- for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file), and [Electron](sbom.md#npm-development-dependencies) and the [Go standard library](sbom.md#go-standard-library) if they are missing;
 - an SBOM that lists only the product, only npm packages of the directory itself, only one package that may be the product, or a Dart or Flutter project but no packages from a `pubspec.lock`;
+- an SBOM that lists Go modules but not the Go standard library;
 - components that were not checked, with the count per reason (the product alone gives no warning);
 - values OSV sent that were dropped;
 - in offline mode, the age of cached data that is 24 hours old or older. More recent data gives only a note, which `--quiet` hides and no report contains;
