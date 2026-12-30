@@ -1012,8 +1012,17 @@ fn declares_dependencies(manager: Manager, path: &Path, reader: &Reader<'_>) -> 
             yaml_has_key(text, "dependencies") || yaml_has_key(text, "dev_dependencies")
         }
         Manager::EspIdf => yaml_has_key(text, "dependencies"),
-        // A platform brings a framework and its libraries.
-        Manager::PlatformIo => line_starts(&["lib_deps", "platform", "framework"]),
+        // A platform brings a framework and its libraries, except `native`,
+        // which is the compiler of the computer, often for tests.
+        Manager::PlatformIo => {
+            let is_native = |line: &str| {
+                let value = line.split_once('=').map_or("", |(_, value)| value);
+                value.split(';').next().unwrap_or_default().trim() == "native"
+            };
+            line_starts(&["lib_deps", "framework"])
+                || (text.lines().map(str::trim_start))
+                    .any(|line| line.starts_with("platform") && !is_native(line))
+        }
         // `conan create` uses this one to test the package.
         Manager::Conan if parent(path).ends_with("test_package") => false,
         // `requires`, but not `tool_requires` and `python_requires`.

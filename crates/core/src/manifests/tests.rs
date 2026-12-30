@@ -314,10 +314,14 @@ fn projects_of_devices_and_games_are_reported() {
         let expected: &[_] = if reported { &[(manager, path, 0)] } else { &[] };
         check("device", &[(path, text)], expected);
     };
-    let pio = |text, reported| one(Manager::PlatformIo, "fw/platformio.ini", text, reported);
+    let pio = |text: &str, reported| one(Manager::PlatformIo, "fw/platformio.ini", text, reported);
     pio("[env:a]\nlib_deps = a/b@1.0.0\n", true);
     pio("[env:a]\n  platform = espressif32\n", true);
     pio("[platformio]\n; lib_deps = a/b\n", false);
+    let native = "[env:native]\nplatform = native ; tests\ntest_framework = unity\n";
+    pio(native, false);
+    pio(&format!("{native}lib_deps = a/b\n"), true);
+    pio(&format!("{native}[env:a]\nplatform = ststm32\n"), true);
     let unity = |path, text, reported| one(Manager::Unity, path, text, reported);
     let json = r#"{"dependencies": {"com.unity.nuget.newtonsoft-json": "2.0.0"}}"#;
     let modules = r#"{"dependencies": {"com.unity.modules.ui": "1.0.0"}}"#;
