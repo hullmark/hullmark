@@ -79,7 +79,7 @@ The search does not take Syft's `exclude` setting into account, so it can warn a
 
 Hullmark checks almost nothing of a product in C or C++. Syft lists only what a few package managers name, and `vulns` does not look up the package URL types that such components have (`generic`, `conan`, `vcpkg`) or components without a package URL, such as those that only have a CPE. `vulns` lists them as not checked. The same is true for the packages of PlatformIO, ESP-IDF, Unity and CocoaPods.
 
-For these, add each library with its version to the `components` of the SBOM by hand, for example as `{"type": "library", "name": "ArduinoJson", "version": "6.21.3"}`, so that the SBOM is complete and the report names them as not checked. Then follow the security advisories of each library. The warnings for a directory stay, because Hullmark creates its SBOM anew; check the SBOM file instead.
+If the SBOM lacks any of them, add each library with its version to the `components` of the SBOM by hand, for example as `{"type": "library", "name": "ArduinoJson", "version": "6.21.3"}`, so that the SBOM is complete and the report names them as not checked. Then follow the security advisories of each library. The warnings for a directory stay, because Hullmark creates its SBOM anew; check the SBOM file instead.
 
 ### Copies of libraries
 

@@ -56,6 +56,12 @@ fn print(warnings: &[String]) {
     }
 }
 
+/// Whether [`NPM_DEV_ENV`] is on, so that advice to set it would not help.
+fn lists_npm_dev() -> bool {
+    std::env::var(NPM_DEV_ENV)
+        .is_ok_and(|v| ["1", "t", "true"].contains(&v.to_ascii_lowercase().as_str()))
+}
+
 /// Prints the note about npm development dependencies, unless it is needless.
 fn npm_note(search: &Search, sbom: &Sbom) {
     // Whoever has set the variable, to any value, knows about it.
@@ -118,8 +124,15 @@ fn warning(unlocked: &Unlocked) -> String {
 fn no_dependencies(sbom: &Sbom, reported: &[Manager]) -> Vec<String> {
     let mut lines = Vec::new();
     if sbom.lacks_npm_dependencies() {
+        let advice = if lists_npm_dev() {
+            ". If there are any, update the lock file".to_owned()
+        } else {
+            format!(
+                ": Syft leaves out npm development dependencies by default. If there are any, set the environment variable {NPM_DEV_ENV}=true and run this again. If they are still missing, update the lock file"
+            )
+        };
         lines.push(format!(
-            "the SBOM lists npm packages from this directory, but no npm dependencies. Any that they have are missing and were not checked: Syft leaves out npm development dependencies by default. If there are any, set the environment variable {NPM_DEV_ENV}=true and run this again. If they are still missing, update the lock file"
+            "the SBOM lists npm packages from this directory, but no npm dependencies. Any that they have are missing and were not checked{advice}"
         ));
     }
     lines.extend(no_other_dependencies(sbom, reported).map(str::to_owned));
@@ -227,7 +240,7 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
         ),
         Manager::Python => (
             "Python",
-            "Syft does not read pylock.toml or requirements.in. It needs uv.lock, poetry.lock, pdm.lock, Pipfile.lock or a requirements.txt with exact versions (==), and there is none",
+            "Syft needs uv.lock, poetry.lock, pdm.lock, Pipfile.lock or a requirements.txt with exact versions (==), not pylock.toml or requirements.in, and there is none",
             "Create one with your package manager, or scan the directory that has it.",
         ),
         Manager::Composer => (
@@ -269,6 +282,11 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
             "Unity",
             "Syft does not read Packages/manifest.json",
             "Add them to the SBOM by hand (see https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md#packages-that-vulns-does-not-check).",
+        ),
+        Manager::Electron if lists_npm_dev() => (
+            "Electron",
+            "it ships with the app, but Syft does not find it in the lock file",
+            "Update the lock file and run this again.",
         ),
         Manager::Electron => (
             "Electron",
