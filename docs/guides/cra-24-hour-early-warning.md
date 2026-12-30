@@ -76,7 +76,7 @@ The guidance says that this follows the risk and does not mean publishing every 
 
 ## What if I miss the 24 hours?
 
-Report anyway. Article 64 on penalties applies from 11 December 2027 (Article 71(2)). It says that microenterprises and small enterprises are not fined for missing the 24-hour deadline (Article 64(10)(a), as [corrected on 2 July 2025](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555)). The duty to report and the other deadlines remain. We did not check whether national rules set penalties before that date.
+Report anyway. Article 64 on penalties applies from 11 December 2027 (Article 71(2)). It says that microenterprises and small enterprises are not fined for missing the 24-hour deadline (Article 64(10)(a), as [corrected on 2 July 2025](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555)). The duty to report and the other deadlines remain. We did not check whether national rules set penalties before 11 December 2027.
 
 The mere act of reporting does not increase your liability (Article 17(4)). Article 17 also applies from 11 December 2027; Article 14 already applies.
 
