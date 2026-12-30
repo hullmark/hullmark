@@ -107,12 +107,22 @@ pub(super) fn rule(r: &Rule, user_file: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// A condition that does not fit the other rules.
+pub(super) struct BadReference {
+    /// The index of the rule with the condition.
+    pub(super) rule: usize,
+    /// The index of the rule it refers to, if there is one that does not fit.
+    pub(super) target: Option<usize>,
+    /// What is wrong.
+    pub(super) message: String,
+}
+
 /// Checks that every condition refers to an existing question and to its
 /// answers, and returns the rule indices in dependency order.
 ///
 /// # Errors
-/// The index of the offending rule and a message.
-pub(super) fn references(rules: &[Rule]) -> Result<Vec<usize>, (usize, String)> {
+/// The first condition that does not fit, or a rule that is part of a cycle.
+pub(super) fn references(rules: &[Rule]) -> Result<Vec<usize>, BadReference> {
     let index: BTreeMap<&str, usize> = rules
         .iter()
         .enumerate()
@@ -129,16 +139,21 @@ pub(super) fn references(rules: &[Rule]) -> Result<Vec<usize>, (usize, String)> 
                 .filter(|&t| rules[t].kind == RuleKind::Question)
                 .ok_or_else(|| {
                     let id = snippet(&condition.question, MAX_ID);
-                    (
-                        i,
-                        format!("`applies_if` refers to `{id}`, which is not a question"),
-                    )
+                    BadReference {
+                        rule: i,
+                        target: index.get(condition.question.as_str()).copied(),
+                        message: format!("`applies_if` refers to `{id}`, which is not a question"),
+                    }
                 })?;
             for answer in &condition.answers {
                 if !rules[target].answers.iter().any(|a| &a.id == answer) {
                     let answer = snippet(answer, MAX_ID);
                     let id = &rules[target].id;
-                    return Err((i, format!("question `{id}` has no answer `{answer}`")));
+                    return Err(BadReference {
+                        rule: i,
+                        target: Some(target),
+                        message: format!("question `{id}` has no answer `{answer}`"),
+                    });
                 }
             }
             dependents[target].push(i);
@@ -151,16 +166,23 @@ pub(super) fn references(rules: &[Rule]) -> Result<Vec<usize>, (usize, String)> 
                 .filter(|&t| rules[t].kind == RuleKind::Question)
                 .ok_or_else(|| {
                     let id = snippet(&condition.question, MAX_ID);
-                    (
-                        i,
-                        format!("`met_by_requires` refers to `{id}`, which is not a question"),
-                    )
+                    BadReference {
+                        rule: i,
+                        target: index.get(condition.question.as_str()).copied(),
+                        message: format!(
+                            "`met_by_requires` refers to `{id}`, which is not a question"
+                        ),
+                    }
                 })?;
             for answer in &condition.answers {
                 if !rules[target].answers.iter().any(|a| &a.id == answer) {
                     let answer = snippet(answer, MAX_ID);
                     let id = &rules[target].id;
-                    return Err((i, format!("question `{id}` has no answer `{answer}`")));
+                    return Err(BadReference {
+                        rule: i,
+                        target: Some(target),
+                        message: format!("question `{id}` has no answer `{answer}`"),
+                    });
                 }
             }
         }
@@ -194,7 +216,11 @@ pub(super) fn references(rules: &[Rule]) -> Result<Vec<usize>, (usize, String)> 
             at = prev;
         }
     }
-    Err((at, "`applies_if` conditions form a cycle".to_owned()))
+    Err(BadReference {
+        rule: at,
+        target: None,
+        message: "`applies_if` conditions form a cycle".to_owned(),
+    })
 }
 
 pub(super) fn conditions_of(a: &AppliesIf) -> impl Iterator<Item = &super::Condition> {

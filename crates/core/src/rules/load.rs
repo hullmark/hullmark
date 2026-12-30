@@ -264,10 +264,25 @@ pub(super) fn build(entries: Entries, overridden: Vec<String>, dir: &Path) -> Re
             order,
             overridden,
         }),
-        Err((i, message)) => Err(Error::RuleInvalid {
-            path: places.get(i).map(|p| p.file.clone()).unwrap_or_default(),
-            id: rules.get(i).map(|r| r.id.clone()).unwrap_or_default(),
-            message,
-        }),
+        Err(bad) => {
+            let user = |i: usize| places.get(i).is_some_and(|p| !p.builtin);
+            let id = |i: usize| rules.get(i).map(|r| r.id.clone()).unwrap_or_default();
+            // A built-in rule is right about the built-in questions, so the
+            // mistake is in the rule that replaces one.
+            let (at, message) = match bad.target {
+                Some(target) if user(target) && !user(bad.rule) => {
+                    let by = id(bad.rule);
+                    let message =
+                        format!("the built-in rule `{by}` depends on it: {}", bad.message);
+                    (target, message)
+                }
+                _ => (bad.rule, bad.message),
+            };
+            Err(Error::RuleInvalid {
+                path: places.get(at).map(|p| p.file.clone()).unwrap_or_default(),
+                id: id(at),
+                message,
+            })
+        }
     }
 }

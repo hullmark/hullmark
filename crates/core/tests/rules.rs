@@ -250,6 +250,49 @@ fn rejects_more_than_max_rules_together() {
 }
 
 #[test]
+fn a_replaced_question_that_breaks_a_built_in_rule_is_named() {
+    let rest = "title = \"T\"\nsummary = \"S\"\nseverity = \"low\"\n\
+                cra_ref = [{ article = 13 }]\n\
+                source = { url = \"https://example.com/\", retrieved = \"2026-12-01\" }\n";
+    let question = "kind = \"question\"\nquestion = \"Q?\"\n\
+                    answers = [{ id = \"yes\", label = \"Yes\" }, { id = \"no\", label = \"No\" }]\n";
+    let check = "kind = \"check\"\ncheck = { type = \"file_exists\", paths = [\"a.md\"] }\n";
+    for (kind, expected) in [
+        (question, "has no answer `unsure`"),
+        (check, "which is not a question"),
+    ] {
+        let dir = TestDir::new();
+        let text = format!("[[rule]]\nid = \"scope.digital-element\"\n{kind}{rest}");
+        let file = dir.write("mine.toml", text);
+        let error = with_rules_from(&dir.0).unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                Error::RuleInvalid { path, id, message }
+                    if *path == file
+                        && id == "scope.digital-element"
+                        && message.starts_with("the built-in rule `")
+                        && message.contains(expected)
+            ),
+            "{error}"
+        );
+    }
+    // A mistake in the condition of the user's own rule.
+    let dir = TestDir::new();
+    let condition =
+        "applies_if = { all = [{ question = \"scope.digital-element\", in = [\"maybe\"] }] }\n";
+    let file = dir.write(
+        "mine.toml",
+        format!("[[rule]]\nid = \"own.rule\"\n{check}{condition}{rest}"),
+    );
+    let error = with_rules_from(&dir.0).unwrap_err();
+    assert!(
+        matches!(&error, Error::RuleInvalid { path, id, .. } if *path == file && id == "own.rule"),
+        "{error}"
+    );
+}
+
+#[test]
 fn rejects_more_than_max_sbom_rules() {
     let sbom_rule = |id: &str| {
         format!(

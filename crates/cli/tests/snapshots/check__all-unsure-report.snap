@@ -8,7 +8,7 @@ expression: stdout(&output)
 
 ## Summary
 
-Score: 3 of 30 applicable rules met (10%).
+Score: 3 of 30 applicable rules met (10%). 15 questions about your product are answered "Not sure yet".
 
 ## Gaps
 
@@ -67,7 +67,7 @@ High severity first.
 - Not answered. Question: Is there technical documentation with a general description, design and architecture, vulnerability handling (SBOM, disclosure policy, contact address, secure update distribution), production and monitoring processes, the risk assessment, the basis for the support period, the standards or specifications applied or, where none were applied, the solutions used instead, test reports and a copy of the EU declaration of conformity?
 - What the rule asks: Before placing the product on the market, the manufacturer draws up technical documentation with at least the content of Annex VII and keeps it updated, as appropriate, at least during the support period.
 - Evidence to keep: A documentation index mapped to the points of Annex VII.
-- Notes: Without technical documentation, no EU declaration of conformity can be drawn up, so in practice this blocks placing on the market. Article 33(5): micro and small enterprises may provide the Annex VII elements in a simplified format set by implementing act; no such act was found in the EU Publications Office database on 2026-12-26. Article 31(3): one set of documentation where other EU acts also require it.
+- Notes: Without technical documentation, no EU declaration of conformity can be drawn up, so in practice this blocks placing on the market. Article 33(5): micro and small enterprises may provide the Annex VII elements in a simplified format set by implementing act; no such act was found in the EU Publications Office database on 2026-12-26. Article 31(3): for high-risk AI systems as referred to in Article 12, one set of documentation where other EU acts also require it.
 - See Regulation (EU) 2024/2847: Article 13(12), Article 31(1), Article 31(2), Article 31(3), Article 33(5), Annex VII.
 
 ### Information and instructions for users (Annex II) (`docs.user-information`, high severity)
@@ -83,7 +83,7 @@ High severity first.
 - Not answered. Question: Is there a written procedure (who decides, who is reachable, templates) to send, for any actively exploited vulnerability in the product, an early warning within 24 hours, a notification within 72 hours and a final report within 14 days after a corrective or mitigating measure is available?
 - What the rule asks: From 11 September 2026, a manufacturer that becomes aware of an actively exploited vulnerability in its product notifies it at the same time to the CSIRT designated as coordinator and to ENISA, through the single reporting platform: an early warning without undue delay and in any event within 24 hours, a vulnerability notification without undue delay and in any event within 72 hours, and a final report no later than 14 days after a corrective or mitigating measure is available.
 - Evidence to keep: The vulnerability response procedure. An EU Login account for the person who submits notifications.
-- Notes: The 24-hour and 72-hour deadlines run from the moment the manufacturer becomes aware. The early warning names, where applicable, the Member States where the product is made available. The 72-hour notification and the final report are needed unless the information was already given. Article 3(42): actively exploited means there is reliable evidence that a malicious actor has exploited the vulnerability in a system without the owner's permission. The CSIRT may ask for an intermediate status report (Article 14(6)). Missing the 24-hour deadline is not fined for micro and small enterprises (Article 64(10)(a)); the duty to report remains. The Commission guidance C/2026/6013 (not binding, points 211 to 217) explains when a manufacturer becomes aware, and that a manufacturer that was already aware of the active exploitation before 11 September 2026 does not have to report it retroactively; if it becomes aware of exploitation on or after that date, the duty applies even if the vulnerability was known earlier (point 217; also ENISA FAQ 13, `https://www.enisa.europa.eu/node/19439`).
+- Notes: The 24-hour and 72-hour deadlines run from the moment the manufacturer becomes aware. The early warning names, where applicable, the Member States where the product is made available. The 72-hour notification and the final report are needed unless the information was already given. Article 3(42): actively exploited means there is reliable evidence that a malicious actor has exploited the vulnerability in a system without the owner's permission. The CSIRT may ask for an intermediate status report (Article 14(6)). Missing the 24-hour deadline is not fined for micro and small enterprises (Article 64(10)(a)); the duty to report remains. Article 64 applies from 11 December 2027 (Article 71(2)). The Commission guidance C/2026/6013 (not binding, points 211 to 217) explains when a manufacturer becomes aware, and that a manufacturer that was already aware of the active exploitation before 11 September 2026 does not have to report it retroactively; if it becomes aware of exploitation on or after that date, the duty applies even if the vulnerability was known earlier (point 217; also ENISA FAQ 13, `https://www.enisa.europa.eu/node/19439`).
 - See Regulation (EU) 2024/2847: Article 3(42), Article 14(1), Article 14(2)(a), (b), (c), Article 14(6), Article 69(3), Article 71(2).
 
 ### Report severe incidents (24 hours, 72 hours, one month) (`report.severe-incident`, high severity)
@@ -233,9 +233,9 @@ High severity first.
 
 ## Met
 
-- Support period section is published (`support.period-declared`): found `SECURITY.md`
+- Support period section is published (`support.period-declared`): found `SECURITY.md`; text of the section not checked
 - Vulnerability contact and single point of contact (`vuln.contact`): found `.well-known/security.txt`
-- Coordinated vulnerability disclosure policy (`vuln.cvd-policy`): found `SECURITY.md`
+- Coordinated vulnerability disclosure policy (`vuln.cvd-policy`): found `SECURITY.md`; content not checked
 
 ## Answers about your product (not scored)
 

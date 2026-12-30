@@ -311,6 +311,11 @@ fn warnings(aware: Timestamp, event: Event) -> Vec<String> {
     {
         out.push("The measure was available before you became aware. The final report date is counted from the measure (Article 14(2)(c)); we found no guidance on this case. Submit as soon as possible and ask your CSIRT.".to_owned());
     }
+    if let Event::Incident { notified: Some(n) } = event
+        && n.unix() > aware.plus_hours(72).unix()
+    {
+        out.push("The notification time is more than 72 hours after you became aware (Article 14(4)(b)). Check both times: the final report date is counted from the time you entered (Article 14(4)(c)).".to_owned());
+    }
     out
 }
 
