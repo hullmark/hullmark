@@ -548,15 +548,11 @@ mod tests {
             assert_eq!(shown_name(name), name);
             assert_eq!(shown_version(name), Some(name));
         }
-        // Names of tools for tokens: long, but words without a digit. Joined
-        // here so that secret scanners do not report this file.
-        for (start, words) in [
-            ("glpat", "rotation-tool-for-gitlab"),
-            ("xoxb", "client-library-for-slack"),
-        ] {
-            let name = format!("{start}-{words}");
-            assert_eq!(shown_name(&name), name);
-            assert_eq!(shown_name(&format!("{name}-2")), HIDDEN);
+        // A name of a tool for tokens: long, but words in lowercase.
+        let name = "glpat-rotation-tool-for-gitlab";
+        assert_eq!(shown_name(name), name);
+        for token_like in ["-2", "-X"] {
+            assert_eq!(shown_name(&format!("{name}{token_like}")), HIDDEN);
         }
     }
 

@@ -258,8 +258,8 @@ pub(crate) fn has_version_form(version: &str, ecosystem: &Ecosystem) -> bool {
 
 /// How known access tokens start, in lowercase with `-` for `_`, and how many
 /// characters must follow at least; the last field says whether `-` and `_`
-/// can be among them. Then a digit must be among the first 60, because the name
-/// of a tool can go on with words too. No name or version in the OSV data has
+/// can be among them. Then a digit or a capital must be among the first 60,
+/// because the name of a tool can go on with words too. No name or version in the OSV data has
 /// this form.
 const TOKENS: [(&str, usize, bool); 14] = [
     ("ghp-", 30, false),
@@ -311,8 +311,12 @@ pub(crate) fn token_at(text: &str, start: usize, lowercase: bool) -> bool {
             .count()
     };
     let digit = |n: usize| rest.iter().take(n).any(u8::is_ascii_digit);
-    let digit_in_run =
-        |skip: usize| (rest.iter().skip(skip).take(run(skip, 60, true))).any(u8::is_ascii_digit);
+    // Names of packages are words in lowercase; about one GitLab token in 30
+    // has no digit, but hardly any has neither a digit nor a capital.
+    let random_in_run = |skip: usize| {
+        (rest.iter().skip(skip).take(run(skip, 60, true)))
+            .any(|b| b.is_ascii_digit() || b.is_ascii_uppercase())
+    };
     if starts("akia") || starts("asia") {
         let capitals = (rest.iter().take(20)).all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
         return run(0, 21, false) == 20 && (capitals || (lowercase && digit(20)));
@@ -322,7 +326,7 @@ pub(crate) fn token_at(text: &str, start: usize, lowercase: bool) -> bool {
     }
     TOKENS.iter().any(|(prefix, min, marks)| {
         let n = prefix.len();
-        starts(prefix) && run(n, *min, *marks) == *min && (!marks || digit_in_run(n))
+        starts(prefix) && run(n, *min, *marks) == *min && (!marks || random_in_run(n))
     })
 }
 
