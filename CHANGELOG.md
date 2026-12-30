@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- `SECURITY.md` states the support period: security updates until at least 31 December 2028. The repository has a `.well-known/security.txt`.
 
 ## [0.1.0] - 2026-12-29
 

@@ -4,6 +4,10 @@
 
 We support only the latest released version of Hullmark. Fixes are not backported to older versions.
 
+## Support period
+
+We provide security updates for Hullmark until at least 31 December 2028. They are released as new versions, free of charge.
+
 ## Reporting a vulnerability
 
 Please do not report security issues in public issues, pull requests or discussions.
