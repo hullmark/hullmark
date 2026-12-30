@@ -186,7 +186,12 @@ pub(crate) fn is_published_name(purl: &Purl, ecosystem: &Ecosystem) -> bool {
 /// Whether `version` can be the version of a published package.
 #[cfg(feature = "net")]
 fn is_published_version(version: &str, ecosystem: &Ecosystem) -> bool {
-    version.len() <= MAX_PART_LEN && starts_like_version(version, ecosystem) && is_plain(version)
+    let starts_well = match ecosystem {
+        // `queries` gives versions without a number a reason of their own.
+        Ecosystem::Go => version.starts_with(|c: char| c.is_ascii_alphanumeric()),
+        _ => starts_like_version(version, ecosystem),
+    };
+    version.len() <= MAX_PART_LEN && starts_well && is_plain(version)
 }
 
 /// Whether `version` starts like a published version of `ecosystem`. Where
@@ -204,6 +209,12 @@ pub(crate) fn starts_like_version(version: &str, ecosystem: &Ecosystem) -> bool 
         | Ecosystem::Pub
         | Ecosystem::Hex => is_number(version),
         Ecosystem::SwiftPM => is_tag(),
+        // `go1.22.5`, and `devel` or `(devel)` for a working copy.
+        Ecosystem::Go => {
+            is_tag()
+                || (version.strip_prefix("go")).is_some_and(is_number)
+                || version.trim_start_matches('(').starts_with("devel")
+        }
         // `dev-main` is a branch.
         Ecosystem::Packagist => is_tag() || version.starts_with("dev-"),
         // Maven has a few versions such as `.1` and `-SNAPSHOT`.

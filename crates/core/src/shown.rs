@@ -145,12 +145,11 @@ pub(crate) fn label(name: &str, version: Option<&str>, purl: Option<&Purl>) -> S
 
 /// [`shown_version`] of a component with the package URL `purl`, or `None` if
 /// the start of `version` makes it look like a token (see
-/// [`starts_like_version`]). Placeholders and Go's `(devel)` do not.
+/// [`starts_like_version`]). Placeholders do not.
 pub(crate) fn version_for<'a>(version: &'a str, purl: &Purl) -> Option<&'a str> {
     let ecosystem = Ecosystem::from_purl_type(purl.ty());
     let starts_well = ecosystem.osv_name().is_none()
         || is_unknown_version(version)
-        || ecosystem == Ecosystem::Go
         || starts_like_version(version, &ecosystem);
     shown_version(version).filter(|_| starts_well)
 }
@@ -615,6 +614,12 @@ mod tests {
             ("pkg:npm/lib@UNKNOWN", "pkg:npm/lib@UNKNOWN"),
             ("pkg:pypi/keystone@folsom-1", "pkg:pypi/keystone@folsom-1"),
             ("pkg:golang/std@(devel)", "pkg:golang/std@%28devel%29"),
+            ("pkg:golang/std@go1.22.5", "pkg:golang/std@go1.22.5"),
+            (
+                "pkg:golang/k8s.io/api@v1.0.0",
+                "pkg:golang/k8s.io/api@v1.0.0",
+            ),
+            ("pkg:golang/k8s.io/api@s3cretpw", "pkg:golang/k8s.io/api"),
             ("pkg:github/a/b@feature%2Fsomeone", "pkg:github/a/b"),
             ("pkg:oci/debian@sha256:244fd4%2Fx", "pkg:oci/debian"),
             (

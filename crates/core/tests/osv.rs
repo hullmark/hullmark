@@ -1130,9 +1130,10 @@ fn local_paths_and_addresses_are_never_sent() {
             "pkg:golang/example.com/a@devel",
             "pkg:golang/std@(devel)",
             "pkg:golang/std@devel%20go1.23-abc",
-            "pkg:golang/example.com/a@devel%20%2B1a2b"
+            "pkg:golang/example.com/a@devel%20%2B1a2b",
+            "pkg:golang/example.com/a@master"
         ]),
-        [SkipReason::NoVersion; 4]
+        [SkipReason::NoVersion; 5]
     );
 
     // The rest of the SBOM is still checked, and nothing else is sent.

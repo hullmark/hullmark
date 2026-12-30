@@ -82,8 +82,8 @@ impl Default for Options {
 /// ecosystem, name and version are sent instead of the purl, because OSV
 /// converts the name in a Go purl to lowercase and then misses records with
 /// capitals.
-/// Names and versions that look like a local path or a URL are not sent
-/// ([`SkipReason::NotPublished`]).
+/// Names and versions that no published package has, such as a local path or
+/// a URL, are not sent ([`SkipReason::NotPublished`]).
 ///
 /// The product the SBOM describes (see [`Sbom::is_product`]) and
 /// components that are not looked up (see [`SkipReason`]) are listed in

@@ -183,8 +183,8 @@ pub enum SkipReason {
     /// would treat it as a very old published version.
     LocalPackage,
     /// Its name or version is not one of a published package but, for
-    /// example, a local path or a URL. It is not sent, so that OSV does not
-    /// learn paths, user names or passwords.
+    /// example, a local path, a URL or a token. It is not sent, so that OSV
+    /// does not learn paths, user names or passwords.
     NotPublished,
     /// A Swift package URL without a namespace, as Syft writes it for
     /// packages from a registry. OSV identifies Swift packages by repository.
