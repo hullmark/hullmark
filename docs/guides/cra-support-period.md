@@ -1,50 +1,44 @@
----
-title: "How long must I provide security updates under the CRA?"
-description: "How to choose a support period under the EU Cyber Resilience Act: the five-year minimum, shorter cases, new versions, and what to tell users."
-date: 2026-12-29
----
-
 # How long must I provide security updates? Choosing a support period
 
-This guide helps you prepare. It is not legal advice and not a certification.
+This guide helps you choose how long to provide security updates, and shows where to state the date. It is not legal advice.
 
 ## Short answer
 
 At least five years, and longer if people are expected to use the product for longer. A shorter period is possible only if the product is expected to be in use for less than five years; the period then matches that expected time. If the EU Cyber Resilience Act (CRA) [applies to your product](cra-ios-android-app.md), you set this support period and handle the product's vulnerabilities, including with security updates, until it ends (Article 13(8); Annex I Part II, point 2).
 
-You state the end date at the time of purchase and record in the technical documentation what you based the period on (Article 13(8) and 13(19)). This covers products placed on the market from 11 December 2027, and older ones that are substantially modified from that date (Articles 69(2) and 71(2)). A substantial modification is a change that affects how the product meets the security requirements of Annex I Part I, or that changes its intended purpose (Article 3(30)). Security updates generally are not one (recital 39; Guidance points 104 to 108).
+You state the end date at the time of purchase and record in the technical documentation what you based the period on (Article 13(8) and 13(19)). This covers products placed on the market from 11 December 2027, and older ones that are substantially modified from that date (Articles 69(2) and 71(2)). [What counts as a substantial modification](cra-ios-android-app.md#what-about-apps-i-released-before-december-2027).
 
-Reporting actively exploited vulnerabilities and severe incidents is a separate duty that [already applies](#what-do-i-tell-users).
+Reporting actively exploited vulnerabilities and severe incidents is a separate duty that already applies. See [Early warning within 24 hours](cra-24-hour-early-warning.md).
 
 † marks **our reading**: a conclusion the sources do not state directly.
 
 ## How do I choose the period?
 
-Start with how long people are expected to use the product. Then weigh the factors in Article 13(8), giving each its due weight.
+Start with how long people are expected to use the product. Then look at the other factors in Article 13(8).
 
 - **You must consider** what users reasonably expect, the nature and intended purpose of the product, and relevant EU law on product lifetimes.
-- **You may also consider** the support periods of similar products from other manufacturers and of third-party components that provide core functions, whether the operating environment will still be available, and guidance from the Commission and from ADCO, the group of national market surveillance authorities.
+- **You may also consider** the support periods of similar products from other manufacturers and of third-party components that provide core functions, whether the operating system or platform it runs on will still be available, and guidance from the Commission and from ADCO, the group of national market surveillance authorities.
 
 Five years is a minimum, not a default: operating systems and video editors, for example, are often expected to be used for longer (Guidance point 126; recital 60).
 
-The Commission can also set minimum periods for specific product categories, where market surveillance data suggests that support periods are inadequate (Article 13(8)). On 26 December 2026 we found no such act in the EU Publications Office database or on the Commission's [CRA page](https://digital-strategy.ec.europa.eu/en/factpages/cyber-resilience-act-implementation). Check again before you decide.
+The Commission can also set minimum periods for specific product categories, where market surveillance data suggests that support periods are inadequate (Article 13(8)). We found none on 29 December 2026. Check the Commission's [CRA page](https://digital-strategy.ec.europa.eu/en/factpages/cyber-resilience-act-implementation) before you decide.
 
 ## What does that mean for my product?
 
-| Your case | What is known | Source |
+| Your case | Answer | Source |
 |---|---|---|
 | Ordinary app, no clear end of life | Unless you can show that people will use it for less time, plan for at least five years, and longer if they are likely to use it longer.† | Article 13(8); Guidance point 128 |
 | App for a single event | Can have a short period if people stop using it after the event; document why.† An app that people return to every year does not fit.† The recital's example is a contact tracing app for a pandemic. | Recital 60 |
-| Subscription app | Recital 60 mentions apps that by nature can only be offered by subscription and stop working when it ends. Such an app can have a shorter period if it is also expected to be in use for less than five years. A monthly plan does not by itself mean a one-month period, because many users renew.† If a free part keeps working, the subscription alone does not shorten the period.† | Recital 60; FAQ 4.5.2 |
+| Subscription app | A monthly plan does not by itself mean a one-month period, because many users renew.† A shorter period is possible if the app by nature can only be offered by subscription, stops working when it ends, and is expected to be in use for less than five years. If a free part keeps working, the subscription alone does not shorten the period.† | Recital 60; FAQ 4.5.2 |
 | App your own device needs | The app and the device are one product. The period then follows the expected use of the device.† | Guidance points 25 and 134 |
 | An operating system version loses support | You may weigh this when you set the period. It does not end the period automatically.† | Article 13(8) |
-| Support for an SDK or library ends | You still deal with its vulnerabilities: mitigate, replace the component or write a patch. | FAQ 4.3.7 |
+| Support for an SDK or library ends | You still deal with its vulnerabilities: mitigate, replace the component or write a patch. | FAQ 4.3.1 and 4.3.7 |
 | App taken off sale | The period continues for versions already placed on the market.† | Article 13(8) and 13(9) |
 | Standalone app version released before 11 December 2027 | No support period required unless you substantially modify it from that date. We count from the version's first release.† Reporting still applies. If your device needs the app, the date of each device unit counts instead. | Articles 69(2) and 69(3); Guidance points 13 to 16 and 25 |
 
 ## What do I do during the period?
 
-- **Handle vulnerabilities in the whole product**, including its components (Article 13(8)). Assess the risk and act without delay (Annex I Part II, point 2). Depending on the risk, a mitigation or configuration advice can be enough instead of a patch (FAQ 4.3.1).
+- **Handle vulnerabilities in the whole product**, including its components (Article 13(8)). Assess the risk and act without delay (Annex I Part II, point 2). Depending on the risk, the remedy can take different forms, for example an immediate patch, a workaround that a software update completes later, or advice on how to disable the affected feature (FAQ 4.3.1).
 - **Do not charge for security updates.** The exception is a tailor-made product where you agreed otherwise with a business user (Annex I Part II, point 8).
 - **Send security updates out without delay**, with a message that gives users the relevant information, including what they may need to do (Annex I Part II, point 8).
 - **Separate security updates from feature updates** where technically feasible (Annex I Part II, point 2).
@@ -80,12 +74,14 @@ This example is ours. It counts the period from the first release of a version (
 - [ ] Set the period, and put your reasons in the technical documentation (Articles 13(8) and 31; Annex VII, point 4).
 - [ ] Publish the end date where people get the product, and in the user information.
 - [ ] Decide your version policy: free upgrades, or fixes for older versions.
-- [ ] Plan how to keep old updates available, announce the end of support, and deliver fixes after an app goes off sale.
+- [ ] Decide where old updates stay available for at least 10 years.
+- [ ] Plan how you tell users that support ends.
+- [ ] Plan how you deliver fixes after the app goes off sale.
 - [ ] Reassess the period at each substantial modification.
 
 ## How Hullmark can help
 
-[Hullmark](https://github.com/hullmark/hullmark) is an open-source command-line tool that helps you prepare. It does not choose the period for you. Once you have a date, `hullmark init --support-until 2034-01` drafts a `SECURITY.md`, a `security.txt` and this section for your README:
+[Hullmark](https://github.com/hullmark/hullmark) is an open-source command-line tool that helps you prepare. It does not choose the period for you. Once you have a date, `hullmark init --support-until 2034-01` drafts a `SECURITY.md` and a `security.txt`, and prints this section for you to copy into your README:
 
 ```text
 ## Support period
@@ -109,6 +105,6 @@ There are [binaries for Linux and Windows](../../README.md#install). On macOS, [
 
 ---
 
-Updated on 29 December 2026. Last checked: the Regulation on 29 December 2026, against the version published in the Official Journal; the guidance and the FAQ on 23 December 2026. Commands tested with Hullmark 0.1.0.
+Updated on 30 December 2026. Sources last checked on 29 December 2026. Commands tested with Hullmark 0.1.0.
 
-**Disclaimer:** Hullmark is a tool, not legal advice and not a certification. This guide helps you prepare. It does not say which support period is right for your product. For a decision about a specific product, read the sources or ask a lawyer.
+**Disclaimer:** This guide is not legal advice and not a certification. It does not say which support period is right for your product. For a decision about a specific product, read the sources or ask a lawyer.
