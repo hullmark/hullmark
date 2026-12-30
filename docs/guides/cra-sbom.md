@@ -1,12 +1,6 @@
----
-title: "SBOM for the CRA: what to generate, store and check"
-description: "What the EU Cyber Resilience Act says about an SBOM, how to create one for an app, what it can miss, how long to keep it, and who may ask for it."
-date: 2026-12-29
----
-
 # SBOM for the CRA: what to generate, store and check
 
-This guide helps you prepare. It is not legal advice and not a certification.
+This guide shows how to create, check and store a list of the components in your product (an SBOM). It is not legal advice.
 
 ## Short answer
 
@@ -27,22 +21,22 @@ This applies from 11 December 2027 (Article 71(2)). A product placed on the mark
 | What is it? | A formal record of the components in the software elements of the product, with details and supply chain relationships. | Article 3(39) |
 | How deep? | At the very least the top-level dependencies, the ones you use directly. | Annex I Part II, point 1 |
 | Which format? | Commonly used and machine-readable. The Regulation names no format. | Annex I Part II, point 1 |
-| Can the format still be fixed by law? | Yes, the Commission may specify the format and elements. On 26 December 2026 we found no such act in the EU Publications Office database. | Article 13(24) |
+| Can the format still be fixed by law? | Yes, the Commission may specify the format and elements. On 29 December 2026 we found no such act in the EU Publications Office database. | Article 13(24) |
 | Where does it belong? | In the technical documentation, as part of the description of how you handle vulnerabilities. | Annex VII, point 2(b) |
 | Who can ask for it? | A market surveillance authority, with a reasoned request, if it needs the SBOM to check the requirements of Annex I. Authorities may also request SBOMs for an EU-wide study of dependencies in certain product categories. | Annex VII, point 8; Article 13(25) |
 | Must I publish it? | No. If you decide to give it to users, tell them where to find it. | Recital 77; Annex II, point 9 |
 
-CycloneDX and SPDX are two widely used formats, and we suggest one of them.† Hullmark writes CycloneDX and reads both, as JSON.
+CycloneDX and SPDX are two widely used formats. We suggest one of them. Hullmark writes CycloneDX and reads both, as JSON.
 
 ## What do I generate?
 
-**One SBOM for each released version and platform.** The Regulation does not say this in so many words.† But an Android build and an iOS build contain different libraries, and so do versions 1.4 and 1.5.
+**One SBOM for each released version and platform.**† The Regulation does not say how many you need. But an Android build and an iOS build contain different libraries, and versions 1.4 and 1.5 often do too.
 
 **More than the top level.** The minimum is the dependencies you chose yourself. But you handle vulnerabilities in the whole product, including its components (Article 13(8)), and many of them are in libraries that your libraries bring along. Lock files usually list both.
 
-**Your own backend too**, if the app cannot perform one of its functions without it and you built it or had it built. It is then part of the product (Article 3(1) and 3(2)). That the SBOM should cover it is our reading.†
+**Your own backend too**, if the app cannot perform one of its functions without it and you built it or had it built. It is then part of the product (Article 3(1) and 3(2)). The SBOM should then cover it too.† See [where the backend ends](cra-ios-android-app.md#is-my-own-backend-part-of-the-product).
 
-**What ships, not only what is declared.** Examples of parts that a tool can miss are code you copied into your project, prebuilt binaries, and a runtime such as Electron. Add them by hand or keep a note.
+**What ships, not only what is declared.** Examples of parts that a tool can miss are code you copied into your project, prebuilt binaries, and a runtime such as Electron. Keep a list of them next to the SBOM, with name, version and where each one came from.
 
 ### Create the SBOM
 
@@ -73,7 +67,8 @@ wrote 3 components to android-app.cdx.json
 | iOS with CocoaPods | `Podfile.lock` | The pods are in the SBOM, but `hullmark vulns` cannot check them, because OSV does not cover CocoaPods. Look at the advisories of each pod. |
 | Flutter | `pubspec.lock` | Covers the Dart packages. The `android` and `ios` folders need their own lock files. |
 | npm, Electron | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` | Development dependencies are left out by default. Electron is usually one of them, although it ships with the app. [How to include them](../commands/sbom.md#npm-development-dependencies). |
-| C and C++ with vcpkg | None | Syft lists only the project itself. |
+| C and C++ with vcpkg | None | Syft lists only the project itself, and `hullmark vulns` cannot check vcpkg packages. Add them from the `vcpkg.spdx.json` files that vcpkg writes, and look at the advisories of each project. |
+| Device firmware | Not tested by us | Check whether your build system can create an SBOM, and read it with `hullmark sbom inspect`. |
 
 [What the SBOM may miss](../commands/sbom.md#what-the-sbom-may-miss) has the full list, including .NET, Python, PHP, Ruby and Rust. Tested with Syft 1.57.2.
 
@@ -94,7 +89,7 @@ Ecosystem  Components
 maven               3
 ```
 
-- Compare the components with the dependencies in your build file. Every one that ships should be there. No tool can do this step for you: `Direct dependencies: unknown` means that the SBOM does not say which ones you chose yourself. A Gradle lock file has no such information.
+- Compare the components with the dependencies in your build file. Every one that ships should be there. `Direct dependencies: unknown` means that the SBOM does not say which ones you chose yourself. A Gradle lock file has no such information.
 - Components without a version or a package URL cannot be looked up. Fill the gaps, or check them by hand.
 
 **2. Does it contain known vulnerabilities?** This is the same test project, with old library versions, checked on 29 December 2026:
@@ -116,11 +111,11 @@ Summary: 4 OSV records (aliases not merged) affect 3 of 3 checked components: 0 
 ```
 
 - Read the summary line. "3 of 3 checked" is what you want. Components that were not checked are listed with the reason.
-- A match does not mean that your product is exploitable. That is your assessment to make. Products are to be made available without known exploitable vulnerabilities (Annex I Part I, point 2(a)).
-- If a library has a flaw, also report it to its maintainer (Article 13(6)).
+- A match does not mean that your product is exploitable; you have to assess that. If it is, update the library to a version in `Fixed in`. If it is not, write down why. On the basis of the risk assessment and where applicable, products are to be made available without known exploitable vulnerabilities (Annex I Part I, point 2(a)). The guidance regards a vulnerability as known when it is listed in relevant public databases (point 233).
+- If you find a vulnerability in a library, address it in your product and report it to whoever makes or maintains the library (Article 13(6)). The guidance says you do not have to report it if you can confirm that they already know about it (point 223), for example from a published advisory.†
 - `vulns` sends the names and versions of the components to OSV. See [what leaves your machine](../privacy.md).
 
-**3. Repeat it.** New vulnerabilities appear in old versions. Run `hullmark vulns` regularly on the stored SBOM of every version you support. You do not need to build the app again. [Using Hullmark in CI](../ci.md) shows how to do this in a pipeline.
+**3. Repeat it.** New vulnerabilities are found in old versions too. Run `hullmark vulns` on the stored SBOM of every version you support, for example once a week: `hullmark vulns my-app-android-1.4.0.cdx.json`. You do not need to build the app again. [Using Hullmark in CI](../ci.md) has a weekly job for the current version.
 
 ## How do I store it?
 
@@ -149,10 +144,10 @@ Summary: 4 OSV records (aliases not merged) affect 3 of 3 checked components: 0 
 ## Sources
 
 - **CRA:** [Regulation (EU) 2024/2847](https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng), the legal text: Articles 3, 13, 31, 69 and 71, Annexes I, II and VII, recital 77.
-- **Syft:** behaviour tested with version 1.57.2; see [`hullmark sbom`](../commands/sbom.md).
+- **Guidance:** [Commission guidance C/2026/6013](https://data.europa.eu/eli/C/2026/6013/oj). Not legally binding.
 
 ---
 
-Updated on 29 December 2026. Last checked: the Regulation on 29 December 2026, against the version published in the Official Journal. Commands tested with Hullmark 0.1.0.
+Updated on 30 December 2026. Sources last checked on 29 December 2026. Commands tested with Hullmark 0.1.0.
 
-**Disclaimer:** Hullmark is a tool, not legal advice and not a certification. This guide helps you prepare. It does not say whether the CRA applies to your product or whether your SBOM is sufficient. For a decision about a specific product, read the sources or ask a lawyer.
+**Disclaimer:** This guide is not legal advice and not a certification. It does not say whether the CRA applies to your product or whether your SBOM is sufficient. For a decision about a specific product, read the sources or ask a lawyer.
