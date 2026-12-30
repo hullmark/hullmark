@@ -878,12 +878,48 @@ fn check_document(doc: &str, format: &str, results: &str) -> (Output, Vec<String
     };
     let settings = resolve(&cli.global, &Config::default()).unwrap();
     let (sbom, warnings) = load(vulns, &settings).unwrap();
+    (
+        check_with(&sbom, &warnings, vulns, &settings, results),
+        warnings,
+    )
+}
+
+fn check_with(
+    sbom: &Sbom,
+    warnings: &[String],
+    args: &VulnsArgs,
+    settings: &Settings,
+    results: &str,
+) -> Output {
     let fake = Fake::new();
     let batch = format!(r#"{{"results":[{results}]}}"#).into_bytes();
     (fake.replies.lock().unwrap()).insert(QUERYBATCH_URL.to_owned(), (200, batch));
     let client = Client::with_transport(Box::new(fake), settings.offline).with_sleep(|_| {});
-    let output = check(&client, &sbom, &warnings, vulns, &settings).unwrap();
-    (output, warnings)
+    check(&client, sbom, warnings, args, settings).unwrap()
+}
+
+/// Like [`check_document`] with `--format table`, for the SBOM `doc` that Syft
+/// made for a directory with `files`.
+#[allow(clippy::panic)] // test helper
+fn check_directory(files: &[(&str, &str)], doc: &str, results: &str) -> (Output, Vec<String>) {
+    let dir = TempDir::new();
+    for (path, content) in files {
+        let path = dir.0.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    let argv = ["hullmark", "vulns", "--fail-on", "medium", "x"];
+    let cli = Cli::try_parse_from(argv).unwrap();
+    let Command::Vulns(vulns) = &cli.command else {
+        panic!("not vulns");
+    };
+    let settings = resolve(&cli.global, &Config::default()).unwrap();
+    let (mut sbom, _) = Sbom::from_json_bytes(doc.as_bytes()).unwrap();
+    let warnings = gaps::mark_and_report(Some(&dir.0), &mut sbom, false);
+    (
+        check_with(&sbom, &warnings, vulns, &settings, results),
+        warnings,
+    )
 }
 
 /// An SBOM as Syft writes it for a directory.
@@ -1012,6 +1048,17 @@ fn missing_dart_dependencies_are_a_warning_next_to_other_packages() {
         assert!(warnings[0].starts_with(warning), "{warnings:?}");
         assert!(!out.stdout.contains("No known vulnerabilities"), "{doc}");
     }
+    // A local package was checked as well, so it is not the only one.
+    let ui_kit = dart("ui_kit", "1.0.0", "/packages/ui_kit/pubspec.yaml");
+    let doc = directory(&[app.clone(), ui_kit, tray_app()]);
+    for format in ["table", "markdown"] {
+        let (out, _) = check_document(&doc, format, "{},{}");
+        assert!(
+            (out.stdout).contains("Only one of them is not a local package."),
+            "{}",
+            out.stdout
+        );
+    }
     let doc = directory(&[app.clone(), tray_app(), lodash.clone()]);
     let (_, warnings) = check_document(&doc, "table", "{},{}");
     assert!(warnings[0].starts_with(warning), "{warnings:?}");
@@ -1021,6 +1068,104 @@ fn missing_dart_dependencies_are_a_warning_next_to_other_packages() {
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(exit(&out), Exit::Ok);
     assert!(out.stdout.contains("No known vulnerabilities"));
+}
+
+/// Syft lists the packages of an npm workspace like dependencies and leaves
+/// out the development dependencies.
+#[test]
+fn npm_packages_of_the_directory_are_no_dependencies() {
+    let files = [
+        (
+            "package.json",
+            r#"{"name":"root","workspaces":["packages/*"],"devDependencies":{"vite":"5"}}"#,
+        ),
+        ("package-lock.json", "{}"),
+        ("packages/a/package.json", r#"{"name":"@ws/a"}"#),
+    ];
+    let root = from_purl("root", "pkg:npm/root@1.0.0");
+    let member = from_purl("@ws/a", "pkg:npm/%40ws/a@1.0.0");
+    let lodash = from_purl("lodash", "pkg:npm/lodash@4.17.20");
+    let warning = "the SBOM lists npm packages from this directory, but no dependencies.";
+    let own = [root.clone(), member.clone()];
+    let (out, warnings) = check_directory(&files, &directory(&own), "{},{}");
+    assert!(matches!(out.exit, Err(CliError::NothingChecked)));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with(warning), "{warnings:?}");
+    assert!(!out.stdout.contains("No known vulnerabilities"));
+    assert!(
+        out.stdout
+            .contains("None of their dependencies was checked.")
+    );
+    // The project alone, too.
+    let (out, warnings) = check_directory(&files[..2], &directory(&own[..1]), "{}");
+    assert!(matches!(out.exit, Err(CliError::NothingChecked)));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    // They are looked up: one can be a copy of a published package.
+    let found = r#"{"vulns":[{"id":"GHSA-35jh-r3h4-6jhm"}]}"#;
+    let (out, _) = check_directory(&files, &directory(&own), &format!("{found},{{}}"));
+    assert_eq!(exit(&out), Exit::Findings);
+    // With a dependency, nothing changes.
+    let doc = directory(&[root, member, lodash]);
+    let (out, warnings) = check_directory(&files, &doc, "{},{},{}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(exit(&out), Exit::Ok);
+    assert!(out.stdout.contains("No known vulnerabilities"));
+    // Next to a Dart project.
+    let doc = directory(&[own[0].clone(), dart("app", "1.0.0", "/pubspec.yaml")]);
+    let (out, warnings) = check_directory(&files, &doc, "{}");
+    assert!(matches!(out.exit, Err(CliError::NothingChecked)));
+    assert!(warnings[0].starts_with(warning), "{warnings:?}");
+    assert!(warnings[1].starts_with("the SBOM lists a Dart or Flutter project, but no"));
+}
+
+/// Syft finds the Go standard library only in compiled programs.
+#[test]
+fn a_missing_go_standard_library_is_a_warning() {
+    let errors = from_purl("errors", "pkg:golang/github.com/pkg/errors@v0.9.1");
+    let pflag = from_purl("pflag", "pkg:golang/github.com/spf13/pflag@v1.0.5");
+    let doc = directory(&[errors.clone(), pflag.clone()]);
+    let warning =
+        "the SBOM lists Go modules, but not the Go standard library, so it was not checked";
+    let (out, warnings) = check_document(&doc, "markdown", "{},{}");
+    assert_eq!(exit(&out), Exit::Ok);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with(warning), "{warnings:?}");
+    assert!(out.stdout.contains("the Go standard library, so it"));
+    // Once for a directory.
+    let (_, warnings) = check_directory(&[("go.mod", "module a")], &doc, "{},{}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("the SBOM lacks the Go standard library, which go.mod uses"));
+    // As Syft writes it.
+    let std = r#"{"type":"library","name":"stdlib","version":"go1.27.3","purl":"pkg:golang/stdlib@1.27.3"}"#;
+    let doc = directory(&[errors, pflag, std.to_owned()]);
+    let (_, warnings) = check_document(&doc, "table", "{},{},{}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// The warning about the missing lock file says it all.
+#[test]
+fn a_dart_project_without_a_lock_file_gives_one_warning() {
+    let pubspec = "name: app\ndependencies:\n  http: ^1.0.0\n";
+    let files = [("pubspec.yaml", pubspec)];
+    let app = dart("app", "1.0.0", "/pubspec.yaml");
+    let ui_kit = dart("ui_kit", "1.0.0", "/packages/ui_kit/pubspec.yaml");
+    let doc = directory(&[app.clone(), ui_kit]);
+    let (out, warnings) = check_directory(&files, &doc, "{}");
+    assert!(matches!(out.exit, Err(CliError::NothingChecked)));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("the SBOM lacks Dart dependencies of pubspec.yaml"));
+    // A project that names no dependencies has no such warning.
+    let (_, warnings) = check_directory(&[("pubspec.yaml", "name: app\n")], &doc, "{}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("the SBOM lists only Dart or Flutter projects"));
+    // The other package may be a project without its dependencies, too.
+    let (_, warnings) = check_directory(&files, &directory(&[app, tray_app()]), "{}");
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(
+        warnings[1].starts_with(
+            "the SBOM lists only one package that is not from the scanned directory ("
+        )
+    );
 }
 
 /// The only package can be a real one, so it is checked, but not called clean.

@@ -548,7 +548,7 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
         }
         ProblemKind::OtherXml => "XML, but not a CycloneDX SBOM".to_owned(),
         ProblemKind::NoComponents => {
-            "lists no components other than the product and GitHub Actions; create it from the directory that has the product's lockfiles"
+            "lists no components other than the product, local Dart packages and GitHub Actions; create it from the directory that has the product's lockfiles"
                 .to_owned()
         }
         ProblemKind::NotUtf8 => "not UTF-8".to_owned(),

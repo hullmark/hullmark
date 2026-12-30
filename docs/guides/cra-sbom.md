@@ -67,8 +67,9 @@ wrote 3 components to android-app.cdx.json
 | iOS with CocoaPods | `Podfile.lock` | The pods are in the SBOM, but `hullmark vulns` cannot check them, because OSV does not cover CocoaPods. Look at the advisories of each pod. |
 | Flutter | `pubspec.lock` | Covers the Dart packages. The `android` and `ios` folders need their own lock files. |
 | npm, Electron | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` | Development dependencies are left out by default. Electron is usually one of them, although it ships with the app. [How to include them](../commands/sbom.md#npm-development-dependencies). |
-| C and C++ with vcpkg | None | Syft lists only the project itself, and `hullmark vulns` cannot check vcpkg packages. Add them from the `vcpkg.spdx.json` files that vcpkg writes, and look at the advisories of each project. |
-| Device firmware | Not tested by us | Check whether your build system can create an SBOM, and read it with `hullmark sbom inspect`. |
+| C and C++ with vcpkg | None | Syft lists only the project itself, and `hullmark vulns` cannot check vcpkg packages. Add them from the `vcpkg.spdx.json` files that vcpkg writes, and look at the advisories of each library. |
+| Go | `go.mod` | The Go standard library is missing unless the directory contains the compiled program. [How to include it](../commands/sbom.md#go-standard-library). |
+| Device firmware (PlatformIO, ESP-IDF) | None | Syft does not list these libraries, and `hullmark vulns` cannot check them. [Add them by hand](../commands/sbom.md#packages-that-vulns-does-not-check), and look at the advisories of each library. For other build systems, check whether they can create an SBOM. |
 
 [What the SBOM may miss](../commands/sbom.md#what-the-sbom-may-miss) has the full list, including .NET, Python, PHP, Ruby and Rust. Tested with Syft 1.57.2.
 

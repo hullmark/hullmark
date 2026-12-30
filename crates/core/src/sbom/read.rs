@@ -783,6 +783,9 @@ impl Builder {
                 && let Some(purl_version) = purl.version()
                 && !purl.same_version(&version)
                 && !super::is_unknown_version(&version)
+                // Syft writes `go1.22.5` for the Go standard library.
+                && !(purl.ty() == "golang"
+                    && (version.strip_prefix("go")).is_some_and(|v| purl.same_version(v)))
             {
                 let shown = (shown_version(&version), shown_version(purl_version));
                 self.warn(match shown {
@@ -825,7 +828,7 @@ impl Builder {
             ));
         }
         let fits = match raw.origin {
-            Origin::Other => false,
+            Origin::Other | Origin::NpmPackage => false,
             Origin::Project | Origin::DartPackage => {
                 self.of_directory && component.ecosystem == Ecosystem::Pub
             }

@@ -33,7 +33,7 @@ An SBOM from `sbom generate` lists what Syft finds in the files of the directory
 
 ### Projects without a lock file
 
-For most package managers, Syft reads lock files only. `sbom generate`, and `vulns` with a directory, warn about projects that have dependencies but no lock file that Syft reads. Gradle builds and Podfiles always count as having dependencies, and so do manifests that cannot be read. There is one warning per package manager, and one for [Electron](#npm-development-dependencies), with one project as an example. Warnings go to standard error, also with `--quiet`, and do not change the exit code:
+For most package managers, Syft reads lock files only. `sbom generate`, and `vulns` with a directory, warn about projects that have dependencies but no lock file that Syft reads. Gradle builds and Podfiles always count as having dependencies, and so do manifests that cannot be read. There is one warning per package manager (two for NuGet if there is a `packages.config` as well), one for [Electron](#npm-development-dependencies) and one for the [Go standard library](#go-standard-library), with one project as an example. Warnings go to standard error, also with `--quiet`, and do not change the exit code:
 
 ```console
 $ hullmark sbom generate android-app -o sbom.cdx.json
@@ -48,25 +48,42 @@ wrote 1 component to sbom.cdx.json
 | Swift packages: `Package.swift`, Xcode projects | `Package.resolved` |
 | Dart and Flutter: `pubspec.yaml` | `pubspec.lock` |
 | npm, Yarn, pnpm, Bun: `package.json` | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `deno.lock`; not `npm-shrinkwrap.json` or `bun.lockb` |
-| .NET: `*.csproj`, `*.fsproj`, `*.vbproj` with `PackageReference` | `packages.lock.json`, or `*.deps.json` in the build output |
-| Python: `pyproject.toml`, `Pipfile`, `*requirements*.txt` without exact versions, `requirements/*.txt` | `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `*requirements*.txt` (only entries with an exact version, `==`), or a `.venv` or `venv` with installed packages |
+| .NET: `*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Build.props`, `Directory.Build.targets` with `PackageReference`; `packages.config` | `packages.lock.json`, or `*.deps.json` in the build output |
+| Python: `pyproject.toml`, `Pipfile`, `pylock.toml`, `*requirements*.in`, `*requirements*.txt` without exact versions, `requirements/*.txt` | `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `*requirements*.txt` (only entries with an exact version, `==`), or a `.venv` or `venv` with installed packages |
 | Composer: `composer.json` | `composer.lock` |
 | Bundler: `Gemfile` | `Gemfile.lock` |
 | Cargo: `Cargo.toml` | `Cargo.lock` |
-| vcpkg: `vcpkg.json` | none: Syft lists only the project itself, and Hullmark does not look up vcpkg packages in OSV yet |
+| vcpkg: `vcpkg.json` | none: Syft lists only the project itself |
+| Conan: `conanfile.py` with `requires` | `conan.lock`. Syft also reads `conanfile.txt` |
+| PlatformIO: `platformio.ini` with `lib_deps`, `platform` or `framework` | none |
+| ESP-IDF: `idf_component.yml` with dependencies, `dependencies.lock` | none |
+| Unity: `Packages/manifest.json` | none |
+
+`vulns` does not check CocoaPods, vcpkg, Conan, PlatformIO, ESP-IDF and Unity packages, even if the SBOM lists them: see [Packages that `vulns` does not check](#packages-that-vulns-does-not-check).
 
 No warning does not mean that the SBOM is complete:
 
-- Only the files in the table are looked at. There is no warning for `setup.py`, `setup.cfg`, `packages.config`, `PackageReference` in `Directory.Build.props`, `gems.rb` or Carthage. For Maven, Syft reads `pom.xml`, which names only direct dependencies.
+- Only the files in the table are looked at. There is no warning for CMake (`FetchContent`), Zephyr (`west.yml`), Arduino libraries (`library.properties`), an ESP-IDF project without `idf_component.yml`, `setup.py`, `setup.cfg`, `gems.rb` or Carthage. For Maven, Syft reads `pom.xml`, which names only direct dependencies.
 - The content of most lock files is not checked: an empty, damaged or outdated one goes unnoticed. For Swift, every package must be pinned by name; for requirements files and Gradle, see the next two points. A virtual environment (`.venv`, `venv`) can be outdated as well: it counts as soon as any package is installed in it.
 - One exact version is enough for a requirements file, although Syft skips its other entries. Exact means a single `name==version`: entries such as `name>=1,==1.5`, `name==1.*` and `name==$VERSION` do not count. A requirements file without exact versions gets no warning if it contains a line of plain text. Files with `dev`, `docs`, `lint` or `test` as a word in the name do not count as lock files. Syft does not follow `-r`, and it reads an included file only if its name contains `requirements`.
+- A NuGet lock file counts only for the project in its directory, and `*.deps.json` for the innermost project around it. `Directory.Build.props` and `Directory.Build.targets` give a warning unless every project below them has one.
 - One `gradle.lockfile` with libraries of the app is enough for a whole Gradle build (a directory with a settings file). If only some of its app modules are locked, there is no warning about the others.
 - A package in a directory below a workspace root counts as part of the workspace, even if the workspace does not list it. A local Dart package is covered by any `pubspec.lock` that lists its directory.
 - `vulns` with an SBOM file knows less than with a directory: it warns about a Dart or Flutter project only if the SBOM has no package from any `pubspec.lock`. If one of two apps has a lock file, it says nothing about the other one.
-- Directories such as `.git`, `node_modules`, `vendor`, `Pods`, `build`, `dist` and `target` are not searched, and symbolic links are not followed. Only a lock file may be a link: a relative one that points directly to a file in the scanned directory.
+- Directories such as `.git`, `node_modules`, `vendor`, `Pods`, `.pio`, `managed_components`, `PackageCache`, `build`, `dist` and `target` are not searched, and symbolic links are not followed. Only a lock file may be a link: a relative one that points directly to a file in the scanned directory.
 - The search ends at 24 levels of directories, 200000 entries, 64 MiB of paths or 256 MiB read. A warning says so if a limit is reached or a directory cannot be read.
 
 The search does not take Syft's `exclude` setting into account, so it can warn about a project that you left out on purpose.
+
+### Packages that `vulns` does not check
+
+Hullmark checks almost nothing of a product in C or C++. Syft lists only what a few package managers name, and `vulns` does not look up the package URL types that such components have (`generic`, `conan`, `vcpkg`) or components without a package URL, such as those that only have a CPE. `vulns` lists them as not checked. The same is true for the packages of PlatformIO, ESP-IDF, Unity and CocoaPods.
+
+For these, add each library with its version to the `components` of the SBOM by hand, for example as `{"type": "library", "name": "ArduinoJson", "version": "6.21.3"}`, so that the SBOM is complete and the report names them as not checked. Then follow the security advisories of each library. The warnings for a directory stay, because Hullmark creates its SBOM anew; check the SBOM file instead.
+
+### Copies of libraries
+
+Syft finds a library by a lock file or a package manifest. A copy of the source code without one, such as `lib/jquery-1.12.4.min.js` or `lib/PHPMailer/` in a WordPress plugin, or `lib/mbedtls/` in firmware, is not in the SBOM and gives no warning. A `composer.json` in the copy does not help: Syft reads only `composer.lock`. Install such libraries with a package manager that has a lock file, or add them to the SBOM by hand. With a package URL, such as `pkg:npm/jquery@1.12.4` or `pkg:composer/phpmailer/phpmailer@5.2.0`, `vulns` checks them.
 
 ### Gradle and Android
 
@@ -102,6 +119,16 @@ Syft does not read `build.gradle`, version catalogs (`libs.versions.toml`) or `v
   hullmark vulns build/reports/cyclonedx/bom.json
   ```
 
+### Go standard library
+
+Every Go program contains the Go standard library, which has known vulnerabilities of its own. Syft does not list it for a `go.mod`: the version there is only the lowest one that can build the module. It takes the real version from a compiled program. If the directory has a `go.mod` and the SBOM lacks the standard library, there is a warning, also with `--quiet`:
+
+```text
+warning: the SBOM lacks the Go standard library, which go.mod uses, so `hullmark vulns` cannot check it: Syft finds its version only in a compiled program. Build the program as you release it, and run this again with the program in the directory.
+```
+
+The SBOM then lists the modules in the program too, so many of them appear twice. If you do not want that, scan a directory that contains only the program. One program with the standard library is enough to end the warning, even if other programs are built with another Go version.
+
 ### Python requirements files
 
 A `requirements.txt` written by hand usually names only the packages that you use directly. Syft lists what the file names and nothing else, so the packages that those need in turn are missing from the SBOM, without a warning. Files written by `pip freeze` or `pip-compile` name them all. Use such a file, or a lock file from the table above.
@@ -110,7 +137,7 @@ A `requirements.txt` written by hand usually names only the packages that you us
 
 Syft leaves out npm development dependencies (`devDependencies` and what only they need) by default. If you use a bundler, code from them can still end up in your product. When the SBOM contains npm packages, or the directory an npm, Yarn, pnpm or Bun lock file, a note says so, unless `--quiet` is given. With only one such lock file, the note is also left out if the SBOM lists every declared development dependency, as with pnpm, or if the warning below is shown.
 
-Electron is usually declared as a development dependency, but the app ships with it, including Chromium and Node.js. If a `package.json` with a lock file names `electron` or `electron-nightly` and the SBOM lacks it, there is a warning, also with `--quiet`:
+Electron is usually declared as a development dependency, but the app ships with it, including Chromium and Node.js. If a `package.json` with a lock file names `electron` or `electron-nightly`, also in an alias such as `npm:electron-nightly@22.0.0`, and the SBOM lacks it, there is a warning, also with `--quiet`:
 
 ```text
 warning: the SBOM lacks Electron, which package.json uses, so `hullmark vulns` cannot check it: it ships with the app, but Syft leaves out npm development dependencies by default. Set the environment variable SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true and run this again. If it is still missing, update the lock file.
@@ -128,7 +155,7 @@ Set the variable below to `true` to include development dependencies, or to `fal
 SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true hullmark sbom generate . -o sbom.cdx.json
 ```
 
-Without the variable, the SBOM of npm workspaces that have only development dependencies lists nothing but your own packages. Syft does not mark them, so `vulns` checks them like dependencies and can report no vulnerabilities although no dependency was checked; only the note points to this.
+Without the variable, the SBOM of an npm project or workspace that has only development dependencies lists nothing but your own packages. [`vulns`](vulns.md#output) with the directory recognises them by their `package.json` and warns that no dependency was checked. With an SBOM file it cannot tell them from dependencies.
 
 With Yarn workspaces, always set it to `true`. Without it, Syft 1.57 can also leave out packages needed at run time, for example when a development tool of the root package needs them too. In our test with a large Yarn monorepo, about 200 of 3,200 run-time packages were missing and the result varied between runs; with the variable, none of them were missing.
 

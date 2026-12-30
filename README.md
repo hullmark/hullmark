@@ -39,6 +39,7 @@ log4j-core        2.14.1   GHSA-jfh8-c2jp-5v3q  CVE-2021-44228  critical 10.0   
 
 - **Not legal advice and not a certification.** Hullmark supports self-assessment. It does not decide whether the CRA applies to you or whether your product meets it.
 - **Only need a vulnerability scanner?** [Other tools](#when-to-use-another-tool) cover more, including container images.
+- **C and C++, firmware:** `vulns` checks almost nothing yet; see [what is missing](https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md#packages-that-vulns-does-not-check).
 - **Privacy:** no account, no telemetry. `vulns` sends package names and versions to OSV; see [What leaves your machine](#what-leaves-your-machine).
 - **Status:** early development. Commands, options and output can change before version 1.0; [what stays stable](https://github.com/hullmark/hullmark/blob/main/docs/stability.md) lists what scripts can rely on in 0.1.x.
 - **Systems:** binaries for Linux and Windows. On macOS, [build from source](#build-from-source).
@@ -160,6 +161,8 @@ These open-source tools do more than Hullmark in their own area. The description
 | [Dependency-Track](https://github.com/DependencyTrack/dependency-track) | Run a server where an organisation collects the SBOMs of its products and monitors them for new vulnerabilities. |
 
 As a vulnerability scanner, Hullmark does less: it does not scan container images, check Linux distribution packages or compute CVSS v4 scores. On our six [test projects](https://github.com/hullmark/hullmark/tree/main/tests/golden) it found the same vulnerability IDs as OSV-Scanner (compared on 9 December 2026). What it adds is the checklist, the policy drafts and the deadline calculator.
+
+For products in C or C++, `vulns` checks almost nothing yet: it does not look up Conan, vcpkg, PlatformIO, ESP-IDF or `pkg:generic` components, and lists those in the SBOM as not checked.
 
 ## Roadmap
 

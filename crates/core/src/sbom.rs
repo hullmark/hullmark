@@ -22,6 +22,8 @@ pub use read::{
 };
 pub use summary::{EcosystemCount, Examples, SUMMARY_EXAMPLES, SUMMARY_SCHEMA_VERSION, Summary};
 
+use std::collections::BTreeSet;
+
 use crate::purl::Purl;
 
 /// A software bill of materials reduced to what Hullmark needs.
@@ -144,11 +146,46 @@ impl Sbom {
     }
 
     /// Whether `component` can be a dependency of the product: not the product
-    /// itself, a Dart package that only its own `pubspec.yaml` names, or a
-    /// step of the build.
+    /// itself, a package of the scanned directory ([`Origin::DartPackage`],
+    /// [`Origin::NpmPackage`]), or a step of the build.
     pub fn may_be_dependency(&self, component: &Component) -> bool {
         !self.is_product(component)
-            && !matches!(component.origin, Origin::DartPackage | Origin::CiStep)
+            && !matches!(
+                component.origin,
+                Origin::DartPackage | Origin::NpmPackage | Origin::CiStep
+            )
+    }
+
+    /// Marks the npm components with one of `names` as packages of the
+    /// scanned directory ([`Origin::NpmPackage`]). Syft lists them like
+    /// dependencies; [`crate::manifests::Search::npm_own`] has their names.
+    pub fn mark_npm_packages(&mut self, names: &BTreeSet<String>) {
+        for component in &mut self.components {
+            let purl = component.purl.as_ref().filter(|purl| purl.ty() == "npm");
+            if component.origin == Origin::Other
+                && purl.is_some_and(|purl| names.contains(&purl.full_name()))
+            {
+                component.origin = Origin::NpmPackage;
+            }
+        }
+    }
+
+    /// Whether the SBOM lists npm packages of the scanned directory
+    /// ([`Origin::NpmPackage`]) but nothing that can be a dependency.
+    pub fn lists_only_npm_packages_of_its_own(&self) -> bool {
+        (self.components.iter()).any(|c| c.origin == Origin::NpmPackage)
+            && !(self.components.iter()).any(|c| self.may_be_dependency(c))
+    }
+
+    /// Whether the SBOM lists the Go standard library, which some tools call
+    /// `std`. Syft finds it only in compiled programs, not in a `go.mod`.
+    pub fn lists_go_standard_library(&self) -> bool {
+        (self.components.iter()).any(|c| {
+            c.ecosystem == Ecosystem::Go
+                && (c.purl.as_ref()).is_some_and(|purl| {
+                    purl.namespace().is_none() && matches!(purl.name(), "std" | "stdlib")
+                })
+        })
     }
 
     /// Whether the SBOM lists Dart projects but no package from a
@@ -163,11 +200,19 @@ impl Sbom {
     /// dependency ([`Sbom::may_be_dependency`]), without telling whether it is
     /// one or a project of its own: Syft lists an npm project itself like its
     /// dependencies, for example. Dart projects are marked ([`Origin`]), so
-    /// any other Dart package is a dependency.
+    /// any other Dart package is a dependency. So is any other npm package
+    /// after [`Sbom::mark_npm_packages`] has marked one. Syft never lists the
+    /// project of a `Podfile`, and only the project of a `vcpkg.json`, which
+    /// has no lock file to look for.
     pub fn may_list_only_the_product(&self) -> bool {
         let mut packages = (self.components.iter()).filter(|c| self.may_be_dependency(c));
         let only = packages.next().filter(|_| packages.next().is_none());
-        self.of_directory && only.is_some_and(|c| c.purl.is_some() && c.ecosystem != Ecosystem::Pub)
+        let is_told_apart = |c: &Component| match c.ecosystem {
+            Ecosystem::Pub | Ecosystem::CocoaPods => true,
+            Ecosystem::Npm => (self.components.iter()).any(|c| c.origin == Origin::NpmPackage),
+            _ => c.purl.as_ref().is_some_and(|purl| purl.ty() == "vcpkg"),
+        };
+        self.of_directory && only.is_some_and(|c| c.purl.is_some() && !is_told_apart(c))
     }
 
     /// Sorts components, and the licenses and hashes of each component,
@@ -221,7 +266,7 @@ pub struct Component {
 
 /// Where Syft found a component, if that shows that it is no dependency of
 /// the product. Taken from the CycloneDX `properties` and the SPDX
-/// `sourceInfo` that Syft writes.
+/// `sourceInfo` that Syft writes, except [`Origin::NpmPackage`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
     /// Anywhere else, or another tool made the SBOM.
@@ -234,6 +279,11 @@ pub enum Origin {
     /// copy of a published one, so it is looked up. It says nothing about
     /// dependencies: Syft lists those of a `pubspec.lock` with another type.
     DartPackage,
+    /// An npm package with a `package.json` in the scanned directory: the
+    /// project itself, a package of its workspace, or a copy of a published
+    /// one, so it is looked up. Set by [`Sbom::mark_npm_packages`]: Syft does
+    /// not tell it from a dependency.
+    NpmPackage,
     /// A GitHub Actions workflow or a composite action: a step of the build.
     CiStep,
 }
@@ -259,10 +309,7 @@ impl Component {
     /// (for example `@angular/core` for npm, `org.slf4j/slf4j-api` for
     /// Maven).
     pub fn from_purl(purl: Purl) -> Self {
-        let name = match purl.namespace() {
-            Some(namespace) => format!("{namespace}/{}", purl.name()),
-            None => purl.name().to_owned(),
-        };
+        let name = purl.full_name();
         Self {
             version: purl.version().map(str::to_owned),
             ecosystem: Ecosystem::from_purl_type(purl.ty()),
