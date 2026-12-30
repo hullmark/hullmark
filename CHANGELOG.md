@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `vulns` no longer sends OSV a version that cannot be one of a published package because of how it starts, such as a token in `pkg:npm/lib@ghp_...`. Versions must start with a digit for npm, Cargo, NuGet, RubyGems, Pub and Hex, with a digit or `v` and a digit for Swift, and for Composer also with `dev-`. Such components are listed as not checked, and the table, Markdown, SARIF and warnings leave out the version.
 - More forms of paths, passwords and tokens in the names of an SBOM are left out of tables, Markdown, SARIF and warnings: after `&`, `,`, `[`, `<` or a quote, after `./` (`./Users/name/lib`), `user:password@1.0`, and a token between `/` and a host (`lib/token@host/path`). Without a package URL, a name such as `junit:junit@4.13.2` is now shown as `junit`, because it has the form of a user name and password.
+- `vulns --offline` uses the newest answer of OSV if OSV rejected a package URL that it had accepted before: the package is listed as not checked, as in the online run, instead of being checked with the older answer.
 
 ## [0.1.0] - 2026-12-29
 

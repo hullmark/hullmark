@@ -357,7 +357,8 @@ enum Batch {
 ///
 /// The cache holds only usable answers. A rejection is kept as a note, for
 /// offline mode only: without it, the shorter request that follows could
-/// not be found there.
+/// not be found there. OSV can reject a package URL that it accepted before,
+/// or accept it again, so offline mode takes the newer of answer and note.
 fn send_batch(
     client: &Client,
     queries: &[(&Query, Option<String>)],
@@ -377,8 +378,27 @@ fn send_batch(
         Ok(Checked::Store(Batch::Results(results)))
     });
     let cache = client.cache();
+    // The rejected query in the note, if there is a usable one, and its age.
+    let noted = || {
+        let cache = cache?;
+        let (body, age) = cache.load_note(&note, 64).ok()??;
+        let origin = Origin::Cache {
+            age,
+            expired: age >= cache.ttl(),
+            source: cache.location().source(),
+        };
+        Some((rejected_index(&body, queries.len())?, age, origin))
+    };
     match answer {
         Ok((batch, fetched)) => {
+            if client.is_offline()
+                && let Origin::Cache { age, .. } = fetched.origin
+                && let Some((index, noted_age, origin)) = noted()
+                && noted_age < age
+            {
+                notes.cache(origin, None);
+                return Ok(Batch::Rejected(index));
+            }
             notes.cache(fetched.origin, fetched.cache_error);
             if let (Batch::Rejected(index), Some(cache)) = (&batch, cache) {
                 let stored = cache.store_note(&note, rejection(*index).as_bytes());
@@ -387,16 +407,7 @@ fn send_batch(
             Ok(batch)
         }
         Err(Error::OfflineCacheMiss { host }) => {
-            let kept = cache.and_then(|c| Some((c, c.load_note(&note, 64).ok()??)));
-            let Some((cache, (body, age))) = kept else {
-                return Err(Error::OfflineCacheMiss { host });
-            };
-            let index = rejected_index(&body, queries.len()).ok_or_else(bad_request)?;
-            let origin = Origin::Cache {
-                age,
-                expired: age >= cache.ttl(),
-                source: cache.location().source(),
-            };
+            let (index, _, origin) = noted().ok_or(Error::OfflineCacheMiss { host })?;
             notes.cache(origin, None);
             Ok(Batch::Rejected(index))
         }

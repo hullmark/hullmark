@@ -1442,6 +1442,47 @@ fn a_purl_that_osv_rejects_is_left_out() {
     check(&report);
 }
 
+/// OSV can reject a purl that it accepted before, and accept it again.
+#[test]
+fn offline_mode_uses_the_newest_answer() {
+    let hours = |n: u64| Duration::from_secs(n * 3600);
+    let dir = TestDir::new();
+    let components = || {
+        vec![
+            component("pkg:npm/lodash@4.17.20"),
+            component("pkg:npm/odd@1.0.0"),
+        ]
+    };
+    let id = [INJECTION.to_owned()];
+    let accepted = |hour| {
+        let fake = Fake::default();
+        fake.batch(reply(200, batch_json(&[(&[], None), (&id, None)])))
+            .lodash_records();
+        run(&client_after(&fake, &dir, hours(hour), false), components()).unwrap()
+    };
+    let offline = |hour| {
+        let client = client_after(&Fake::default(), &dir, hours(hour), true);
+        run(&client, components()).unwrap()
+    };
+    let old = accepted(0);
+    assert_eq!(offline(1).findings, old.findings);
+
+    let fake = Fake::default();
+    fake.batch(rejection(1))
+        .batch(reply(200, batch_json(&[(&id, None)])))
+        .lodash_records();
+    let rejected = run(&client_after(&fake, &dir, hours(25), false), components()).unwrap();
+    assert_eq!(skipped(&rejected), [(1, SkipReason::Rejected)]);
+    let report = offline(26);
+    assert_eq!(skipped(&report), skipped(&rejected));
+    assert_eq!(report.findings, rejected.findings);
+
+    let new = accepted(50);
+    let report = offline(51);
+    assert_eq!((report.checked, report.skipped.len()), (2, 0));
+    assert_eq!(report.findings, new.findings);
+}
+
 #[test]
 fn a_rejection_that_names_no_query_is_an_error() {
     let two = || vec![component("pkg:npm/a@1.0.0"), component("pkg:npm/b@1.0.0")];
