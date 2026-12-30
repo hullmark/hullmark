@@ -453,13 +453,26 @@ fn nuget_packages_outside_project_files_are_reported() {
         check("nuget-old", &[(name, "<Project />")], &[]);
         // It applies to every project below.
         let tool = ("tool/tool.fsproj", "");
-        check(
-            "nuget-old",
-            &[props, ("app/app.csproj", ""), lock, tool],
-            &missing,
-        );
+        let app = ("app/app.csproj", "");
+        let missing = [(Manager::NuGet, tool.0, 0)];
+        check("nuget-old", &[props, app, lock, tool], &missing);
         check("nuget-old", &[props, tool, lock], &missing);
+        // Up to the next one, unless that imports it.
+        let nested = format!("tool/{name}");
+        let files = |text| [props, app, lock, tool, (nested.as_str(), text)];
+        check("nuget-old", &files("<Project />"), &[]);
+        let import = "<Project><Import Project=\"$(Above)\" /></Project>";
+        check("nuget-old", &files(import), &missing);
+        check("nuget-old", &files(reference), &missing);
     }
+    // The two files are looked for separately.
+    let files = [
+        ("Directory.Build.props", reference),
+        ("tool/Directory.Build.targets", "<Project />"),
+        ("tool/tool.csproj", ""),
+    ];
+    let missing = [(Manager::NuGet, "tool/tool.csproj", 0)];
+    check("nuget-old", &files, &missing);
 }
 
 #[test]

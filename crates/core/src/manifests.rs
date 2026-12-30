@@ -165,8 +165,9 @@ pub struct Search {
 /// - Swift: anywhere, if it pins every package the manifest names, since the
 ///   packages of an app are pinned in its Xcode project;
 /// - NuGet: `*.deps.json`, which the build writes further down, belongs to
-///   the innermost project around it. A `Directory.Build.props` or `.targets`
-///   needs one for every project below it;
+///   the innermost project around it. Packages in a `Directory.Build.props`
+///   or `.targets` belong to every project below it, up to the next such
+///   file;
 /// - Python: also in a `requirements` directory next to the manifest. A
 ///   virtual environment with packages counts as a lock file, because Syft
 ///   reads the packages installed in it.
@@ -482,7 +483,7 @@ fn manifest(name: &str) -> Option<Manager> {
         _ if is_pylock(name) || is_requirements_in(name) => Manager::Python,
         "packages.config" => Manager::PackagesConfig,
         // For every project below the directory.
-        "Directory.Build.props" | "Directory.Build.targets" => Manager::NuGet,
+        _ if SHARED_NUGET.contains(&name) => Manager::NuGet,
         "composer.json" => Manager::Composer,
         "Gemfile" => Manager::Bundler,
         "Cargo.toml" => Manager::Cargo,
@@ -495,6 +496,9 @@ fn manifest(name: &str) -> Option<Manager> {
         _ => return None,
     })
 }
+
+/// The files in which MSBuild looks for settings of all projects below.
+const SHARED_NUGET: [&str; 2] = ["Directory.Build.props", "Directory.Build.targets"];
 
 fn is_nuget_project(path: &Path) -> bool {
     (path.extension()).is_some_and(|e| ["csproj", "fsproj", "vbproj"].iter().any(|p| e == *p))
@@ -756,6 +760,30 @@ impl Files {
                 }
             })
             .collect();
+        // The files that apply to every project below them: whether they have
+        // packages, and whether the one above them may apply too. MSBuild takes
+        // only the nearest one, unless that imports the next.
+        let shared: BTreeMap<&Path, (bool, bool)> = (self.manifests.iter())
+            .filter(|(manager, path)| *manager == Manager::NuGet && !is_nuget_project(path))
+            .map(|(manager, path)| {
+                let imports = (reader.read(path, MAX_MANIFEST))
+                    .is_none_or(|text| text.contains('\0') || text.contains("<Import"));
+                let declares = declares_dependencies(*manager, path, reader);
+                (path.as_path(), (declares, imports))
+            })
+            .collect();
+        let has_shared_packages = |dir: &Path| {
+            (SHARED_NUGET.iter()).any(|name| {
+                for dir in dir.ancestors() {
+                    match shared.get(dir.join(name).as_path()) {
+                        Some((true, _)) => return true,
+                        Some((false, false)) => return false,
+                        _ => {}
+                    }
+                }
+                false
+            })
+        };
         let mut workspaces: BTreeMap<(Manager, &Path), bool> = BTreeMap::new();
         let mut unlocked = Vec::new();
         let mut python: BTreeSet<&Path> = BTreeSet::new();
@@ -778,16 +806,16 @@ impl Files {
                 Manager::Gradle => builds.get(dir) == Some(&path) && !locked_builds.contains(dir),
                 Manager::Swift => (swift.get(path).and_then(Option::as_ref))
                     .is_none_or(|packages| !packages.is_subset(&swift_pins)),
+                // The projects below are reported instead, if there are any.
                 Manager::NuGet if !is_nuget_project(path) => {
-                    let mut below = (nuget_projects.range(dir..))
-                        .take_while(|project| project.starts_with(dir))
-                        .peekable();
-                    let covered = below.peek().is_some()
-                        && below.all(|project| nuget_locked.contains(project));
-                    !covered && declares_dependencies(manager, path, reader)
+                    let below = nuget_projects.range(dir..).next();
+                    !below.is_some_and(|project| project.starts_with(dir))
+                        && shared.get(path).is_some_and(|(declares, _)| *declares)
                 }
                 Manager::NuGet | Manager::PackagesConfig => {
-                    !nuget_locked.contains(dir) && declares_dependencies(manager, path, reader)
+                    !nuget_locked.contains(dir)
+                        && (declares_dependencies(manager, path, reader)
+                            || (manager == Manager::NuGet && has_shared_packages(dir)))
                 }
                 Manager::Vcpkg => (reader.read(path, MAX_MANIFEST))
                     .is_none_or(|text| lacks_vcpkg_dependencies(path, &text, listed)),
