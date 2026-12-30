@@ -147,23 +147,23 @@ impl Sbom {
 
     /// Whether `component` can be a dependency of the product: not the product
     /// itself, a package of the scanned directory ([`Origin::DartPackage`],
-    /// [`Origin::NpmPackage`]), or a step of the build.
+    /// [`Origin::NpmPackage`]), a Go program that npm installed
+    /// ([`Origin::NodeModules`]), or a step of the build.
     pub fn may_be_dependency(&self, component: &Component) -> bool {
         !self.is_product(component)
             && !matches!(
                 component.origin,
-                Origin::DartPackage | Origin::NpmPackage | Origin::CiStep
+                Origin::DartPackage | Origin::NpmPackage | Origin::NodeModules | Origin::CiStep
             )
     }
 
-    /// Marks the npm components with one of `names` as packages of the
+    /// Marks the components with one of `purls` as npm packages of the
     /// scanned directory ([`Origin::NpmPackage`]). Syft lists them like
-    /// dependencies; [`crate::manifests::Search::npm_own`] has their names.
-    pub fn mark_npm_packages(&mut self, names: &BTreeSet<String>) {
+    /// dependencies; [`crate::manifests::Search::npm_own`] finds them.
+    pub fn mark_npm_packages(&mut self, purls: &BTreeSet<Purl>) {
         for component in &mut self.components {
-            let purl = component.purl.as_ref().filter(|purl| purl.ty() == "npm");
             if component.origin == Origin::Other
-                && purl.is_some_and(|purl| names.contains(&purl.full_name()))
+                && (component.purl.as_ref()).is_some_and(|purl| purls.contains(purl))
             {
                 component.origin = Origin::NpmPackage;
             }
@@ -171,20 +171,31 @@ impl Sbom {
     }
 
     /// Whether the SBOM lists npm packages of the scanned directory
-    /// ([`Origin::NpmPackage`]) but nothing that can be a dependency.
-    pub fn lists_only_npm_packages_of_its_own(&self) -> bool {
-        (self.components.iter()).any(|c| c.origin == Origin::NpmPackage)
-            && !(self.components.iter()).any(|c| self.may_be_dependency(c))
+    /// ([`Origin::NpmPackage`]) but no other npm package.
+    pub fn lacks_npm_dependencies(&self) -> bool {
+        let npm = || (self.components.iter()).filter(|c| c.ecosystem == Ecosystem::Npm);
+        npm().any(|c| c.origin == Origin::NpmPackage) && !npm().any(|c| self.may_be_dependency(c))
     }
 
-    /// Whether the SBOM lists the Go standard library, which some tools call
-    /// `std`. Syft finds it only in compiled programs, not in a `go.mod`.
+    /// Whether the SBOM lists Go modules, except those of programs in
+    /// `node_modules` ([`Origin::NodeModules`]).
+    pub fn lists_go_modules(&self) -> bool {
+        self.go_modules().next().is_some()
+    }
+
+    fn go_modules(&self) -> impl Iterator<Item = &Component> {
+        (self.components.iter())
+            .filter(|c| c.ecosystem == Ecosystem::Go && c.origin != Origin::NodeModules)
+    }
+
+    /// Whether one of these modules ([`Sbom::lists_go_modules`]) is the Go
+    /// standard library, which some tools call `std`. Syft finds it only in
+    /// compiled programs, not in a `go.mod`.
     pub fn lists_go_standard_library(&self) -> bool {
-        (self.components.iter()).any(|c| {
-            c.ecosystem == Ecosystem::Go
-                && (c.purl.as_ref()).is_some_and(|purl| {
-                    purl.namespace().is_none() && matches!(purl.name(), "std" | "stdlib")
-                })
+        self.go_modules().any(|c| {
+            (c.purl.as_ref()).is_some_and(|purl| {
+                purl.namespace().is_none() && matches!(purl.name(), "std" | "stdlib")
+            })
         })
     }
 
@@ -265,7 +276,7 @@ pub struct Component {
 }
 
 /// Where Syft found a component, if that shows that it is no dependency of
-/// the product. Taken from the CycloneDX `properties` and the SPDX
+/// the product, or a tool from npm. Taken from the CycloneDX `properties` and the SPDX
 /// `sourceInfo` that Syft writes, except [`Origin::NpmPackage`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
@@ -284,6 +295,10 @@ pub enum Origin {
     /// one, so it is looked up. Set by [`Sbom::mark_npm_packages`]: Syft does
     /// not tell it from a dependency.
     NpmPackage,
+    /// A Go program in `node_modules`, or a module in it: npm installs such
+    /// tools, for example esbuild. It is looked up, but says nothing about the
+    /// Go version or the dependencies of the product.
+    NodeModules,
     /// A GitHub Actions workflow or a composite action: a step of the build.
     CiStep,
 }

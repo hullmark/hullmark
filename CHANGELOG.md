@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A warning if a Go project is scanned without its compiled program: the SBOM then lacks the Go standard library, and `vulns` could report no known vulnerabilities without checking it. `vulns` also warns about an SBOM file that lists Go modules but not the standard library. The warnings are printed with `--quiet` too, and are in the JSON, Markdown and SARIF reports.
+- A warning if a Go project is scanned without its compiled program: the SBOM then lacks the Go standard library, and `vulns` could report no known vulnerabilities without checking it. `vulns` also warns about an SBOM file that lists Go modules but not the standard library. Go programs that npm installs in `node_modules`, such as esbuild, do not count. The warnings are printed with `--quiet` too, and are in the JSON, Markdown and SARIF reports.
 - Warnings if a directory has a PlatformIO (`platformio.ini`), ESP-IDF (`idf_component.yml`, `dependencies.lock`), Conan (`conanfile.py` without `conan.lock`) or Unity (`Packages/manifest.json`) project, whose dependencies Syft does not list. Next to another project without vulnerabilities, `vulns` said nothing about them.
 - The warnings about missing lock files also cover `pylock.toml`, `requirements.in`, `packages.config` and `PackageReference` in `Directory.Build.props` or `Directory.Build.targets`.
 - Guides for small makers in `docs/guides/`: whether the CRA applies to an iOS or Android app, how to choose a support period, how to prepare for the 24-hour early warning, what to do with an SBOM, a CRA risk assessment with a filled-in example and an empty template, and how to write, publish and check a `security.txt`.
@@ -22,8 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `vulns` with a directory no longer counts your own npm packages, such as those of a workspace, as checked dependencies. If the SBOM lists nothing else, because all dependencies are `devDependencies` or the project has none, a warning says so, also with `--quiet`, and `--fail-on` exits with 2 instead of 0 if no threshold is reached. A CI job for such a project can start to fail.
-- The warning about a missing Electron follows aliases such as `"electron": "npm:electron-nightly@22.0.0"`. Before, it stayed although the SBOM listed Electron, and did not appear if only the alias named Electron.
+- `vulns` with a directory no longer counts your own npm packages, such as those of a workspace, as checked dependencies. It compares them with every `package.json`. Go programs that npm installed in `node_modules` do not count either. If the SBOM lists no other npm packages, because all dependencies are `devDependencies` or the project has none, a warning says so, also with `--quiet`. If it lists no dependencies of another language either, `--fail-on` exits with 2 instead of 0 if no threshold is reached. A CI job for such a project can start to fail.
+- The warning about a missing Electron follows aliases such as `"electron": "npm:electron-nightly@22.0.0"`. Before, it stayed although the SBOM listed Electron, and did not appear if only the alias named Electron. It no longer says to set `SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES` if the variable is already on.
 - `vulns` no longer calls a package the only one that was checked if local Dart packages were checked too. `check` says that local Dart packages do not count as components of an SBOM.
 - `vulns` with a directory gives one warning, not two, about a Dart or Flutter project without a `pubspec.lock`.
 - A `packages.lock.json` or `*.deps.json` of another project further down no longer hides that a .NET project has no lock file.

@@ -39,7 +39,7 @@ pub fn mark_and_report(dir: Option<&Path>, sbom: &mut Sbom, quiet: bool) -> Vec<
         lines = warnings(&search);
         print(&lines);
         // The warning about it names the variable too.
-        if !quiet && !sbom.lists_only_npm_packages_of_its_own() {
+        if !quiet && !sbom.lacks_npm_dependencies() {
             npm_note(&search, sbom);
         }
     }
@@ -54,6 +54,12 @@ fn print(warnings: &[String]) {
     for warning in warnings {
         stderr::line(format!("warning: {warning}"));
     }
+}
+
+/// Whether [`NPM_DEV_ENV`] is on, so that advice to set it would not help.
+fn lists_npm_dev() -> bool {
+    std::env::var(NPM_DEV_ENV)
+        .is_ok_and(|v| ["1", "t", "true"].contains(&v.to_ascii_lowercase().as_str()))
 }
 
 /// Prints the note about npm development dependencies, unless it is needless.
@@ -109,22 +115,36 @@ fn warning(unlocked: &Unlocked) -> String {
     format!("the SBOM lacks {lacks}, so `hullmark vulns` cannot check {them}: {reason}. {fix}")
 }
 
-/// Warnings if `sbom` lists no dependency at all or none of its Dart
-/// projects, or only one package that can be the product. Syft lists most
+/// Warnings if `sbom` lists no dependency at all, none of its Dart projects
+/// or none of its npm packages, or only one package that can be the product. Syft lists most
 /// projects without marking them, so the SBOM of a project without a lock
 /// file can look like one whose dependencies were checked. Nothing is said
 /// again about Dart and Go if `reported`, the managers of the warnings about
 /// the directory, has them.
 fn no_dependencies(sbom: &Sbom, reported: &[Manager]) -> Vec<String> {
     let mut lines = Vec::new();
-    if sbom.lists_only_npm_packages_of_its_own() {
+    if sbom.lacks_npm_dependencies() {
+        let advice = if lists_npm_dev() {
+            ". If there are any, update the lock file".to_owned()
+        } else {
+            format!(
+                ": Syft leaves out npm development dependencies by default. If there are any, set the environment variable {NPM_DEV_ENV}=true and run this again. If they are still missing, update the lock file"
+            )
+        };
         lines.push(format!(
-            "the SBOM lists npm packages from this directory, but no dependencies. Any that they have are missing and were not checked: Syft leaves out npm development dependencies by default. If there are any, set the environment variable {NPM_DEV_ENV}=true and run this again. If they are still missing, update the lock file"
+            "the SBOM lists npm packages from this directory, but no npm dependencies. Any that they have are missing and were not checked{advice}"
         ));
     }
     lines.extend(no_other_dependencies(sbom, reported).map(str::to_owned));
-    let lists_go = (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Go);
-    if lists_go
+    let has = |is: fn(&Sbom, &Component) -> bool| sbom.components.iter().any(|c| is(sbom, c));
+    if lines.is_empty()
+        && reported.is_empty()
+        && has(|_, c| c.origin == Origin::NodeModules)
+        && !has(Sbom::may_be_dependency)
+    {
+        lines.push("the SBOM lists Go programs that npm installed in node_modules, but no dependencies of the product. Any that it has are missing and were not checked: make sure that their lock file exists, and create the SBOM again".to_owned());
+    }
+    if sbom.lists_go_modules()
         && !sbom.lists_go_standard_library()
         && !reported.contains(&Manager::GoStandardLibrary)
     {
@@ -152,7 +172,7 @@ fn no_other_dependencies(sbom: &Sbom, reported: &[Manager]) -> Option<&'static s
     let is_local = |c: &Component| {
         matches!(
             c.origin,
-            Origin::Project | Origin::DartPackage | Origin::NpmPackage
+            Origin::Project | Origin::DartPackage | Origin::NpmPackage | Origin::NodeModules
         )
     };
     sbom.may_list_only_the_product().then_some(if components().any(is_local) {
@@ -228,7 +248,7 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
         ),
         Manager::Python => (
             "Python",
-            "Syft does not read pylock.toml or requirements.in. It needs uv.lock, poetry.lock, pdm.lock, Pipfile.lock or a requirements.txt with exact versions (==), and there is none",
+            "Syft needs uv.lock, poetry.lock, pdm.lock, Pipfile.lock or a requirements.txt with exact versions (==), not pylock.toml or requirements.in, and there is none",
             "Create one with your package manager, or scan the directory that has it.",
         ),
         Manager::Composer => (
@@ -270,6 +290,11 @@ fn explain(manager: Manager) -> (&'static str, &'static str, &'static str) {
             "Unity",
             "Syft does not read Packages/manifest.json",
             "Add them to the SBOM by hand (see https://github.com/hullmark/hullmark/blob/main/docs/commands/sbom.md#packages-that-vulns-does-not-check).",
+        ),
+        Manager::Electron if lists_npm_dev() => (
+            "Electron",
+            "it ships with the app, but Syft does not find it in the lock file",
+            "Update the lock file and run this again.",
         ),
         Manager::Electron => (
             "Electron",

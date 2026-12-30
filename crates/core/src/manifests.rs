@@ -17,6 +17,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use crate::file::{ReadError, read_limited};
+use crate::osv::YARN_LOCAL_VERSION;
+use crate::purl::Purl;
 use crate::sbom::Sbom;
 
 /// Levels of directories searched below the root.
@@ -134,11 +136,13 @@ pub struct Search {
     /// Whether npm development dependencies are declared and the SBOM lists
     /// all of them, as with pnpm.
     pub npm_dev_listed: bool,
-    /// The names under which the SBOM lists the packages that have a
+    /// The package URLs in the SBOM of the packages that have a
     /// `package.json` in the directory: the npm project itself, the packages
-    /// of its workspace and other local ones. Files that were not searched or
-    /// read are missing.
-    pub npm_own: BTreeSet<String>,
+    /// of its workspace and other local ones. The name must be the same, and
+    /// for a package that is neither the root of a project nor linked, the
+    /// version too; or the SBOM names the directory. Files that were not searched
+    /// or read are missing.
+    pub npm_own: BTreeSet<Purl>,
 }
 
 /// Searches `root` for manifests that declare dependencies but have no lock
@@ -162,8 +166,9 @@ pub struct Search {
 /// - Swift: anywhere, if it pins every package the manifest names, since the
 ///   packages of an app are pinned in its Xcode project;
 /// - NuGet: `*.deps.json`, which the build writes further down, belongs to
-///   the innermost project around it. A `Directory.Build.props` or `.targets`
-///   needs one for every project below it;
+///   the innermost project around it. Packages in a `Directory.Build.props`
+///   or `.targets` belong to every project below it, up to the next such
+///   file;
 /// - Python: also in a `requirements` directory next to the manifest. A
 ///   virtual environment with packages counts as a lock file, because Syft
 ///   reads the packages installed in it.
@@ -228,20 +233,22 @@ fn find_with(root: &Path, sbom: &Sbom, limits: &Limits) -> Search {
 }
 
 /// What the SBOM lists.
-struct Listed {
+struct Listed<'a> {
     /// npm and vcpkg packages by package URL type and name.
     packages: BTreeSet<(String, String)>,
+    npm: Vec<&'a Purl>,
     go_standard_library: bool,
 }
 
-impl Listed {
-    fn new(sbom: &Sbom) -> Self {
-        let purls = sbom.components.iter().filter_map(|c| c.purl.as_ref());
+impl<'a> Listed<'a> {
+    fn new(sbom: &'a Sbom) -> Self {
+        let purls = || sbom.components.iter().filter_map(|c| c.purl.as_ref());
         Self {
-            packages: purls
+            packages: purls()
                 .filter(|purl| ["npm", "vcpkg"].contains(&purl.ty()))
                 .map(|purl| (purl.ty().to_owned(), purl.full_name()))
                 .collect(),
+            npm: purls().filter(|purl| purl.ty() == "npm").collect(),
             go_standard_library: sbom.lists_go_standard_library(),
         }
     }
@@ -477,7 +484,7 @@ fn manifest(name: &str) -> Option<Manager> {
         _ if is_pylock(name) || is_requirements_in(name) => Manager::Python,
         "packages.config" => Manager::PackagesConfig,
         // For every project below the directory.
-        "Directory.Build.props" | "Directory.Build.targets" => Manager::NuGet,
+        _ if SHARED_NUGET.contains(&name) => Manager::NuGet,
         "composer.json" => Manager::Composer,
         "Gemfile" => Manager::Bundler,
         "Cargo.toml" => Manager::Cargo,
@@ -490,6 +497,9 @@ fn manifest(name: &str) -> Option<Manager> {
         _ => return None,
     })
 }
+
+/// The files in which MSBuild looks for settings of all projects below.
+const SHARED_NUGET: [&str; 2] = ["Directory.Build.props", "Directory.Build.targets"];
 
 fn is_nuget_project(path: &Path) -> bool {
     (path.extension()).is_some_and(|e| ["csproj", "fsproj", "vbproj"].iter().any(|p| e == *p))
@@ -645,7 +655,7 @@ impl Files {
     /// The manifests that declare dependencies without a lock file, the
     /// least deeply nested ones first. Stops when `reader` is exhausted:
     /// without the content nothing can be said.
-    fn unlocked(&self, reader: &Reader<'_>, listed: &Listed) -> Vec<(Manager, &Path)> {
+    fn unlocked(&self, reader: &Reader<'_>, listed: &Listed<'_>) -> Vec<(Manager, &Path)> {
         // `None` if the manifest cannot be read.
         let mut swift: BTreeMap<&Path, Option<BTreeSet<String>>> = BTreeMap::new();
         let mut names_left = MAX_SWIFT_NAMES;
@@ -751,6 +761,30 @@ impl Files {
                 }
             })
             .collect();
+        // The files that apply to every project below them: whether they have
+        // packages, and whether the one above them may apply too. MSBuild takes
+        // only the nearest one, unless that imports the next.
+        let shared: BTreeMap<&Path, (bool, bool)> = (self.manifests.iter())
+            .filter(|(manager, path)| *manager == Manager::NuGet && !is_nuget_project(path))
+            .map(|(manager, path)| {
+                let imports = (reader.read(path, MAX_MANIFEST))
+                    .is_none_or(|text| text.contains('\0') || text.contains("<Import"));
+                let declares = declares_dependencies(*manager, path, reader);
+                (path.as_path(), (declares, imports))
+            })
+            .collect();
+        let has_shared_packages = |dir: &Path| {
+            (SHARED_NUGET.iter()).any(|name| {
+                for dir in dir.ancestors() {
+                    match shared.get(dir.join(name).as_path()) {
+                        Some((true, _)) => return true,
+                        Some((false, false)) => return false,
+                        _ => {}
+                    }
+                }
+                false
+            })
+        };
         let mut workspaces: BTreeMap<(Manager, &Path), bool> = BTreeMap::new();
         let mut unlocked = Vec::new();
         let mut python: BTreeSet<&Path> = BTreeSet::new();
@@ -773,16 +807,16 @@ impl Files {
                 Manager::Gradle => builds.get(dir) == Some(&path) && !locked_builds.contains(dir),
                 Manager::Swift => (swift.get(path).and_then(Option::as_ref))
                     .is_none_or(|packages| !packages.is_subset(&swift_pins)),
+                // The projects below are reported instead, if there are any.
                 Manager::NuGet if !is_nuget_project(path) => {
-                    let mut below = (nuget_projects.range(dir..))
-                        .take_while(|project| project.starts_with(dir))
-                        .peekable();
-                    let covered = below.peek().is_some()
-                        && below.all(|project| nuget_locked.contains(project));
-                    !covered && declares_dependencies(manager, path, reader)
+                    let below = nuget_projects.range(dir..).next();
+                    !below.is_some_and(|project| project.starts_with(dir))
+                        && shared.get(path).is_some_and(|(declares, _)| *declares)
                 }
                 Manager::NuGet | Manager::PackagesConfig => {
-                    !nuget_locked.contains(dir) && declares_dependencies(manager, path, reader)
+                    !nuget_locked.contains(dir)
+                        && (declares_dependencies(manager, path, reader)
+                            || (manager == Manager::NuGet && has_shared_packages(dir)))
                 }
                 Manager::Vcpkg => (reader.read(path, MAX_MANIFEST))
                     .is_none_or(|text| lacks_vcpkg_dependencies(path, &text, listed)),
@@ -834,19 +868,31 @@ impl Files {
     fn check_npm<'a>(
         &'a self,
         reader: &Reader<'_>,
-        listed: &Listed,
+        listed: &Listed<'_>,
         unlocked: &mut Vec<(Manager, &'a Path)>,
-    ) -> (bool, BTreeSet<String>) {
-        let mut own = BTreeSet::new();
-        let has_npm = listed.packages.iter().any(|(ty, _)| ty == "npm");
+    ) -> (bool, BTreeSet<Purl>) {
+        // Paths, and versions by name.
+        let mut own_paths = BTreeSet::new();
+        let mut own: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        // Names that no published package has here, whatever the version: a
+        // version in `package.json` can be newer than the lock file. Without a
+        // version, Syft lists a link to a local package.
+        let mut own_names: BTreeSet<String> = (listed.npm.iter())
+            .filter(|purl| purl.version().is_none())
+            .map(|purl| purl.full_name())
+            .collect();
+        let lock_dirs: BTreeSet<&Path> = (self.locks.iter())
+            .filter(|lock| lock.manager == Manager::Npm)
+            .map(|lock| parent(&lock.path))
+            .collect();
         let without_lock: BTreeSet<&Path> = unlocked.iter().map(|(_, path)| *path).collect();
         let (mut declared, mut missing) = (false, false);
         for (_, path) in self.manifests.iter().filter(|(m, _)| *m == Manager::Npm) {
             // npm omits a package's name from the lock file if it equals the
             // name of its directory. Syft then lists the path instead.
-            own.extend(path_names(parent(path)).filter(|name| listed.has("npm", name)));
+            own_paths.extend(path_names(parent(path)).filter(|name| listed.has("npm", name)));
             let has_lock = !without_lock.contains(path.as_path());
-            if !has_lock && !has_npm {
+            if !has_lock && listed.npm.is_empty() {
                 continue;
             }
             let json = (reader.read(path, MAX_MANIFEST)).and_then(|text| parse_json(&text));
@@ -854,11 +900,14 @@ impl Files {
                 missing |= has_lock;
                 continue;
             };
-            let name = json.get("name").and_then(serde_json::Value::as_str);
-            own.extend(
-                name.filter(|name| listed.has("npm", name))
-                    .map(str::to_owned),
-            );
+            let field = |key| Some(json.get(key)?.as_str()?.to_owned());
+            if let Some(name) = field("name").filter(|name| listed.has("npm", name)) {
+                // The project itself, which Syft takes from its lock file.
+                if lock_dirs.contains(parent(path)) {
+                    own_names.insert(name.clone());
+                }
+                own.entry(name).or_default().extend(field("version"));
+            }
             if !has_lock {
                 continue;
             }
@@ -890,6 +939,20 @@ impl Files {
                 unlocked.push((Manager::Electron, path));
             }
         }
+        let is_own = |purl: &&Purl| {
+            let name = purl.full_name();
+            own_paths.contains(&name)
+                || own.get(&name).is_some_and(|versions| {
+                    own_names.contains(&name)
+                        || purl.version().is_some_and(|v| {
+                            // A published version starts with a digit.
+                            versions.contains(v)
+                                || v == YARN_LOCAL_VERSION
+                                || !v.starts_with(|c: char| c.is_ascii_digit())
+                        })
+                })
+        };
+        let own = listed.npm.iter().copied().filter(is_own).cloned().collect();
         (declared && !missing, own)
     }
 
@@ -1012,11 +1075,27 @@ fn declares_dependencies(manager: Manager, path: &Path, reader: &Reader<'_>) -> 
             yaml_has_key(text, "dependencies") || yaml_has_key(text, "dev_dependencies")
         }
         Manager::EspIdf => yaml_has_key(text, "dependencies"),
-        // A platform brings a framework and its libraries.
-        Manager::PlatformIo => line_starts(&["lib_deps", "platform", "framework"]),
+        // A platform brings a framework and its libraries, except `native`,
+        // which is the compiler of the computer, often for tests.
+        Manager::PlatformIo => {
+            let is_native = |line: &str| {
+                let value = line.split_once('=').map_or("", |(_, value)| value);
+                value.split(';').next().unwrap_or_default().trim() == "native"
+            };
+            // Other files, which can add libraries.
+            line_starts(&["lib_deps", "framework", "extra_configs"])
+                || (text.lines().map(str::trim_start))
+                    .any(|line| line.starts_with("platform") && !is_native(line))
+        }
+        // `conan create` uses this one to test the package.
+        Manager::Conan if parent(path).ends_with("test_package") => false,
         // `requires`, but not `tool_requires` and `python_requires`.
-        Manager::Conan => (text.match_indices("requires"))
-            .any(|(at, _)| !text[..at].ends_with(|c: char| c == '_' || c.is_alphanumeric())),
+        Manager::Conan => (text.lines())
+            .filter_map(|line| line.split('#').next())
+            .any(|code| {
+                (code.match_indices("requires"))
+                    .any(|(at, _)| !code[..at].ends_with(|c: char| c == '_' || c.is_alphanumeric()))
+            }),
         // The modules are parts of the engine.
         Manager::Unity => json_has(text, &["dependencies"], |k| {
             !k.starts_with("com.unity.modules.")
@@ -1078,7 +1157,7 @@ fn parse_json(text: &str) -> Option<serde_json::Value> {
 /// Whether the `vcpkg.json` in `path` names packages for the product and the
 /// SBOM does not list all of them. Those of vcpkg itself and of its packages
 /// (`ports`) are not manifests of the product.
-fn lacks_vcpkg_dependencies(path: &Path, text: &str, listed: &Listed) -> bool {
+fn lacks_vcpkg_dependencies(path: &Path, text: &str, listed: &Listed<'_>) -> bool {
     let of_vcpkg = |c: Component<'_>| {
         ["ports", "vcpkg", "vcpkg_installed"].contains(&&*c.as_os_str().to_string_lossy())
     };

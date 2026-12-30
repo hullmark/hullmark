@@ -2223,6 +2223,45 @@ fn spdx_dart_packages_with_a_lock_file_are_dependencies() {
     }
 }
 
+/// npm installs tools written in Go, such as esbuild. Their standard library
+/// is not the one of the product.
+#[test]
+fn go_programs_in_node_modules_do_not_count_as_the_product() {
+    fn go<'a>(purl: &'a str, info: &'a str) -> (&'a str, &'a str, &'a str) {
+        (purl, "go-module-buildinfo-entry", info)
+    }
+    let esbuild = "go module information: /node_modules/@esbuild/linux-x64/bin/esbuild";
+    let std = "pkg:golang/stdlib@1.20.1";
+    let sys = "pkg:golang/golang.org/x/sys@v0.1.0";
+    let product = go(
+        "pkg:golang/github.com/pkg/errors@v0.9.1",
+        "go module information: /go.mod",
+    );
+    let lists = |packages: &[(&str, &str, &str)]| {
+        syft_directory(packages).map(|doc| {
+            let (sbom, _) = parse(doc.as_bytes()).unwrap();
+            let in_npm = |c: &&Component| !sbom.may_be_dependency(c);
+            let in_npm = sbom.components.iter().filter(in_npm).count();
+            let expected = packages
+                .iter()
+                .filter(|p| p.2.contains("/node_modules/"))
+                .count();
+            assert_eq!(in_npm, expected, "{doc}");
+            (sbom.lists_go_modules(), sbom.lists_go_standard_library())
+        })
+    };
+    let tool = [go(std, esbuild), go(sys, esbuild)];
+    assert_eq!(lists(&tool), [(false, false); 3]);
+    let nested = "go module information: /ui/node_modules/a/b";
+    assert_eq!(lists(&[go(std, nested), product]), [(true, false); 3]);
+    for path in ["/bin/app", "/my_node_modules/app", "/node_modules.old/app"] {
+        let info = format!("go module information: {path}");
+        assert_eq!(lists(&[go(std, &info), product]), [(true, true); 3]);
+    }
+    let program = go(std, "go module information: /bin/app");
+    assert_eq!(lists(&[tool[0], program]), [(true, true); 3]);
+}
+
 /// Only the directory that the document describes is left out: a package
 /// with such an SPDXID must not vanish.
 #[test]

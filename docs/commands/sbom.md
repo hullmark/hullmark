@@ -54,8 +54,8 @@ wrote 1 component to sbom.cdx.json
 | Bundler: `Gemfile` | `Gemfile.lock` |
 | Cargo: `Cargo.toml` | `Cargo.lock` |
 | vcpkg: `vcpkg.json` | none: Syft lists only the project itself |
-| Conan: `conanfile.py` with `requires` | `conan.lock`. Syft also reads `conanfile.txt` |
-| PlatformIO: `platformio.ini` with `lib_deps`, `platform` or `framework` | none |
+| Conan: `conanfile.py` with `requires`, except in `test_package` | `conan.lock`. Syft also reads `conanfile.txt` |
+| PlatformIO: `platformio.ini` with `lib_deps`, `framework`, `extra_configs` or a `platform` other than `native` | none |
 | ESP-IDF: `idf_component.yml` with dependencies, `dependencies.lock` | none |
 | Unity: `Packages/manifest.json` | none |
 
@@ -66,7 +66,7 @@ No warning does not mean that the SBOM is complete:
 - Only the files in the table are looked at. There is no warning for CMake (`FetchContent`), Zephyr (`west.yml`), Arduino libraries (`library.properties`), an ESP-IDF project without `idf_component.yml`, `setup.py`, `setup.cfg`, `gems.rb` or Carthage. For Maven, Syft reads `pom.xml`, which names only direct dependencies.
 - The content of most lock files is not checked: an empty, damaged or outdated one goes unnoticed. For Swift, every package must be pinned by name; for requirements files and Gradle, see the next two points. A virtual environment (`.venv`, `venv`) can be outdated as well: it counts as soon as any package is installed in it.
 - One exact version is enough for a requirements file, although Syft skips its other entries. Exact means a single `name==version`: entries such as `name>=1,==1.5`, `name==1.*` and `name==$VERSION` do not count. A requirements file without exact versions gets no warning if it contains a line of plain text. Files with `dev`, `docs`, `lint` or `test` as a word in the name do not count as lock files. Syft does not follow `-r`, and it reads an included file only if its name contains `requirements`.
-- A NuGet lock file counts only for the project in its directory, and `*.deps.json` for the innermost project around it. `Directory.Build.props` and `Directory.Build.targets` give a warning unless every project below them has one.
+- A NuGet lock file counts only for the project in its directory, and `*.deps.json` for the innermost project around it. Packages in a `Directory.Build.props` or `Directory.Build.targets` count for every project below it, up to the next file of the same name, unless that has an `Import`.
 - One `gradle.lockfile` with libraries of the app is enough for a whole Gradle build (a directory with a settings file). If only some of its app modules are locked, there is no warning about the others.
 - A package in a directory below a workspace root counts as part of the workspace, even if the workspace does not list it. A local Dart package is covered by any `pubspec.lock` that lists its directory.
 - `vulns` with an SBOM file knows less than with a directory: it warns about a Dart or Flutter project only if the SBOM has no package from any `pubspec.lock`. If one of two apps has a lock file, it says nothing about the other one.
@@ -79,7 +79,7 @@ The search does not take Syft's `exclude` setting into account, so it can warn a
 
 Hullmark checks almost nothing of a product in C or C++. Syft lists only what a few package managers name, and `vulns` does not look up the package URL types that such components have (`generic`, `conan`, `vcpkg`) or components without a package URL, such as those that only have a CPE. `vulns` lists them as not checked. The same is true for the packages of PlatformIO, ESP-IDF, Unity and CocoaPods.
 
-For these, add each library with its version to the `components` of the SBOM by hand, for example as `{"type": "library", "name": "ArduinoJson", "version": "6.21.3"}`, so that the SBOM is complete and the report names them as not checked. Then follow the security advisories of each library. The warnings for a directory stay, because Hullmark creates its SBOM anew; check the SBOM file instead.
+If the SBOM lacks any of them, add each library with its version to the `components` of the SBOM by hand, for example as `{"type": "library", "name": "ArduinoJson", "version": "6.21.3"}`, so that the SBOM is complete and the report names them as not checked. Then follow the security advisories of each library. The warnings for a directory stay, because Hullmark creates its SBOM anew; check the SBOM file instead.
 
 ### Copies of libraries
 
@@ -127,7 +127,7 @@ Every Go program contains the Go standard library, which has known vulnerabiliti
 warning: the SBOM lacks the Go standard library, which go.mod uses, so `hullmark vulns` cannot check it: Syft finds its version only in a compiled program. Build the program as you release it, and run this again with the program in the directory.
 ```
 
-The SBOM then lists the modules in the program too, so many of them appear twice. If you do not want that, scan a directory that contains only the program. One program with the standard library is enough to end the warning, even if other programs are built with another Go version.
+The SBOM then lists the modules in the program too, so many of them appear twice. If you do not want that, scan a directory that contains only the program. One program with the standard library is enough to end the warning, even if other programs are built with another Go version. Programs in `node_modules`, such as esbuild, do not count: npm installs them, and they are built with a Go version of their own.
 
 ### Python requirements files
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::purl::Purl;
 use crate::sbom::Origin;
 
 /// A directory with the given files, removed on drop.
@@ -170,8 +171,7 @@ fn manifests_without_dependencies_are_fine() {
 }
 
 fn sbom(purls: &[&str]) -> Sbom {
-    let component =
-        |purl: &&str| crate::sbom::Component::from_purl(crate::purl::Purl::parse(purl).unwrap());
+    let component = |purl: &&str| crate::sbom::Component::from_purl(Purl::parse(purl).unwrap());
     Sbom {
         components: purls.iter().map(component).collect(),
         ..Sbom::default()
@@ -245,21 +245,26 @@ fn npm_development_dependencies_are_looked_up_in_the_sbom() {
 
 /// Also those without a lock file of their own, such as `file:` packages.
 #[test]
-fn the_names_of_own_npm_packages_are_looked_up_in_the_sbom() {
-    let root =
-        r#"{"name": "root", "workspaces": ["packages/*"], "devDependencies": {"vite": "5"}}"#;
+fn own_npm_packages_are_looked_up_in_the_sbom() {
+    let root = r#"{"name": "root", "version": "1.0.0", "workspaces": ["packages/*"], "devDependencies": {"vite": "5"}}"#;
     let files = [
         ("package.json", root),
         ("package-lock.json", "{}"),
-        ("packages/a/package.json", r#"{"name": "@ws/A"}"#),
+        (
+            "packages/a/package.json",
+            r#"{"name": "@ws/A", "version": "1.0.0"}"#,
+        ),
         ("packages/b/package.json", r#"{"name": 1}"#),
         ("packages/c/package.json", r#"{"name": "unlisted"}"#),
         ("packages/d/package.json", "{"),
         ("web/libs/ui/package.json", r#"{"name": "ui"}"#),
-        ("node_modules/vite/package.json", r#"{"name": "vite"}"#),
+        (
+            "node_modules/vite/package.json",
+            r#"{"name": "vite", "version": "5.0.0"}"#,
+        ),
         (
             "local/package.json",
-            r#"{"name": "local", "dependencies": {"x": "1"}}"#,
+            r#"{"name": "local", "version": "1.0.0", "dependencies": {"x": "1"}}"#,
         ),
     ];
     let purls = [
@@ -274,13 +279,71 @@ fn the_names_of_own_npm_packages_are_looked_up_in_the_sbom() {
     ];
     let mut sbom = sbom(&purls);
     let search = find_unlocked(&Project::new("npm-own", &files).0, &sbom);
-    let own: Vec<&str> = search.npm_own.iter().map(String::as_str).collect();
-    assert_eq!(own, ["@ws/A", "libs/ui", "local", "packages/d", "root"]);
+    let own: BTreeSet<String> = search.npm_own.iter().map(Purl::full_name).collect();
+    assert_eq!(
+        Vec::from_iter(own),
+        ["@ws/A", "libs/ui", "local", "packages/d", "root"]
+    );
     sbom.mark_npm_packages(&search.npm_own);
-    assert!(!sbom.lists_only_npm_packages_of_its_own());
+    assert!(!sbom.lacks_npm_dependencies());
     sbom.components.retain(|c| c.origin == Origin::NpmPackage);
     assert_eq!(sbom.components.len(), 5);
-    assert!(sbom.lists_only_npm_packages_of_its_own());
+    assert!(sbom.lacks_npm_dependencies());
+    // Packages of other languages say nothing about npm.
+    let python = Purl::parse("pkg:pypi/flask@3.0.0").unwrap();
+    sbom.components
+        .push(crate::sbom::Component::from_purl(python));
+    assert!(sbom.lacks_npm_dependencies());
+}
+
+/// A test or an example can have the name of a dependency.
+#[test]
+fn an_npm_package_with_another_version_is_a_dependency() {
+    let is_own = |manifest: &str, purl: &str| {
+        let project = Project::new("npm-version", &[("test/ini/package.json", manifest)]);
+        !find_unlocked(&project.0, &sbom(&[purl])).npm_own.is_empty()
+    };
+    let ini = r#"{"name": "ini", "version": "0.0.1"}"#;
+    assert!(is_own(ini, "pkg:npm/ini@0.0.1"));
+    assert!(!is_own(ini, "pkg:npm/ini@4.1.1"));
+    let without = r#"{"name": "ini"}"#;
+    assert!(!is_own(without, "pkg:npm/ini@4.1.1"));
+    // Syft gives no version if the lock file has none, and Yarn its own.
+    for purl in [
+        "pkg:npm/ini",
+        "pkg:npm/ini@0.0.0-use.local",
+        "pkg:npm/ini@file:test%2Fini",
+    ] {
+        assert!(is_own(ini, purl) && is_own(without, purl), "{purl}");
+    }
+    // The path of the directory, as in a lock file.
+    assert!(is_own(ini, "pkg:npm/test/ini@4.1.1"));
+}
+
+/// The lock file can be older than the version in `package.json`.
+#[test]
+fn npm_packages_newer_than_the_lock_file_are_own() {
+    let own = |files: &[(&str, &str)], purls: &[&str]| {
+        let own = find_unlocked(&Project::new("npm-stale", files).0, &sbom(purls)).npm_own;
+        Vec::from_iter(own.iter().map(Purl::to_string))
+    };
+    let root = r#"{"name": "root", "version": "1.1.0", "workspaces": ["packages/*"]}"#;
+    let member = r#"{"name": "@w/a", "version": "1.1.0"}"#;
+    let files = [
+        ("package.json", root),
+        ("package-lock.json", "{}"),
+        ("packages/a/package.json", member),
+    ];
+    // As Syft lists them: a linked package twice.
+    let (old_root, old_member) = ("pkg:npm/root@1.0.0", "pkg:npm/%40w/a@1.0.0");
+    let link = "pkg:npm/%40w/a";
+    let all = [old_root, link, old_member];
+    assert_eq!(own(&files, &all), all);
+    // Without a link or a lock file beside it, it can be a published one.
+    assert_eq!(own(&files, &[old_root, old_member]), [old_root]);
+    assert_eq!(own(&files[2..], &[old_member]), [""; 0]);
+    // A link alone says nothing: the package can lie elsewhere.
+    assert_eq!(own(&files[..2], &all), [old_root]);
 }
 
 #[test]
@@ -309,10 +372,16 @@ fn projects_of_devices_and_games_are_reported() {
         let expected: &[_] = if reported { &[(manager, path, 0)] } else { &[] };
         check("device", &[(path, text)], expected);
     };
-    let pio = |text, reported| one(Manager::PlatformIo, "fw/platformio.ini", text, reported);
+    let pio = |text: &str, reported| one(Manager::PlatformIo, "fw/platformio.ini", text, reported);
     pio("[env:a]\nlib_deps = a/b@1.0.0\n", true);
     pio("[env:a]\n  platform = espressif32\n", true);
     pio("[platformio]\n; lib_deps = a/b\n", false);
+    let native = "[env:native]\nplatform = native ; tests\ntest_framework = unity\n";
+    pio(native, false);
+    pio(&format!("{native}lib_deps = a/b\n"), true);
+    let extra = "[platformio]\nextra_configs = boards.ini\n";
+    pio(&format!("{extra}{native}"), true);
+    pio(&format!("{native}[env:a]\nplatform = ststm32\n"), true);
     let unity = |path, text, reported| one(Manager::Unity, path, text, reported);
     let json = r#"{"dependencies": {"com.unity.nuget.newtonsoft-json": "2.0.0"}}"#;
     let modules = r#"{"dependencies": {"com.unity.modules.ui": "1.0.0"}}"#;
@@ -326,7 +395,14 @@ fn projects_of_devices_and_games_are_reported() {
         "  python_requires = 'a/1'\n  self.tool_requires('b/1')\n",
         false,
     );
-    let files = [("conanfile.py", "requires = 'a/1'"), ("conan.lock", "{}")];
+    conan("# This recipe requires Python 3.\nclass A:\n", false);
+    conan("  requires = 'zlib/1.2.11#abc' # pinned\n", true);
+    let tested = "  self.requires(self.tested_reference_str)\n";
+    let files = [
+        ("conanfile.py", "requires = 'a/1'"),
+        ("conan.lock", "{}"),
+        ("test_package/conanfile.py", tested),
+    ];
     check("device", &files, &[]);
 }
 
@@ -405,13 +481,26 @@ fn nuget_packages_outside_project_files_are_reported() {
         check("nuget-old", &[(name, "<Project />")], &[]);
         // It applies to every project below.
         let tool = ("tool/tool.fsproj", "");
-        check(
-            "nuget-old",
-            &[props, ("app/app.csproj", ""), lock, tool],
-            &missing,
-        );
+        let app = ("app/app.csproj", "");
+        let missing = [(Manager::NuGet, tool.0, 0)];
+        check("nuget-old", &[props, app, lock, tool], &missing);
         check("nuget-old", &[props, tool, lock], &missing);
+        // Up to the next one, unless that imports it.
+        let nested = format!("tool/{name}");
+        let files = |text| [props, app, lock, tool, (nested.as_str(), text)];
+        check("nuget-old", &files("<Project />"), &[]);
+        let import = "<Project><Import Project=\"$(Above)\" /></Project>";
+        check("nuget-old", &files(import), &missing);
+        check("nuget-old", &files(reference), &missing);
     }
+    // The two files are looked for separately.
+    let files = [
+        ("Directory.Build.props", reference),
+        ("tool/Directory.Build.targets", "<Project />"),
+        ("tool/tool.csproj", ""),
+    ];
+    let missing = [(Manager::NuGet, "tool/tool.csproj", 0)];
+    check("nuget-old", &files, &missing);
 }
 
 #[test]

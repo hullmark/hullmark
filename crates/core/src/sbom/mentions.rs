@@ -14,20 +14,20 @@ use crate::error::Result;
 /// Which strings [`Mentions`] looks for, as bits.
 pub(super) trait Pattern {
     /// The bits of `text`; 0 if it is not looked for.
-    fn matches(text: &str) -> u8;
+    fn matches(text: &str) -> u16;
 
     /// The bits of an object, from those of all its values.
-    fn object(values: u8) -> u8 {
+    fn object(values: u16) -> u16 {
         values
     }
 }
 
 /// The bits of all strings in a JSON value that `P` matches; keys do not
 /// count. Nothing is stored; nesting is bounded by the parser.
-pub(super) struct Mentions<P>(pub(super) u8, PhantomData<P>);
+pub(super) struct Mentions<P>(pub(super) u16, PhantomData<P>);
 
 impl<P> Mentions<P> {
-    fn new(found: u8) -> Self {
+    fn new(found: u16) -> Self {
         Self(found, PhantomData)
     }
 }
@@ -118,8 +118,8 @@ struct Components {
 struct AddressWithLogin;
 
 impl Pattern for AddressWithLogin {
-    fn matches(text: &str) -> u8 {
-        u8::from(is_address_with_login(text))
+    fn matches(text: &str) -> u16 {
+        u16::from(is_address_with_login(text))
     }
 }
 

@@ -838,6 +838,31 @@ mod fake_syft {
         }
     }
 
+    /// Advice to set a variable that is already set would not help.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn no_advice_to_set_a_variable_that_is_set() {
+        let _serial = SERIAL.lock();
+        let fake = Fake::new(
+            r#"echo '{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"type":"file","name":"project"}},"components":[{"type":"library","name":"app","version":"1.0.0","purl":"pkg:npm/app@1.0.0"}]}'"#,
+        );
+        let app = r#"{"name":"app","version":"1.0.0","devDependencies":{"electron":"^22.0.0"}}"#;
+        std::fs::write(fake.dir.path("project/package.json"), app).unwrap();
+        std::fs::write(fake.dir.path("project/package-lock.json"), "{}").unwrap();
+        for (value, advised) in [("", 2), ("false", 2), ("true", 0), ("1", 0)] {
+            // Without cached data the lookup fails, after the warnings.
+            let mut cmd = fake.command();
+            cmd.env("SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES", value);
+            cmd.args(["vulns", "project", "--offline", "--cache-dir", "c", "-q"]);
+            let err = text(&cmd.output().unwrap().stderr);
+            assert!(err.contains("the SBOM lacks Electron, which"), "{err}");
+            assert!(err.contains("but no npm dependencies. Any"), "{err}");
+            let set = "et the environment variable SYFT_JAVASCRIPT_";
+            assert_eq!(err.matches(set).count(), advised, "{value}: {err}");
+            assert_eq!(err.matches("pdate the lock file").count(), 2, "{err}");
+        }
+    }
+
     /// Another warning about the directory does not hide that the only
     /// package may be the project itself.
     #[test]

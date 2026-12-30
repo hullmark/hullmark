@@ -55,8 +55,8 @@ pub(super) fn examine(bytes: &[u8]) -> Result<Option<UnreadFormat>, ProblemKind>
 }
 
 /// Whether the SBOM lists nothing besides the product, which a CycloneDX
-/// file can repeat in `components`, Dart packages without their dependencies
-/// and steps of the build in GitHub Actions.
+/// file can repeat in `components`, Dart packages without their dependencies,
+/// Go programs in `node_modules` and steps of the build in GitHub Actions.
 fn only_the_product(sbom: &Sbom) -> bool {
     !(sbom.components.iter()).any(|c| sbom.may_be_dependency(c))
 }
