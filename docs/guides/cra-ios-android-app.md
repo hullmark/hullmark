@@ -1,16 +1,10 @@
----
-title: "Does the CRA apply to my iOS or Android app?"
-description: "When the EU Cyber Resilience Act can cover a mobile app: free apps, ads, subscriptions, companion apps, developers outside the EU, and key dates."
-date: 2026-12-29
----
-
 # Does the CRA apply to my iOS or Android app?
 
-This guide helps you prepare. It is not legal advice and not a certification.
+This guide shows what decides whether the EU Cyber Resilience Act (CRA) covers your app, and what to do next. It is not legal advice.
 
 ## Short answer
 
-It can. The European Commission's guidance treats an app installed from an app store as a "product with digital elements" (Article 3(1); Guidance point 20). If you supply the app in the EU as part of a commercial activity, such as selling it or monetising it in another way, the EU Cyber Resilience Act (CRA) may apply. Free apps and developers based outside the EU can be covered too.
+It can. The European Commission's guidance treats an app installed from an app store as a "product with digital elements" (Article 3(1); Guidance point 20, example 3). If you supply the app in the EU as part of a commercial activity, such as selling it or monetising it in another way, the EU Cyber Resilience Act (CRA) may apply. Free apps and developers based outside the EU can be covered too.
 
 For apps in scope, including those already released, reporting duties have applied since 11 September 2026. Most other duties apply from 11 December 2027 (Articles 69 and 71(2)).
 
@@ -21,13 +15,13 @@ For apps in scope, including those already released, reporting duties have appli
 - **A data connection.** The intended or reasonably foreseeable use includes a direct or indirect connection to a device or network (Article 2(1)). Offline apps can count: the Commission's FAQ says an offline text editor connects indirectly, through the operating system (FAQ 1.3).
 - **The EU market.** What counts is where the app is offered, not where you are based (Articles 2(1), 3(22) and 14(7)).
 - **A commercial activity.** This is assessed case by case, for example by how regular the supply is and what you intend (Guidance point 40).
-- **No exclusion.** Some products, such as medical devices, are covered by other EU rules instead (Article 2(2) to 2(5)). Products developed or modified exclusively for national security or defence, or specifically designed to process classified information, are excluded too (Article 2(7)).
+- **No exclusion.** Some products, such as medical devices, are covered by other EU rules instead. The [CRA FAQ](../cra-faq.md#does-the-cra-apply-to-my-product) lists the exclusions (Article 2(2) to 2(7)).
 
 ## My app is free. Does that matter?
 
 A price is only one sign of a commercial activity. Others include an intention to monetise, and requiring personal data processing as a condition of use, unless it is exclusively to improve security, compatibility or interoperability (recital 15).
 
-| Your case | What is known | Source |
+| Your case | Answer | Source |
 |---|---|---|
 | Free with ads | Can be in scope, because ads are a way to monetise.† The guidance does not discuss plain ad banners. | Recital 15; Guidance example 14 |
 | In-app purchases, a subscription, or required data use for targeted ads or unrelated analytics | Can be in scope. The guidance says so for open-source apps, such as a VPN app that sells access to more servers. The same may hold for closed-source apps.† | Guidance examples 15 and 16 |
@@ -36,7 +30,7 @@ A price is only one sign of a commercial activity. Others include an intention t
 
 ## What about companion apps, web apps and client work?
 
-| Your case | What is known | Source |
+| Your case | Answer | Source |
 |---|---|---|
 | Your device needs the app to do its job | App and device are one product, even if the app comes from a store. | Guidance point 25, example 9 |
 | The device works fully as intended without the app, or is someone else's | Assess the app separately, as its own product.† | Guidance point 25 |
@@ -49,18 +43,20 @@ A price is only one sign of a commercial activity. Others include an intention t
 
 ## Who is responsible, you or the app store?
 
-The manufacturer is the person or company that develops a product, or has it developed, and markets it under its own name or trademark (Article 3(13)). That can be a solo developer. Publishing through a store does not by itself make the store the manufacturer.† Recital 78 says that a business that is merely the provider of an online marketplace for a product is not an economic operator under the CRA, while one that also distributes the product is its distributor. It does not name app stores, and we found nothing on their legal role in the guidance or the FAQ.
+The manufacturer is the person or company that develops a product, or has it developed, and markets it under its own name or trademark (Article 3(13)). That can be a solo developer. Publishing through a store does not by itself make the store the manufacturer.†
 
-## Is my server part of the product?
+We found nothing on the legal role of app stores in the guidance or the FAQ. Recital 78 covers online marketplaces in general: one that is merely the provider of the marketplace is not an economic operator under the CRA; one that also distributes the product is its distributor.
 
-Yes, if the app could not perform one of its functions without it, and you built it or had it built under your responsibility (Article 3(2)).
+## Is my own backend part of the product?
 
-Ready-made services, such as a support chat, are treated like components: assess the risks and choose them with care (Guidance points 200 to 202). The same goes for SDKs. If you find a vulnerability in one, report it to whoever makes or maintains it, and address and remediate it in your app. If you develop a fix for the SDK itself, share it with them (Article 13(5) and 13(6)).
+Yes, if the app could not perform one of its functions without it, and you built it or had it built under your responsibility (Article 3(2)). The guidance does not count further back-end systems that the app does not interact with directly (point 205). You still assess the risks they bring (point 206).
+
+Ready-made services, such as a support chat, are treated like components: assess the risks and choose them with care (Guidance points 200 to 202). The same goes for SDKs. If you find a vulnerability in one, report it to whoever makes or maintains it, and address and remediate it in your app. The guidance says you do not have to report it if you can confirm that they already know (point 223). If you develop a fix for the SDK itself, share it with them (Article 13(5) and 13(6)).
 
 ## What about apps I released before December 2027?
 
 - **Reporting applies to them too.** It covers actively exploited vulnerabilities and severe incidents. The early warning is due without undue delay, and at the latest within 24 hours of becoming aware (Articles 14 and 69(3)). You also inform the affected users (Article 14(8)). See [Early warning within 24 hours](cra-24-hour-early-warning.md).
-- **The other duties apply only after a substantial modification** made from 11 December 2027 (Article 69(2)). This is a change that affects how the app meets the security requirements of Annex I Part I, or that changes its intended purpose (Article 3(30)). Security updates generally do not count as one, and neither do minor changes such as a new interface language (recital 39; Guidance points 104 to 108). A small feature can, if it adds risks your risk assessment did not cover, such as a "remember me" login (example 44).
+- **The other duties apply only after a substantial modification** made from 11 December 2027 (Article 69(2)): a change that affects how the app meets the security requirements of Annex I Part I, or that changes its intended purpose (Article 3(30)). Security updates and minor changes, such as a new interface language, generally do not count (recital 39; Guidance points 104 to 108). A small feature can count if it adds a risk that your risk assessment did not cover, such as a "remember me" login (example 44). If you substantially modify a product placed on the market before that date, the guidance limits your obligations to the modified parts, unless the change negatively affects the cybersecurity of the whole product (point 124).
 - **A routine update keeps the original date.** All copies of a version count as placed on the market when it is first offered. Only a substantial modification gets a new date (points 13 to 15). We use that date for Article 69(2) too.†
 - **An app that your device needs follows the device.** The dates above are only for standalone apps. If app and device are one product, each unit of the device has its own date (points 16 and 25). An app released in 2026 can be part of a device placed on the market in 2028.†
 - **iOS and Android builds are distinct products** in the guidance (point 14). They may share a risk assessment and documentation if their cybersecurity properties do not differ. The assessment must reflect different software stacks or update mechanisms (points 174 to 177).
@@ -73,20 +69,14 @@ Ready-made services, such as a support chat, are treated like components: assess
 - [ ] Find out which national incident response team (CSIRT) receives your reports (Article 14(7)).
 - [ ] Create an EU Login account with multi-factor authentication. ENISA advises registering on its reporting platform only when you need to notify (ENISA FAQ 9).
 - [ ] Check whether the app's core function is listed in Annex III, for example a password manager or VPN. Products outside Annexes III and IV can use self-assessment (Article 32(1); Guidance point 137).
-- [ ] Note when each version was first offered in the EU. We suggest a risk assessment before the first update with new features that you release from 11 December 2027, so that you can tell whether the update is a substantial modification (Articles 3(30) and 69(2)).
-- [ ] For apps first offered or substantially modified from that date, plan the risk assessment, vulnerability handling, an [SBOM](cra-sbom.md) (a list of the app's components), [support period](cra-support-period.md), user information, technical documentation, conformity assessment, EU declaration of conformity and CE marking (Articles 13, 28 and 30 to 32; Annexes I, II, V and VII).
+- [ ] Note when each version was first offered in the EU. Before the first update with new features from 11 December 2027, do a risk assessment. It helps you tell whether the update is a substantial modification (Articles 3(30) and 69(2)).
+- [ ] For apps first offered or substantially modified from that date, start with the risk assessment, an [SBOM](cra-sbom.md) (a list of the app's components) and the [support period](cra-support-period.md). The [CRA FAQ](../cra-faq.md#what-else-does-the-cra-expect-from-a-manufacturer) lists the other duties.
 
 ## How Hullmark can help
 
 [Hullmark](https://github.com/hullmark/hullmark) is an open-source command-line tool that helps you prepare. It does not decide whether the CRA applies to your app. `hullmark check` asks about your app and lists the gaps, each with the article it comes from; it supports self-assessment. `hullmark sbom generate` creates an SBOM with [Syft](https://github.com/anchore/syft), if Syft is installed, and `hullmark vulns` checks it for known vulnerabilities. There are [binaries for Linux and Windows](../../README.md#install). On macOS, [build from source](../../README.md#build-from-source).
 
-Syft reads the lock files of an app project, not the finished app. Without a lock file, the libraries are missing from the SBOM:
-
-- **Android:** Syft needs a `gradle.lockfile`, which you have to [turn on](../commands/sbom.md#gradle-and-android).
-- **iOS:** Syft reads `Package.resolved` and `Podfile.lock`. OSV, the database that `vulns` uses, does not cover CocoaPods, so pods are listed but not checked.
-- **Flutter:** Syft reads `pubspec.lock`. The native Android and iOS parts need their own lock files.
-
-[SBOM for the CRA](cra-sbom.md) shows the commands with their output.
+Syft reads the lock files of a project, not the finished app. [SBOM for the CRA](cra-sbom.md) shows which file your platform needs and what the commands print.
 
 ## Sources
 
@@ -97,6 +87,6 @@ Syft reads the lock files of an app project, not the finished app. Without a loc
 
 ---
 
-Updated on 29 December 2026. Last checked: the Regulation on 29 December 2026, against the version published in the Official Journal; the guidance and the FAQs on 23 December 2026. Commands tested with Hullmark 0.1.0 and Syft 1.57.2.
+Updated on 30 December 2026. Sources last checked on 29 December 2026. Commands tested with Hullmark 0.1.0.
 
-**Disclaimer:** Hullmark is a tool, not legal advice and not a certification. This guide helps you prepare. It does not say whether the CRA applies to your app. For a decision about a specific product, read the sources or ask a lawyer.
+**Disclaimer:** This guide is not legal advice and not a certification. It does not say whether the CRA applies to your app. For a decision about a specific product, read the sources or ask a lawyer.
