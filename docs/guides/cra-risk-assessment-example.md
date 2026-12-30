@@ -1,12 +1,12 @@
 # CRA risk assessment: a filled-in example and a template
 
-This guide shows what a cybersecurity risk assessment for the EU Cyber Resilience Act (CRA) can look like for a small product. It has a short method, a complete example for a made-up mobile app with a backend, and an [empty template](#empty-template). It is not legal advice.
+This guide shows what a cybersecurity risk assessment for the EU Cyber Resilience Act (CRA) can look like for a small product. It has a short method, a filled-in example for a made-up mobile app with a backend, and an [empty template](#empty-template). It is not legal advice.
 
 ## Short answer
 
 If the CRA [applies to your product](cra-ios-android-app.md), you assess its cybersecurity risks, write the assessment down and use it from planning to maintenance (Article 13(2) and 13(3)). It contains at least:
 
-- an analysis of the risks, based on what the product is for, how people can be expected to use it, and where it runs;
+- an analysis of the risks, based on what the product is for, how people can be expected to use it, where it runs, and how long it is expected to be in use;
 - for each security requirement in Annex I Part I, point (2): whether it applies, and how you implement it;
 - how you apply Annex I Part I, point (1), and the vulnerability handling requirements of Part II.
 
@@ -19,12 +19,11 @@ The assessment is part of the technical documentation (Article 13(4)). This appl
 | Question | Answer | Source |
 |---|---|---|
 | What is it for? | To minimise risks, prevent incidents and limit their impact, also on the health and safety of users. You take the result into account in planning, design, development, production, delivery and maintenance. | Article 13(2) |
-| What is it based on? | At least the intended purpose, the reasonably foreseeable use and the conditions of use, such as the environment and the assets to protect. It takes into account how long the product is expected to be in use. | Article 13(3) |
-| What if a requirement does not apply? | Give a clear justification in the technical documentation. If there is still a risk, address it in another way, for example by informing users. | Article 13(4); recital 55 |
-| Can I leave out parts of vulnerability handling? | Recital 54 says that manufacturers should meet all of these requirements throughout the support period. | Recital 54; Annex I Part II |
+| What if a requirement does not apply? | Give a clear justification in the technical documentation. If there is still a risk, address it in another way, for example by informing users. The guidance says that you cannot pass a risk on to users to make up for shortcomings in the design. | Article 13(4); recital 55; Guidance point 161 |
+| Can I leave out parts of vulnerability handling? | Plan for all of it. Recital 54 says that manufacturers should meet all of these requirements throughout the support period. | Recital 54; Annex I Part II |
 | When do I update it? | As appropriate during the [support period](cra-support-period.md), and where applicable when you learn of new vulnerabilities or get relevant information from others. | Article 13(3) and 13(7) |
 | Is there an official form or scale? | Articles 13(2) to 13(4) set none. The scale below is our suggestion. | Article 13(2) to 13(4) |
-| Must I publish it? | We found no such duty.† An authority can ask for it with a reasoned request. The user information does name known or foreseeable circumstances that may lead to significant risks. | Article 13(22); Annex II, point 5 |
+| Must I publish it? | Not as far as we found.† An authority can ask for it with a reasoned request. The user information does name known or foreseeable circumstances that may lead to significant risks. | Article 13(22); Annex II, point 5 |
 | One assessment for iOS and Android? | The guidance allows a shared one if the cybersecurity properties do not differ. It must reflect different software stacks or update mechanisms. | Guidance points 174 to 177 |
 
 ## A short method
@@ -35,25 +34,28 @@ The assessment is part of the technical documentation (Article 13(4)). This appl
    - Who could misuse this, and how?
    - What if a component has a vulnerability, or a phone is lost?
    - What if our own accounts or keys are stolen?
-   - What if the service is down? Could our product harm others?
+   - What if the service is down, or a provider we rely on is breached? Could our product harm others?
+   - For a device: what if someone opens it or connects to its debug port?
 4. **Rate each risk** before and after your measures. The CRA describes a risk as a combination of how large the loss or disruption is and how likely the incident is (Article 3(37)). We multiply two numbers:
 
    | | 1 | 2 | 3 |
    |---|---|---|---|
    | **Likelihood (L)** | Needs rare skill, access or luck | Possible for a motivated attacker | Easy, automated or already common |
-   | **Impact (I)** | Nuisance to one user | Loss for one or a few users | Many users, sensitive data, or safety |
+   | **Impact (I)** | Small nuisance | Loss for one or a few users, or an outage for many | Serious loss for many users, sensitive data such as health data, or safety |
 
    1 to 2 is low, 3 to 4 is medium, 6 to 9 is high.
-5. **Decide:** remove the cause, reduce the risk, or accept what is left, with a name and a reason. We suggest not to release with a high risk left.
-6. **Go through Annex I** and write one line per requirement. "Too expensive" does not explain why a requirement does not fit the product.†
+5. **Decide:** remove the cause or reduce the risk. For what is left, write down why the measures are enough for the intended purpose and the foreseeable use, who decided, and when you look again. The guidance says that your own risk tolerance, strategy or costs do not count here, and that you may place a product on the market only when the remaining risks have been sufficiently addressed (points 157 to 159). We suggest not to release with a high risk left.
+6. **Go through Annex I** and write one line per requirement.
 
 Ten rows about your product are more useful than fifty copied ones.
 
 ## Worked example
 
-Example Lists and its maker do not exist. The measures and ratings show the level of detail. They are not advice for a real product, and they do not mean that such a product would meet the Regulation.
+Example Lists and its maker do not exist. The measures and ratings show the level of detail. They are not advice for a real product, and they do not mean that such a product would meet the Regulation. The list of risks is not complete; your product will have others.
 
-**Example Lists 3.2**, apps for Android and iOS with a backend. Assessment 1.0 of 4 October 2027, before release. Prepared by the developer, approved by the owner. Next review by April 2028.
+Keep your own assessment out of public repositories: it lists your weak points.
+
+**Example Lists 3.2**, apps for Android and iOS with a backend. Assessment 1.0 of 10 January 2028, before release. Prepared by the developer, approved by the owner. Next review by July 2028.
 
 ### 1. Product and use
 
@@ -80,61 +82,65 @@ Example Lists and its maker do not exist. The measures and ratings show the leve
 
 | No. | What could happen | L × I before | Measures | L × I after |
 |---|---|---|---|---|
-| R1 | Attackers try passwords leaked from other sites and take over accounts | 3 × 2 = 6, high | Limit on attempts, known leaked passwords refused, optional second factor, e-mail about a sign-in on a new device | 1 × 2 = 2, low |
+| R1 | Attackers try passwords leaked from other sites and take over some accounts | 3 × 2 = 6, high | Limit on attempts, known leaked passwords refused, optional second factor, e-mail about a sign-in on a new device | 1 × 2 = 2, low |
 | R2 | A user changes an ID in an API request and reads other people's lists | 2 × 3 = 6, high | One central permission check, a test for every endpoint, random IDs | 1 × 3 = 3, medium |
 | R3 | Traffic is read or changed on public Wi-Fi | 2 × 2 = 4, medium | TLS only; the apps block unencrypted connections | 1 × 2 = 2, low |
-| R4 | Someone reads the lists on a lost, unlocked phone | 2 × 1 = 2, low | Optional app lock, sign out other devices | 2 × 1 = 2, low |
-| R5 | A library in the app or backend has an exploitable vulnerability | 3 × 2 = 6, high | SBOM and scan for every release and every night, target times for fixes, few libraries | 2 × 2 = 4, medium |
+| R4 | Someone reads the lists on a lost, unlocked phone | 2 × 1 = 2, low | Optional app lock, sign out other devices | 2 × 1 = 2, low (the lock is optional, so we do not count it) |
+| R5 | A library in the app or backend has an exploitable vulnerability | 3 × 3 = 9, high | SBOM and scan for every release and every night, few libraries; the backend is updated within 48 hours if a flaw can be reached from the internet; the API account has limited database rights | 1 × 3 = 3, medium |
 | R6 | A stolen build or store account is used to ship a malicious update | 2 × 3 = 6, high | Hardware keys for these accounts, signing only in the build service, two people approve a release | 1 × 3 = 3, medium |
-| R7 | The backend is overloaded or down | 2 × 2 = 4, medium | Lists work offline and sync later, rate limits, daily backups | 2 × 1 = 2, low |
+| R7 | The backend is overloaded or down, for example because the hosting provider fails | 2 × 2 = 4, medium | Lists work offline and sync later, rate limits | 2 × 1 = 2, low |
 | R8 | A sync error makes all phones retry at once and overloads other services | 2 × 2 = 4, medium | Growing, random waiting time between retries; a switch on the server to pause sync | 1 × 2 = 2, low |
 | R9 | A list with passwords is shared by a public link | 2 × 2 = 4, medium | Links expire after 7 days and can be revoked; app and instructions say not to store passwords | 1 × 2 = 2, low |
 | R10 | Data stays on the server after a user leaves | 2 × 2 = 4, medium | "Delete account and data" in the app, backups deleted after 30 days | 1 × 2 = 2, low |
+| R11 | The hosting or e-mail provider is breached, and attackers read lists or password reset links | 2 × 3 = 6, high | Database and backups encrypted with a key kept at another provider, no lists in e-mails, reset links work once and for 15 minutes | 1 × 3 = 3, medium |
 
-**Accepted by the owner on 4 October 2027** (medium risks):
+**Why the remaining medium risks are sufficiently addressed** (owner, 10 January 2028):
 
 - **R2:** a missed check would affect many users, but every endpoint has a test and a second person reviews changes. We look at it again after any report from outside.
-- **R5:** new vulnerabilities cannot be ruled out. We look at it again if we miss a target time twice.
-- **R6:** a team of three cannot exclude it. We look at it again at any sign of misuse in the account logs.
+- **R5:** new vulnerabilities cannot be ruled out, but we scan every night, close flaws that can be reached from the internet within 48 hours, and limit what the API account can do. We look at it again if we miss a target time twice.
+- **R6:** an attacker would need a hardware key and the approval of a second person. We look at it again at any sign of misuse in the account logs.
+- **R11:** a stolen copy of the database cannot be read without the key, and a reset link is of use only for 15 minutes. We look at it again when we change a provider or one reports an incident.
+
+If you work alone, write what you do instead of a second person, for example an alert for every sign-in to your store and build accounts.
 
 ### 4. Requirements for the product (Annex I Part I)
 
-**Point (1), level of security based on the risks:** the measures bring every risk to low or medium, and the owner has accepted the medium ones.
+**Point (1), level of security based on the risks:** the measures for points (a) to (m) address every risk in section 3, and we found no risk that needs another measure. Not shown yet, because row (h) is open.
 
 | Point (2) | Requirement, in short | Applies | How we implement it, or why it does not apply | Risks |
 |---|---|---|---|---|
 | (a) | No known exploitable vulnerabilities | Yes | Scan before each release; every finding gets a decision and a reason. No release with a finding that is exploitable in the product | R5 |
 | (b) | Secure by default, reset possible | Yes | Lists are private; no link exists until the user creates one. "Reset app" restores the original settings | R9 |
 | (c) | Security updates, automatic where applicable | Yes | Through the app stores, automatically unless the user turns that off. The app shows a notice about a security update, and the user can postpone it. We update the backend | R5 |
-| (d) | Protection from unauthorised access | Yes | Accounts, permission check for each list, e-mail about a sign-in on a new device | R1, R2 |
-| (e) | Confidentiality of data | Yes | TLS, storage encryption of the phone, encrypted database and backups | R2, R3, R4, R9 |
-| (f) | Integrity of data and programs | Yes | Signed apps, TLS, checksum of the local database with a message if it is damaged | R3, R6 |
-| (g) | Only necessary data | Yes | E-mail address, password hash and lists. No location, no contacts, no advertising data | R10 |
-| (h) | Essential functions stay available | Yes | Offline use, rate limits, daily backups. **Open:** the last restore test failed | R7 |
-| (i) | Little impact on other services | Yes | Waiting time between retries, switch to pause sync | R8 |
+| (d) | Protection from unauthorised access, reports of it | Yes | Accounts, permission check for each list, e-mail about a sign-in on a new device, short-lived reset links | R1, R2, R11 |
+| (e) | Confidentiality of data | Yes | TLS, storage encryption of the phone, encrypted database and backups | R2, R3, R4, R9, R11 |
+| (f) | Integrity of data, commands, programs, configuration | Yes | Signed apps, TLS, checksum of the local database with a message if it is damaged | R3, R6 |
+| (g) | Only necessary data | Yes | E-mail address, password hash, lists, and records of sign-ins and changes for row (l). No location, no contacts, no advertising data | R10 |
+| (h) | Essential functions stay available, also after an incident | Yes | Offline use, rate limits, daily backups. **Open:** the last restore test failed | R7 |
+| (i) | Little impact on other devices and networks | Yes | Waiting time between retries, switch to pause sync | R8 |
 | (j) | Limited attack surface | Yes | One API, no admin interface on the internet, only the permissions the app needs | R2 |
-| (k) | Reduced impact of an incident | Yes | App sandbox, API account with limited database rights, keys can be replaced within an hour | R2, R6 |
+| (k) | Reduced impact of an incident | Yes | App sandbox, API account with limited database rights, keys can be replaced within an hour | R2, R5, R6 |
 | (l) | Recording and monitoring, with opt-out | Yes | The app shows sign-ins and changes to shared lists; users can turn this log off | R1 |
-| (m) | Permanent removal of data; secure transfer | Partly | "Delete account and data" removes the data and settings from phone and server, and from backups after 30 days. **Secure transfer does not apply:** the product has no export to other products or systems. If we add one, this row changes | R10 |
+| (m) | Permanent removal of data, secure transfer | Partly | "Delete account and data" removes the data and settings from phone and server, and from backups after 30 days. **Secure transfer does not apply:** the product has no export to other products or systems. If we add one, this row changes | R10 |
 
 ### 5. Vulnerability handling (Annex I Part II)
 
 | Point | Requirement, in short | How we apply it |
 |---|---|---|
-| (1) | Components and vulnerabilities, SBOM | [SBOM](cra-sbom.md) for each app and the backend, kept with the release |
-| (2) | Fixes without delay | Target: critical within 7 days, high within 30. Security fixes go out as their own release |
+| (1) | Components and vulnerabilities, SBOM | [SBOM](cra-sbom.md) for each app and the backend, kept with the release, and a list of known vulnerabilities with our decisions |
+| (2) | Fixes without delay, separate from new features where feasible | Our own targets; the CRA says "without delay" and sets no number of days. Actively exploited: at once, and see the [24-hour early warning](cra-24-hour-early-warning.md). Backend flaws that can be reached from the internet: within 48 hours. Others: critical within 7 days, high within 30. Security fixes go out as their own release |
 | (3) | Regular tests and reviews | Nightly scan, permission tests in every build, external test once a year |
 | (4) | Information about fixed vulnerabilities | Security page: the vulnerability, affected versions, impact, severity, what to do |
-| (5) | Disclosure policy | Published on our website; each report is logged with its dates |
-| (6) | Contact address | In the app, on the website and in [`security.txt`](security-txt.md) |
+| (5) | Coordinated vulnerability disclosure policy | Published on our website; each report is logged with its dates |
+| (6) | Contact address for reports | In the app, on the website and in [`security.txt`](security-txt.md) |
 | (7) | Secure distribution of updates | Signed updates through the app stores |
-| (8) | Free security updates with a message | For all users, also without a paid plan, with a notice in the app |
+| (8) | Free security updates without delay, with a message | For all users, also without a paid plan, with a notice in the app |
 
 ### 6. Result
 
-- **Highest risk left:** R5, medium (4).
-- **Open before release:** repeat the restore test of the backups (developer, by 15 October 2027). Until it passes, row (h) is not done.
-- **Decision:** not ready for release. Owner, 4 October 2027.
+- **Highest risks left:** R2, R5, R6 and R11, medium (3).
+- **Open before release:** repeat the restore test of the backups (developer, by 21 January 2028). Until it passes, row (h) is not done.
+- **Decision:** not ready for release. Owner, 10 January 2028.
 
 ## Empty template
 
@@ -142,6 +148,8 @@ Copy this into a file next to your technical documentation. Read the text of [An
 
 ```markdown
 # Cybersecurity risk assessment: PRODUCT, VERSION
+
+Keep it out of public repositories: it lists your weak points.
 
 Date and version of this assessment:
 Prepared by / approved by:
@@ -168,7 +176,7 @@ Next review by:
 |---|---|---|---|---|
 | R1 |  |  |  |  |
 
-Accepted risks (number, reason, who, date, when we look again):
+Remaining risks (number, why the measures are enough, who decided, date, when we look again):
 
 ## 4. Requirements for the product (Annex I Part I)
 Point (1), level of security based on the risks:
@@ -182,7 +190,7 @@ Point (1), level of security based on the risks:
 | (e) Confidentiality of data |  |  |  |
 | (f) Integrity of data, commands, programs, configuration |  |  |  |
 | (g) Only necessary data |  |  |  |
-| (h) Essential functions stay available |  |  |  |
+| (h) Essential functions stay available, also after an incident |  |  |  |
 | (i) Little impact on other devices and networks |  |  |  |
 | (j) Limited attack surface |  |  |  |
 | (k) Reduced impact of an incident |  |  |  |
@@ -210,10 +218,8 @@ Point (1), level of security based on the risks:
 
 ## Checklist
 
-- [ ] Describe the product as people really use it, including misuse you can foresee.
 - [ ] Include your own backend, your build and store accounts, and the libraries you use. You exercise due diligence with components from others (Article 13(5)).
-- [ ] Rate each risk before and after your measures, and name who accepts what is left.
-- [ ] Write one line for every point of Annex I, with a reason where something does not apply.
+- [ ] Rate each risk before and after your measures, and write down why what is left is sufficiently addressed.
 - [ ] Add known or foreseeable significant risks to the user information (Annex II, point 5).
 - [ ] Store the assessment with the technical documentation. You keep that for at least 10 years after the product is placed on the market, or for the support period if that is longer (Article 13(13)).
 - [ ] Before an update with new features, check whether it adds a risk that is not covered yet. It may then be a [substantial modification](cra-ios-android-app.md#what-about-apps-i-released-before-december-2027) (Article 3(30)).
@@ -225,10 +231,10 @@ Point (1), level of security based on the risks:
 ## Sources
 
 - **CRA:** [Regulation (EU) 2024/2847](https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng), the legal text: Articles 3, 13, 69 and 71, Annexes I, II and VII, recitals 54 and 55.
-- **Guidance:** [Commission guidance C/2026/6013](https://data.europa.eu/eli/C/2026/6013/oj), points 174 to 177. Not legally binding.
+- **Guidance:** [Commission guidance C/2026/6013](https://data.europa.eu/eli/C/2026/6013/oj), points 156 to 177. Not legally binding.
 
 ---
 
-Updated on 30 December 2026. Sources last checked on 30 December 2026; the guidance on 29 December 2026.
+Updated on 30 December 2026. Sources last checked on 30 December 2026.
 
 **Disclaimer:** This guide is not legal advice and not a certification. A filled-in template does not by itself show that a product meets the Regulation. For a decision about a specific product, read the sources or ask a lawyer.

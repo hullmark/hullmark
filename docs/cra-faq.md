@@ -212,7 +212,7 @@ Reporting already applies, and the other obligations follow on 11 December 2027.
 - [ ] Publish a vulnerability disclosure policy and a contact address; `hullmark init` drafts the files for both (Annex I Part II, points 5 and 6).
 - [ ] Decide the support period, state its end date where you sell the product, and write down why (Article 13(8) and 13(19)).
 - [ ] Check whether your product falls into Annex III or IV (Articles 7, 8, 32).
-- [ ] Start the risk assessment and the technical documentation (Article 13(2) to 13(4), Annex VII).
+- [ ] Start the [risk assessment](guides/cra-risk-assessment-example.md) and the technical documentation (Article 13(2) to 13(4), Annex VII).
 
 [`hullmark check`](commands/check.md) runs a readiness checklist and lists your gaps.
 
