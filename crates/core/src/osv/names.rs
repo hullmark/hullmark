@@ -258,7 +258,9 @@ pub(crate) fn has_version_form(version: &str, ecosystem: &Ecosystem) -> bool {
 
 /// How known access tokens start, in lowercase with `-` for `_`, and how many
 /// characters must follow at least; the last field says whether `-` and `_`
-/// can be among them. No name or version in the OSV data has this form.
+/// can be among them. Then a digit must be among the first 60, because the name
+/// of a tool can go on with words too. No name or version in the OSV data has
+/// this form.
 const TOKENS: [(&str, usize, bool); 14] = [
     ("ghp-", 30, false),
     ("gho-", 30, false),
@@ -309,6 +311,8 @@ pub(crate) fn token_at(text: &str, start: usize, lowercase: bool) -> bool {
             .count()
     };
     let digit = |n: usize| rest.iter().take(n).any(u8::is_ascii_digit);
+    let digit_in_run =
+        |skip: usize| (rest.iter().skip(skip).take(run(skip, 60, true))).any(u8::is_ascii_digit);
     if starts("akia") || starts("asia") {
         let capitals = (rest.iter().take(20)).all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
         return run(0, 21, false) == 20 && (capitals || (lowercase && digit(20)));
@@ -316,9 +320,10 @@ pub(crate) fn token_at(text: &str, start: usize, lowercase: bool) -> bool {
     if starts("eyj") {
         return run(3, 20, true) == 20 && (rest.starts_with(b"eyJ") || (lowercase && digit(23)));
     }
-    TOKENS
-        .iter()
-        .any(|(prefix, min, marks)| starts(prefix) && run(prefix.len(), *min, *marks) == *min)
+    TOKENS.iter().any(|(prefix, min, marks)| {
+        let n = prefix.len();
+        starts(prefix) && run(n, *min, *marks) == *min && (!marks || digit_in_run(n))
+    })
 }
 
 /// Whether `version` is `v` or `V` and `parts` numbers joined by `.`,
