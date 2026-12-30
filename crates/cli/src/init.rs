@@ -132,6 +132,11 @@ pub fn run(args: &InitArgs, settings: &Settings) -> Result<(), CliError> {
             existing.push(*name);
         }
     }
+    for name in other_spellings(&args.dir, existing.contains(&"SECURITY.md")) {
+        stderr::line(format!(
+            "warning: there is already a security policy in {name}; keep only one, named SECURITY.md, which hullmark check looks for"
+        ));
+    }
     let policies = OTHER_POLICY_DIRS.map(|dir| format!("{dir}/SECURITY.md"));
     for name in policies.iter().filter(|name| is_file(&args.dir, name)) {
         stderr::line(format!(
@@ -215,6 +220,27 @@ fn draft_error(e: CliError) -> CliError {
         CliError::OutputExists(path) => CliError::DraftExists(path),
         e => e,
     }
+}
+
+/// The files directly in `dir` whose names are `SECURITY.md` in other letter
+/// case, sorted. `exists` tells whether opening `SECURITY.md` finds a file:
+/// on a file system that ignores case, that can be the same file.
+fn other_spellings(dir: &Path, exists: bool) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_dir()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.eq_ignore_ascii_case("SECURITY.md"))
+        .collect();
+    let count = names.len();
+    names.retain(|name| name != "SECURITY.md");
+    if exists && names.len() == count {
+        names.clear();
+    }
+    names.sort();
+    names
 }
 
 /// Whether `dir` has the file `name` (`/`-separated). A link in place of the

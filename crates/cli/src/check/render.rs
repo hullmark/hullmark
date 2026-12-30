@@ -7,8 +7,11 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use hullmark_core::readiness::{FileProblem, Item, ProblemKind, Report, Status, UnreadFormat};
+use hullmark_core::readiness::{
+    FileProblem, Item, ProblemKind, Report, Status, UNSURE, UnreadFormat,
+};
 use hullmark_core::rules::{Check, CraRef, Rule, RuleOrigin, Severity};
+use hullmark_core::security_txt;
 use hullmark_core::{
     RuleSet, escape_for_log_line, escape_for_markdown_prose, escape_for_terminal,
     markdown_code_span,
@@ -218,6 +221,12 @@ fn score(report: &Report) -> String {
         1 => " 1 rule does not apply, based on your answers.".to_owned(),
         n => format!(" {n} rules do not apply, based on your answers."),
     });
+    let unsure = report.context.iter().filter(|c| c.answer == Some(UNSURE));
+    text.push_str(&match unsure.count() {
+        0 => String::new(),
+        1 => " 1 question about your product is answered \"Not sure yet\".".to_owned(),
+        n => format!(" {n} questions about your product are answered \"Not sure yet\"."),
+    });
     text
 }
 
@@ -315,14 +324,23 @@ fn met_how(item: &Item, s: Style) -> String {
             format!("answer: {}", answer_label(item.rule, Some(answer), s))
         }
         Status::MetByCheck(result) => {
-            let found = s.code(result.passed.as_deref().unwrap_or_default());
-            match result.unchecked {
-                Some(format) => format!("found {found}, content not checked: {}", unread(format)),
-                None if matches!(item.rule.check, Some(Check::Sbom { .. })) => {
-                    format!("found {found}; completeness not checked")
-                }
-                None => format!("found {found}"),
+            let path = result.passed.as_deref().unwrap_or_default();
+            let found = s.code(path);
+            if let Some(format) = result.unchecked {
+                return format!("found {found}, content not checked: {}", unread(format));
             }
+            let limit = match item.rule.check {
+                Some(Check::Sbom { .. }) => "; completeness not checked",
+                Some(Check::FileContains { heading: true, .. }) => {
+                    "; text of the section not checked"
+                }
+                // The format of a security.txt is checked.
+                Some(Check::FileExists { .. }) if !security_txt::is_named(path) => {
+                    "; content not checked"
+                }
+                _ => "",
+            };
+            format!("found {found}{limit}")
         }
         _ => String::new(),
     }
@@ -536,6 +554,8 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
         ProblemKind::NotUtf8 => "not UTF-8".to_owned(),
         ProblemKind::InvalidPath => "not a plain relative path, not checked".to_owned(),
         ProblemKind::Unreadable(kind) => format!("cannot be read ({kind})"),
+        ProblemKind::More(1) => "and 1 more problem".to_owned(),
+        ProblemKind::More(n) => format!("and {n} more problems"),
     };
     format!("{}: {}", s.code(&p.path), s.esc(&what))
 }
@@ -555,7 +575,33 @@ fn link(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use hullmark_core::readiness::ContextAnswer;
+
     use super::*;
+
+    #[test]
+    fn score_counts_the_open_questions_about_the_product() {
+        let rules = RuleSet::builtin().unwrap();
+        let rule = &rules.rules()[0];
+        let report = |answers: &[Option<&'static str>]| Report {
+            gaps: Vec::new(),
+            met: Vec::new(),
+            unknown: vec![rule],
+            not_applicable: 0,
+            context: (answers.iter())
+                .map(|&answer| ContextAnswer { rule, answer })
+                .collect(),
+            notes: Vec::new(),
+        };
+        let none = score(&report(&[Some("yes"), None]));
+        assert!(!none.contains("Not sure yet"), "{none}");
+        let one = score(&report(&[Some(UNSURE), Some("yes")]));
+        let end = " 1 question about your product is answered \"Not sure yet\".";
+        assert!(one.ends_with(end), "{one}");
+        let two = score(&report(&[Some(UNSURE), Some(UNSURE)]));
+        let end = " 2 questions about your product are answered \"Not sure yet\".";
+        assert!(two.ends_with(end), "{two}");
+    }
 
     #[test]
     fn score_uses_the_singular_for_one_rule() {

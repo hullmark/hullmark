@@ -64,7 +64,7 @@ How the score is counted:
 - **Met**: checks that pass, and questions whose answer is one of the answers that count as met. For the built-in rules that is "Yes"; for the support period, a documented period that matches the expected time of use (at least five years, or shorter for a shorter expected use). An answer that a requirement, or a part of it, does not apply counts only if the risk assessment question is answered "Yes"; otherwise it is a gap that says so. "Partly", "No", "Planned", "Not sure yet" and unanswered questions are gaps.
 - **May apply**: scored rules whose applicability depends on unanswered scope questions are listed separately.
 
-The percentage is the number of met rules divided by the number of applicable rules plus those that may apply, rounded down. Unanswered scope questions therefore cannot raise it. `--fail-under N` compares the percentage with N. If no scored rule applies or may apply, the report says so instead of showing a score, and `--fail-under` counts it as 100. Gaps are sorted by severity (high first), then by id.
+The percentage is the number of met rules divided by the number of applicable rules plus those that may apply, rounded down. Unanswered scope questions therefore cannot raise it. If scope or category questions are answered "Not sure yet", the report gives their number next to the score. `--fail-under N` compares the percentage with N. If no scored rule applies or may apply, the report says so instead of showing a score, and `--fail-under` counts it as 100. Gaps are sorted by severity (high first), then by id.
 
 A new version of Hullmark can add or change rules, and then the same answers and files can give another score. If you use `--fail-under`, pin the version.
 
@@ -81,12 +81,17 @@ A file counts only if:
 
 - it is a regular file inside the project, of at most 1 MiB (50 MiB for an SBOM). Symbolic links are followed only while they stay inside; other links are reported and not read. On Linux, `check` needs `/proc` for this; without it, as in some containers, no file counts, and the report says why.
 - it is not empty or only whitespace.
+- it is not in UTF-16, which Windows PowerShell 5.1 writes with `>`. This is recognised by the byte order mark at the start.
 - it has no `[REPLACE:` placeholder left from [`hullmark init`](init.md): a draft that is not filled in is a gap. SBOMs are not searched for it.
-- it contains the text the check looks for: a `Contact:` field, or a Markdown heading that starts with "Support period", both in any letter case. The [rule schema](../../rules/schema.md#check) describes how headings are matched. The check does not read what the support period section says, for example whether it gives the end date with month and year, which Article 13(19) asks for.
-- a `security.txt` passes the format checks of RFC 9116. An `Expires` more than a year ahead and an OpenPGP signature (not checked) are only warnings.
+- it contains the text the check looks for: a `Contact:` field, or a Markdown heading that starts with "Support period", both in any letter case. The [rule schema](../../rules/schema.md#check) describes how headings are matched. The check does not read what the support period section says, for example whether it gives the end date with month and year, which Article 13(19) asks for. The report says "text of the section not checked", also if there is only the heading. For the security policy it says "content not checked": any text in `SECURITY.md` counts.
+- a `security.txt` passes the format checks of RFC 9116 and has no byte order mark at the start. `Contact` needs an address: `mailto:` with one that contains `@`, `tel:` with a number, or `https://` with a host. `Policy` and `Canonical` need `https://` with a host. Whether an address works is not checked. In a file with an OpenPGP cleartext signature, the fields are checked in the same way, but the signature is not; a warning says so. In such a file, fields count only after the first empty line, where the signed text starts. A file that starts like a signed one but has no `-----BEGIN PGP SIGNATURE-----` line, for example because it was cut off, does not count. An `Expires` more than a year ahead is also only a warning.
 - an SBOM can be read by [`sbom inspect`](sbom.md#sbom-inspect) and lists at least one component besides the product and the GitHub Actions that Syft finds. If the SBOM does not mark the product, as is usual with Syft, your own project counts as a component; the [rule schema](../../rules/schema.md#check) has the details. The check does not tell whether the SBOM is complete or up to date; the report says "completeness not checked". A product without any dependencies stays a gap here.
 
 An SBOM in a format that Hullmark recognises but does not read also counts: CycloneDX XML, CycloneDX JSON of other versions, SPDX tag-value and SPDX 3 JSON-LD. The report then says "content not checked" and names a format to export it to. The check does not notice if such an SBOM lists no components or, for XML and tag-value, is broken.
+
+Except for SBOMs, the files are tried in the order of the paths in the rule, and the first one that counts is enough. Problems of the files before it, such as an expired `security.txt` or a draft with placeholders, appear as warnings with the rule. There is no warning if an earlier file only lacks the text the check looks for. The files after it are not read, so keep only one of each.
+
+The report lists at most 10 problems of one file, then the number of the others.
 
 If there are several SBOM files, one that counts is enough. If none does, the report gives only the problem of the file that is closest to counting.
 

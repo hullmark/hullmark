@@ -8,7 +8,7 @@
 use std::time::SystemTime;
 
 use crate::error::{Error, Result};
-use crate::security_txt::{has_scheme, is_language_tag, is_uri};
+use crate::security_txt::{https_authority, is_language_tag, is_mailto, is_uri};
 use crate::text::snippet;
 use crate::time::{civil_from_days, days_from_civil, unix_seconds};
 
@@ -44,15 +44,7 @@ impl Contact {
     /// `<`, `>`), is not `mailto:` with an address containing `@`, or not
     /// `https://` with a host (and no user name).
     pub fn parse(text: &str) -> Result<Self> {
-        let ok = text.len() <= MAX_URI_LEN
-            && is_uri(text)
-            && if has_scheme(text, &["mailto:"]) {
-                let to = text[7..].split('?').next().unwrap_or_default();
-                to.split_once('@')
-                    .is_some_and(|(user, host)| !user.is_empty() && !host.is_empty())
-            } else {
-                is_https(text)
-            };
+        let ok = text.len() <= MAX_URI_LEN && is_uri(text) && (is_mailto(text) || is_https(text));
         if ok {
             Ok(Self(text.to_owned()))
         } else {
@@ -89,21 +81,7 @@ impl HttpsUrl {
 /// An `https://` URI whose authority is a non-empty host with an optional
 /// numeric port, and no user name.
 fn is_https(text: &str) -> bool {
-    if !has_scheme(text, &["https://"]) {
-        return false;
-    }
-    let authority = text[8..].split(['/', '?', '#']).next().unwrap_or_default();
-    // The port follows the last `:` unless that is inside an IPv6 `[...]`.
-    let host = match authority.rsplit_once(':') {
-        Some((host, port)) if !port.contains(']') => {
-            if !port.bytes().all(|b| b.is_ascii_digit()) {
-                return false;
-            }
-            host
-        }
-        _ => authority,
-    };
-    !host.is_empty() && !host.contains('@')
+    https_authority(text).is_some_and(|authority| !authority.contains('@'))
 }
 
 /// Preferred languages for reports, as language tags (`en`, `pt-BR`).
