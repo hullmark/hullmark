@@ -14,8 +14,6 @@ Open an issue with what you did, what you expected and what happened, plus the H
 - Update `CHANGELOG.md` (section "Unreleased") for user-visible changes.
 - New dependencies need a short justification: purpose, license and alternatives considered.
 
-`cargo deny` needs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny): `cargo install --locked cargo-deny`.
-
 Before opening a pull request, run:
 
 ```sh
@@ -24,6 +22,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check
 ```
+
+`cargo deny` needs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny): `cargo install --locked cargo-deny`.
 
 ## License
 

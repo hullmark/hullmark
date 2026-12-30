@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Guides for small makers in `docs/guides/`: whether the CRA applies to an iOS or Android app, how to choose a support period, how to prepare for the 24-hour early warning, and what to do with an SBOM.
+- `SECURITY.md` states the support period: security updates until at least 31 December 2028. The repository has a `.well-known/security.txt`.
+
+### Changed
+
+- Documentation: the README starts with example output, and the pages in `docs/` are shorter and easier to scan.
+
 ### Fixed
 
 - `vulns` no longer sends OSV a version that cannot be one of a published package because of how it starts, such as a token in `pkg:npm/lib@ghp_...`. Versions must start with a digit for npm, Cargo, NuGet, RubyGems, Pub and Hex, with a digit or `v` and a digit for Swift, and for Composer also with `dev-`. Such components are listed as not checked, and the table, Markdown, SARIF and warnings leave out the version.

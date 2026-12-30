@@ -6,7 +6,7 @@ Create draft security policy files for your product:
 - `.well-known/security.txt`: the machine-readable contact file from [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116).
 - A "Support period" section for your README, printed to standard output.
 
-The EU Cyber Resilience Act (Regulation (EU) 2024/2847) expects manufacturers to have a coordinated vulnerability disclosure policy and to provide a contact address for reporting vulnerabilities (Annex I, Part II, points (5) and (6)). Article 13(19) asks them to state the end date of the support period, with at least the month and year, at the time of purchase, so the README section and `SECURITY.md` are only some of the places where it belongs. These drafts help you prepare those texts. They do not by themselves make a product meet the Regulation, and they are not legal advice: review and adapt every line before you publish.
+The EU Cyber Resilience Act (Regulation (EU) 2024/2847) expects manufacturers to have a coordinated vulnerability disclosure policy and to provide a contact address for reporting vulnerabilities (Annex I, Part II, points (5) and (6)). Article 13(19) asks them to state the end date of the support period, at least month and year, at the time of purchase. Buyers may not see a README or `SECURITY.md` at that moment, so also state the date where you sell the product. The [support period guide](../guides/cra-support-period.md) explains how to choose the date. These drafts help you prepare those texts. They do not by themselves make a product meet the Regulation, and they are not legal advice: review and adapt every line before you publish.
 
 ```text
 hullmark init [--dir DIR] [--contact URI] [--policy-url URL] [--canonical URL]
@@ -62,7 +62,7 @@ Status messages go to standard error; standard output has only the README sectio
 
 Everything you did not pass as an option, and everything only you can decide (version numbers, response times, the disclosure deadline), is a visible placeholder of the form `[REPLACE: ...]`. It renders as plain text in Markdown, so an unfinished policy is obvious to readers, and you can find every one with `grep -rn "REPLACE:" SECURITY.md .well-known`. The command prints how many are left.
 
-Without `--contact`, the `Contact` line of `security.txt` is a placeholder too. Such a file is deliberately not valid RFC 9116, so it cannot be published by mistake with a made-up address. `Policy` and `Canonical` without their options are commented out with a placeholder, so the rest of the file stays valid.
+Without `--contact`, the `Contact` line of `security.txt` is a placeholder too. Such a file is not valid RFC 9116 until you fill it in. `Policy` and `Canonical` without their options are commented out with a placeholder, so the rest of the file stays valid.
 
 ## Values
 

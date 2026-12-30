@@ -127,7 +127,7 @@ The CISA KEV catalog marks vulnerabilities that are known to be exploited. It is
 
 ## External tools
 
-`hullmark sbom generate` runs [Syft](https://github.com/anchore/syft), which has its own network features. Hullmark does not send requests for it, but sets Syft's options as follows (details in [`sbom` commands](commands/sbom.md)):
+`hullmark sbom generate` runs [Syft](https://github.com/anchore/syft), which has its own network features. Hullmark does not send requests for it, but sets Syft's options as follows (details in [How Syft is found and run](commands/sbom.md#how-syft-is-found-and-run)):
 
 - Always off: Syft's update check, `go list` in Go projects (which can download modules) and `git clone` for vcpkg.
 - Off with `--offline` (or `offline = true` in `hullmark.toml`): Syft's other network features, such as looking up licenses in package registries (`enrich`) and Java network access. These are set through environment variables, which take precedence over Syft's configuration files.

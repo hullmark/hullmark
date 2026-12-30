@@ -12,7 +12,11 @@ Every answer names the articles, annexes or recitals of the Regulation it is bas
 
 The same references are attached to each item of the readiness checklist in [`rules/cra/`](../rules/cra/).
 
+Four questions have a longer guide with a checklist: [Does the CRA apply to my iOS or Android app?](guides/cra-ios-android-app.md), [How long must I provide security updates?](guides/cra-support-period.md), [Early warning within 24 hours](guides/cra-24-hour-early-warning.md) and [SBOM for the CRA](guides/cra-sbom.md).
+
 ## Questions
+
+Short on time? Read [When do the obligations start?](#when-do-the-obligations-start) and [What should I do now?](#what-should-i-do-now).
 
 1. [What is the Cyber Resilience Act?](#what-is-the-cyber-resilience-act)
 2. [Does the CRA apply to my product?](#does-the-cra-apply-to-my-product)
@@ -111,7 +115,7 @@ Sources: CRA Article 3(1) and 3(2), recitals 11 and 12; Guidance points 20 and 2
 | **11 September 2026** | Reporting under Article 14 applies (Article 71(2)). This includes products placed on the market before 11 December 2027 (Article 69(3)). |
 | **11 December 2027** | All other provisions apply (Article 71(2)). |
 
-Products placed on the market before 11 December 2027 are subject to the CRA only if they are substantially modified on or after that date, apart from the reporting of Article 14 (Article 69(2) and 69(3)). Placing on the market concerns each individual product, not a type or model: a hardware unit first supplied in the EU from 11 December 2027 is covered even if its design is older (Guidance point 11). For standalone software, the guidance treats all copies of a version as placed on the market when that version is first offered (points 13 to 15). The guidance does not apply this to Article 69(2) in so many words; that it does apply is our reading.
+Products placed on the market before 11 December 2027 are subject to the CRA only if they are substantially modified on or after that date, apart from the reporting of Article 14 (Article 69(2) and 69(3)). Placing on the market concerns each individual product, not a type or model: a hardware unit first supplied in the EU from 11 December 2027 is covered even if its design is older (Guidance point 11). For standalone software, the guidance treats all copies of a version as placed on the market when that version is first offered (points 13 to 15). The guidance does not say this about Article 69(2); applying it there is our reading.
 
 Sources: CRA Articles 69 and 71; Guidance points 11 and 13 to 15, section 2.7.
 
@@ -132,7 +136,7 @@ A **severe incident** having an impact on the security of your product has a sim
 Also:
 
 - After either event, you inform the affected users, and where appropriate all users, about it and, where necessary, about what they can do (Article 14(8)).
-- Micro and small enterprises are not fined for missing the 24-hour early warning deadlines (Article 64(10)(a), as corrected in the [corrigendum of 2 July 2025](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555)). The duty to report, and the other deadlines, remain.
+- Article 64 on penalties applies from 11 December 2027 (Article 71(2)). It says that microenterprises and small enterprises are not fined for missing the 24-hour early warning deadlines (Article 64(10)(a), as corrected in the [corrigendum of 2 July 2025](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555)). The duty to report has applied since 11 September 2026. The exemption does not change that duty or the other deadlines.
 - The guidance says you do not have to report retroactively an exploitation you were already aware of before 11 September 2026. If you become aware of active exploitation on or after that date, the duty applies even if the vulnerability was known earlier (Guidance point 217).
 - [`hullmark deadlines`](commands/deadlines.md) calculates these dates from the times you enter.
 
@@ -152,7 +156,7 @@ Yes, if the CRA applies to your product, from 11 December 2027 (Article 71(2)). 
 
 - The SBOM is part of the technical documentation and is given to a market surveillance authority on reasoned request, where the authority needs it to check the requirements of Annex I (Annex VII, point 8).
 - You do not have to publish it (Annex II, point 9; recital 77).
-- If your product relies on your own backend (remote data processing), that backend is part of the product (Article 3(1) and 3(2)), so the SBOM should cover it too.
+- If your product relies on your own backend (remote data processing), that backend is part of the product (Article 3(1) and 3(2)), so the SBOM should cover it too; that is our reading.
 - Hullmark reads CycloneDX and SPDX JSON SBOMs and generates CycloneDX with Syft.
 - The Commission may set the format and elements of the SBOM by implementing act (Article 13(24)). We found no such act in the EU Publications Office database on 26 December 2026.
 
@@ -216,13 +220,7 @@ Sources: those named in each item.
 
 ## What does Hullmark do, and what does it not do?
 
-Hullmark helps you prepare. Today it can:
-
-- generate a CycloneDX SBOM with [Syft](https://github.com/anchore/syft), if Syft is installed, and summarise CycloneDX and SPDX SBOMs ([`hullmark sbom`](commands/sbom.md));
-- check SBOM components for known vulnerabilities in [OSV](https://osv.dev) and flag those in the CISA Known Exploited Vulnerabilities catalog ([`hullmark vulns`](commands/vulns.md));
-- draft `SECURITY.md`, `.well-known/security.txt` and a support period section for your README ([`hullmark init`](commands/init.md));
-- run a readiness checklist that supports self-assessment, with a reference to the Regulation for every item ([`hullmark check`](commands/check.md));
-- calculate the reporting deadlines of Article 14 from the times you enter ([`hullmark deadlines`](commands/deadlines.md)).
+Hullmark helps you prepare. It generates and summarises SBOMs, checks them for known vulnerabilities, drafts security policy files, runs a readiness checklist and calculates the Article 14 deadlines. See the [README](../README.md).
 
 Hullmark does not:
 
@@ -235,4 +233,4 @@ It has no telemetry, and what it sends over the network is described in [privacy
 
 ---
 
-Last updated: 26 December 2026. We checked the Regulation text on 24 December 2026, and last checked the passages we cite from the guidance, the ENISA FAQ and Delegated Regulation (EU) 2025/1535 on 26 December 2026.
+Last updated: 30 December 2026. We checked the Regulation text on 24 December 2026, and last checked the passages we cite from the guidance, the ENISA FAQ and Delegated Regulation (EU) 2025/1535 on 26 December 2026.
