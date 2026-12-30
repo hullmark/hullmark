@@ -5,7 +5,7 @@
 | Code | Meaning | When |
 |---:|---|---|
 | 0 | Success | The command finished. `--help` and `--version` also exit with 0. |
-| 1 | Findings above the threshold | The command ran and found issues above the threshold: `vulns --fail-on` (see [`vulns`](commands/vulns.md#--fail-on-and-exit-codes)). `check --fail-under N` exits with 1 when the score is below N percent; without that option `check` exits with 0 even when there are gaps. |
+| 1 | Threshold check failed | The command ran, and a threshold that you set failed the check: `vulns --fail-on` found a record at or above it (see [`vulns`](commands/vulns.md#--fail-on-and-exit-codes)), or the score is below `check --fail-under N`. Without these options, findings and gaps do not change the exit code. |
 | 2 | Usage or configuration error | The command line, the configuration or an input is wrong. See [Causes of exit code 2](#causes-of-exit-code-2). |
 | 3 | Network or I/O error | A file could not be read or written; Syft could not be started, failed or timed out; a network request failed, was redirected, got an error status (after retries) or an invalid or too large response; the [`vulns`](commands/vulns.md#--fail-on-and-exit-codes) report would be too large; data needed in offline mode is not in the cache; `vulns --fail-on kev` when the KEV catalog is unavailable, OSV has records for the SBOM and no other threshold is reached. Otherwise an unavailable KEV catalog is only a warning. |
 

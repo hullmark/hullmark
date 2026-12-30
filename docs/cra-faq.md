@@ -14,6 +14,8 @@ The same references are attached to each item of the readiness checklist in [`ru
 
 ## Questions
 
+Short on time? Read [When do the obligations start?](#when-do-the-obligations-start) and [What should I do now?](#what-should-i-do-now).
+
 1. [What is the Cyber Resilience Act?](#what-is-the-cyber-resilience-act)
 2. [Does the CRA apply to my product?](#does-the-cra-apply-to-my-product)
 3. [Are mobile apps, desktop apps, plugins and devices covered?](#are-mobile-apps-desktop-apps-plugins-and-devices-covered)
@@ -111,7 +113,7 @@ Sources: CRA Article 3(1) and 3(2), recitals 11 and 12; Guidance points 20 and 2
 | **11 September 2026** | Reporting under Article 14 applies (Article 71(2)). This includes products placed on the market before 11 December 2027 (Article 69(3)). |
 | **11 December 2027** | All other provisions apply (Article 71(2)). |
 
-Products placed on the market before 11 December 2027 are subject to the CRA only if they are substantially modified on or after that date, apart from the reporting of Article 14 (Article 69(2) and 69(3)). Placing on the market concerns each individual product, not a type or model: a hardware unit first supplied in the EU from 11 December 2027 is covered even if its design is older (Guidance point 11). For standalone software, the guidance treats all copies of a version as placed on the market when that version is first offered (points 13 to 15). The guidance does not apply this to Article 69(2) in so many words; that it does apply is our reading.
+Products placed on the market before 11 December 2027 are subject to the CRA only if they are substantially modified on or after that date, apart from the reporting of Article 14 (Article 69(2) and 69(3)). Placing on the market concerns each individual product, not a type or model: a hardware unit first supplied in the EU from 11 December 2027 is covered even if its design is older (Guidance point 11). For standalone software, the guidance treats all copies of a version as placed on the market when that version is first offered (points 13 to 15). The guidance does not say this about Article 69(2); applying it there is our reading.
 
 Sources: CRA Articles 69 and 71; Guidance points 11 and 13 to 15, section 2.7.
 
@@ -216,13 +218,7 @@ Sources: those named in each item.
 
 ## What does Hullmark do, and what does it not do?
 
-Hullmark helps you prepare. Today it can:
-
-- generate a CycloneDX SBOM with [Syft](https://github.com/anchore/syft), if Syft is installed, and summarise CycloneDX and SPDX SBOMs ([`hullmark sbom`](commands/sbom.md));
-- check SBOM components for known vulnerabilities in [OSV](https://osv.dev) and flag those in the CISA Known Exploited Vulnerabilities catalog ([`hullmark vulns`](commands/vulns.md));
-- draft `SECURITY.md`, `.well-known/security.txt` and a support period section for your README ([`hullmark init`](commands/init.md));
-- run a readiness checklist that supports self-assessment, with a reference to the Regulation for every item ([`hullmark check`](commands/check.md));
-- calculate the reporting deadlines of Article 14 from the times you enter ([`hullmark deadlines`](commands/deadlines.md)).
+Hullmark helps you prepare. It generates and summarises SBOMs, checks them for known vulnerabilities, drafts security policy files, runs a readiness checklist and calculates the Article 14 deadlines. See the [README](../README.md).
 
 Hullmark does not:
 
@@ -235,4 +231,4 @@ It has no telemetry, and what it sends over the network is described in [privacy
 
 ---
 
-Last updated: 26 December 2026. We checked the Regulation text on 24 December 2026, and last checked the passages we cite from the guidance, the ENISA FAQ and Delegated Regulation (EU) 2025/1535 on 26 December 2026.
+Last updated: 29 December 2026. We checked the Regulation text on 24 December 2026, and last checked the passages we cite from the guidance, the ENISA FAQ and Delegated Regulation (EU) 2025/1535 on 26 December 2026.
