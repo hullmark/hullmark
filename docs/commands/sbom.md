@@ -127,7 +127,7 @@ Every Go program contains the Go standard library, which has known vulnerabiliti
 warning: the SBOM lacks the Go standard library, which go.mod uses, so `hullmark vulns` cannot check it: Syft finds its version only in a compiled program. Build the program as you release it, and run this again with the program in the directory.
 ```
 
-The SBOM then lists the modules in the program too, so many of them appear twice. If you do not want that, scan a directory that contains only the program. One program with the standard library is enough to end the warning, even if other programs are built with another Go version.
+The SBOM then lists the modules in the program too, so many of them appear twice. If you do not want that, scan a directory that contains only the program. One program with the standard library is enough to end the warning, even if other programs are built with another Go version. Programs in `node_modules`, such as esbuild, do not count: npm installs them, and they are built with a Go version of their own.
 
 ### Python requirements files
 

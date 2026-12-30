@@ -1149,6 +1149,17 @@ fn a_missing_go_standard_library_is_a_warning() {
     let doc = directory(&[errors, pflag, std.to_owned()]);
     let (_, warnings) = check_document(&doc, "table", "{},{},{}");
     assert!(warnings.is_empty(), "{warnings:?}");
+    // The one of a tool that npm installed is not the one of the product, and
+    // a front end without Go code of its own needs none.
+    let properties = r#""properties":[{"name":"syft:location:0:path","value":"/node_modules/esbuild/bin/esbuild"}],"purl""#;
+    let tool = std.replace(r#""purl""#, properties);
+    let vite = from_purl("vite", "pkg:npm/vite@5.0.0");
+    let doc = directory(&[tool, vite]);
+    let (_, warnings) = check_document(&doc, "table", "{},{}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let (_, warnings) = check_directory(&[("go.mod", "module a")], &doc, "{},{}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("the SBOM lacks the Go standard library, which go.mod uses"));
 }
 
 /// The warning about the missing lock file says it all.

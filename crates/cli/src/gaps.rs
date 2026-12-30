@@ -123,8 +123,7 @@ fn no_dependencies(sbom: &Sbom, reported: &[Manager]) -> Vec<String> {
         ));
     }
     lines.extend(no_other_dependencies(sbom, reported).map(str::to_owned));
-    let lists_go = (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Go);
-    if lists_go
+    if sbom.lists_go_modules()
         && !sbom.lists_go_standard_library()
         && !reported.contains(&Manager::GoStandardLibrary)
     {

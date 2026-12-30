@@ -177,14 +177,25 @@ impl Sbom {
         npm().any(|c| c.origin == Origin::NpmPackage) && !npm().any(|c| self.may_be_dependency(c))
     }
 
-    /// Whether the SBOM lists the Go standard library, which some tools call
-    /// `std`. Syft finds it only in compiled programs, not in a `go.mod`.
+    /// Whether the SBOM lists Go modules, except those of programs in
+    /// `node_modules` ([`Origin::NodeModules`]).
+    pub fn lists_go_modules(&self) -> bool {
+        self.go_modules().next().is_some()
+    }
+
+    fn go_modules(&self) -> impl Iterator<Item = &Component> {
+        (self.components.iter())
+            .filter(|c| c.ecosystem == Ecosystem::Go && c.origin != Origin::NodeModules)
+    }
+
+    /// Whether one of these modules ([`Sbom::lists_go_modules`]) is the Go
+    /// standard library, which some tools call `std`. Syft finds it only in
+    /// compiled programs, not in a `go.mod`.
     pub fn lists_go_standard_library(&self) -> bool {
-        (self.components.iter()).any(|c| {
-            c.ecosystem == Ecosystem::Go
-                && (c.purl.as_ref()).is_some_and(|purl| {
-                    purl.namespace().is_none() && matches!(purl.name(), "std" | "stdlib")
-                })
+        self.go_modules().any(|c| {
+            (c.purl.as_ref()).is_some_and(|purl| {
+                purl.namespace().is_none() && matches!(purl.name(), "std" | "stdlib")
+            })
         })
     }
 
@@ -265,7 +276,7 @@ pub struct Component {
 }
 
 /// Where Syft found a component, if that shows that it is no dependency of
-/// the product. Taken from the CycloneDX `properties` and the SPDX
+/// the product, or a tool from npm. Taken from the CycloneDX `properties` and the SPDX
 /// `sourceInfo` that Syft writes, except [`Origin::NpmPackage`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
@@ -284,6 +295,10 @@ pub enum Origin {
     /// one, so it is looked up. Set by [`Sbom::mark_npm_packages`]: Syft does
     /// not tell it from a dependency.
     NpmPackage,
+    /// A Go program in `node_modules`, or a module in it: npm installs such
+    /// tools, for example esbuild. It is looked up, but says nothing about the
+    /// Go version of the product.
+    NodeModules,
     /// A GitHub Actions workflow or a composite action: a step of the build.
     CiStep,
 }

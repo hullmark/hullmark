@@ -351,9 +351,9 @@ struct ContextProbe {
 struct Spdx3Url;
 
 impl Pattern for Spdx3Url {
-    fn matches(text: &str) -> u8 {
+    fn matches(text: &str) -> u16 {
         let starts = ["https://spdx.org/rdf/3.", "http://spdx.org/rdf/3."];
-        u8::from(starts.iter().any(|start| text.starts_with(start)))
+        u16::from(starts.iter().any(|start| text.starts_with(start)))
     }
 }
 
@@ -417,22 +417,25 @@ pub(super) struct RawComponent {
 }
 
 /// The origin that Syft (1.57) writes into CycloneDX `properties`: the type
-/// of the metadata and, for the Dart project itself, the location of its
-/// manifest. Both the name and the value of a property must be the ones of
-/// Syft. A package in a `pubspec.lock` has another type.
+/// of the metadata and, for the Dart project itself and for Go programs in
+/// `node_modules`, the location. Both the name and the value of a property
+/// must be the ones of Syft. A package in a `pubspec.lock` has another type.
 pub(super) struct SyftProperties;
 
 impl SyftProperties {
     // The strings of a property.
-    const TYPE: u8 = 1;
-    const DART: u8 = 1 << 1;
-    const ACTION: u8 = 1 << 2;
-    const LOCATION: u8 = 1 << 3;
-    const ROOT: u8 = 1 << 4;
+    const TYPE: u16 = 1;
+    const DART: u16 = 1 << 1;
+    const ACTION: u16 = 1 << 2;
+    const LOCATION: u16 = 1 << 3;
+    const ROOT: u16 = 1 << 4;
     // A name with its value.
-    const IS_DART: u8 = 1 << 5;
-    const IS_ACTION: u8 = 1 << 6;
-    const AT_ROOT: u8 = 1 << 7;
+    const IS_DART: u16 = 1 << 5;
+    const IS_ACTION: u16 = 1 << 6;
+    const AT_ROOT: u16 = 1 << 7;
+    // Another value, and the name with it.
+    const NODE_MODULES: u16 = 1 << 8;
+    const IN_NODE_MODULES: u16 = 1 << 9;
 
     pub fn origin(found: &Mentions<Self>) -> Origin {
         let has = |bit| found.0 & bit != 0;
@@ -440,29 +443,37 @@ impl SyftProperties {
             (true, _) => Origin::CiStep,
             (_, true) if has(Self::AT_ROOT) => Origin::Project,
             (_, true) => Origin::DartPackage,
+            _ if has(Self::IN_NODE_MODULES) => Origin::NodeModules,
             _ => Origin::Other,
         }
     }
 }
 
 impl Pattern for SyftProperties {
-    fn matches(text: &str) -> u8 {
+    fn matches(text: &str) -> u16 {
         match text {
             "syft:package:metadataType" => Self::TYPE,
             "dart-pubspec" => Self::DART,
             "github-actions-use-statement" => Self::ACTION,
             "syft:location:0:path" => Self::LOCATION,
             "/pubspec.yaml" => Self::ROOT,
+            _ if is_in_node_modules(text) => Self::NODE_MODULES,
             _ => 0,
         }
     }
 
-    fn object(values: u8) -> u8 {
+    fn object(values: u16) -> u16 {
         let is = |pair, bit| if values & pair == pair { bit } else { 0 };
         is(Self::TYPE | Self::DART, Self::IS_DART)
             | is(Self::TYPE | Self::ACTION, Self::IS_ACTION)
             | is(Self::LOCATION | Self::ROOT, Self::AT_ROOT)
+            | is(Self::LOCATION | Self::NODE_MODULES, Self::IN_NODE_MODULES)
     }
+}
+
+/// Whether Syft found something in a package that npm installed.
+fn is_in_node_modules(path: &str) -> bool {
+    path.starts_with('/') && path.split('/').any(|part| part == "node_modules")
 }
 
 /// The origin that Syft (1.57) writes into the SPDX `sourceInfo`.
@@ -474,13 +485,14 @@ impl SyftSourceInfo {
             0 => Origin::Other,
             1 => Origin::Project,
             2 => Origin::DartPackage,
-            _ => Origin::CiStep,
+            3 => Origin::CiStep,
+            _ => Origin::NodeModules,
         }
     }
 }
 
 impl Pattern for SyftSourceInfo {
-    fn matches(text: &str) -> u8 {
+    fn matches(text: &str) -> u16 {
         let Some(info) = text.strip_prefix("acquired package info from ") else {
             return 0;
         };
@@ -490,6 +502,11 @@ impl Pattern for SyftSourceInfo {
             Some("/pubspec.yaml") => 1,
             Some(files) if is_manifest(files) => 2,
             _ if info.starts_with("GitHub Actions workflow file or composite action file: ") => 3,
+            _ if (info.strip_prefix("go module information: "))
+                .is_some_and(|files| files.split(", ").all(is_in_node_modules)) =>
+            {
+                4
+            }
             _ => 0,
         }
     }
@@ -832,6 +849,7 @@ impl Builder {
             Origin::Project | Origin::DartPackage => {
                 self.of_directory && component.ecosystem == Ecosystem::Pub
             }
+            Origin::NodeModules => component.ecosystem == Ecosystem::Go,
             // A local action has no package URL.
             Origin::CiStep => matches!(component.ecosystem.purl_type(), None | Some("github")),
         };
