@@ -1048,6 +1048,17 @@ fn missing_dart_dependencies_are_a_warning_next_to_other_packages() {
         assert!(warnings[0].starts_with(warning), "{warnings:?}");
         assert!(!out.stdout.contains("No known vulnerabilities"), "{doc}");
     }
+    // A local package was checked as well, so it is not the only one.
+    let ui_kit = dart("ui_kit", "1.0.0", "/packages/ui_kit/pubspec.yaml");
+    let doc = directory(&[app.clone(), ui_kit, tray_app()]);
+    for format in ["table", "markdown"] {
+        let (out, _) = check_document(&doc, format, "{},{}");
+        assert!(
+            (out.stdout).contains("Only one of them is not a local package."),
+            "{}",
+            out.stdout
+        );
+    }
     let doc = directory(&[app.clone(), tray_app(), lodash.clone()]);
     let (_, warnings) = check_document(&doc, "table", "{},{}");
     assert!(warnings[0].starts_with(warning), "{warnings:?}");
@@ -1150,7 +1161,7 @@ fn a_dart_project_without_a_lock_file_gives_one_warning() {
     // The other package may be a project without its dependencies, too.
     let (_, warnings) = check_directory(&files, &directory(&[app, tray_app()]), "{}");
     assert_eq!(warnings.len(), 2, "{warnings:?}");
-    assert!(warnings[1].starts_with("the SBOM lists only one package"));
+    assert!(warnings[1].starts_with("the SBOM lists only one package besides local ones ("));
 }
 
 /// The only package can be a real one, so it is checked, but not called clean.

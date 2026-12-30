@@ -411,6 +411,10 @@ pub(crate) fn no_findings(report: &VulnReport) -> &'static str {
     match report.dependencies_checked {
         0 if report.summary.checked == 0 => "",
         0 => "No OSV record affects the local packages. None of their dependencies was checked.\n",
+        // Next to local packages.
+        1 if report.may_list_only_the_product && report.summary.checked > 1 => {
+            "No OSV record affects the packages that were checked. Only one of them is not a local package. If it is your own product, no dependency was checked.\n"
+        }
         1 if report.may_list_only_the_product => {
             "No OSV record affects the only package that was checked. If it is your own product, none of its dependencies was checked.\n"
         }

@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `vulns` no longer calls a package the only one that was checked if local Dart packages were checked too. `check` says that local Dart packages do not count as components of an SBOM.
 - `vulns` with a directory gives one warning, not two, about a Dart or Flutter project without a `pubspec.lock`.
 - The version `go1.22.5` that Syft writes for the Go standard library no longer gives a warning that it differs from the package URL.
 - `vulns` with a directory no longer counts your own npm packages, such as those of a workspace, as checked dependencies. If the SBOM lists nothing else, for example because all dependencies are `devDependencies`, a warning says so, also with `--quiet`, and `--fail-on` exits with 2 instead of 0 if no threshold is reached.

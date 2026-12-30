@@ -149,9 +149,17 @@ fn no_other_dependencies(sbom: &Sbom, reported: &[Manager]) -> Option<&'static s
             "the SBOM lists only the product itself, no dependencies. If the product has any, make sure that their lock file exists, and create the SBOM again",
         );
     }
-    sbom.may_list_only_the_product().then_some(
-        "the SBOM lists only one package (GitHub Actions not counted). If it is your own product, any dependencies it has are missing and were not checked: make sure that their lock file exists, and create the SBOM again",
-    )
+    let is_local = |c: &Component| {
+        matches!(
+            c.origin,
+            Origin::Project | Origin::DartPackage | Origin::NpmPackage
+        )
+    };
+    sbom.may_list_only_the_product().then_some(if components().any(is_local) {
+        "the SBOM lists only one package besides local ones (GitHub Actions not counted). If it is your own product, any dependencies it has are missing and were not checked: make sure that their lock file exists, and create the SBOM again"
+    } else {
+        "the SBOM lists only one package (GitHub Actions not counted). If it is your own product, any dependencies it has are missing and were not checked: make sure that their lock file exists, and create the SBOM again"
+    })
 }
 
 /// Whether `vulns` can look up the packages once they are in the SBOM. OSV
