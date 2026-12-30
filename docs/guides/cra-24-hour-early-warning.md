@@ -1,12 +1,6 @@
----
-title: "CRA early warning within 24 hours: what to prepare"
-description: "What a small maker prepares before a vulnerability is exploited: who decides, which CSIRT, what each CRA report contains, and how to count the time."
-date: 2026-12-29
----
+# CRA early warning within 24 hours: what to prepare
 
-# Early warning within 24 hours: what a small maker prepares before an actively exploited vulnerability
-
-This guide helps you prepare. It is not legal advice and not a certification.
+This guide helps you prepare for a report that is due within 24 hours. It includes a one-page sheet to fill in now. It is not legal advice.
 
 ## Short answer
 
@@ -22,11 +16,11 @@ This has applied since 11 September 2026, also to products released earlier (Art
 
 An **actively exploited vulnerability** in your product: there is reliable evidence that a malicious actor has exploited it in a system without the owner's permission (Article 3(42)).
 
-| What you learn | What is known | Source |
+| What you learn | Answer | Source |
 |---|---|---|
 | Attackers use a flaw in your product against your users | Report it. | Article 14(1); recital 68 |
-| A researcher finds a flaw in good faith, and nobody has abused it | Not subject to mandatory reporting. Handle it and fix it. Article 15 provides for voluntary reports; it applies from 11 December 2027. | Recital 68; Articles 15(1) and 71(2) |
-| A library in your product has a known exploited vulnerability | Check at once whether it can be, or has been, exploited in your product. The guidance says you do not have to report it if it is not exploitable or not exploited there. | Guidance point 218 |
+| A researcher finds a flaw in good faith, and nobody has abused it | Not subject to mandatory reporting. Handle it and fix it. Article 15 provides for voluntary reports; it applies from 11 December 2027. ENISA says its platform does not take voluntary reports yet. | Recital 68; Articles 15(1) and 71(2); ENISA FAQ 4 |
+| A library in your product has a known exploited vulnerability | Check at once whether it can be, or has been, exploited in your product. The guidance says you do not have to report it if it is not exploitable or not exploited there. If it has been exploited in your product, report it. | Guidance point 218 |
 | Someone puts malicious code into your update channel | This can be a severe incident. It has its own reports, also with an early warning within 24 hours. | Article 14(3) to 14(5); recital 68 |
 | You knew about the exploitation before 11 September 2026 | The guidance says you do not have to report it retroactively. | Guidance point 217 |
 
@@ -36,8 +30,8 @@ The duty does not end with the support period (Guidance point 210).
 
 When you become aware of the active exploitation. The guidance describes this as having a reasonable degree of certainty after an initial assessment, and it expects you to assess a suspicious event immediately (points 213 and 214).
 
-- A published CVE or a researcher's e-mail does not by itself start the clock.† It is a reason to assess at once.
-- Write down when you became aware and why, with the time zone. Everything else is counted from that time.
+- A published CVE or an e-mail that only describes a flaw does not by itself start the clock.† It is a reason to assess at once. A message with reliable evidence that the flaw is being exploited in your product can make you aware, sometimes straight away (Guidance points 213 and 214; Commission FAQ 5.1).
+- Write down when you became aware and why, with the time zone. The 24-hour and 72-hour limits run from that time. The 14 days for the final report run from the moment a corrective or mitigating measure is available (Article 14(2)).
 - The clock also runs at night, at weekends and on holidays.†
 
 A signal can also come from outside, for example from a user, a researcher or a CSIRT. So make sure that someone reads your security contact address.
@@ -56,9 +50,11 @@ You do not need a root cause or a fix to send the early warning: the Regulation 
 
 The CSIRT may ask for an intermediate report (Article 14(6)).
 
+This guide covers vulnerabilities. For a severe incident, the early warning also says whether you suspect unlawful or malicious acts. The 72-hour notification gives general information on the nature of the incident, an initial assessment, and the measures taken and available to users. The final report is due within one month after you submit that notification, and covers at least a detailed description, the likely threat or root cause, and the mitigation measures (Article 14(4)).
+
 ## Who receives it, and how?
 
-You submit once, on the single reporting platform, through the end-point of your CSIRT. ENISA can see it at the same time (Article 14(7)). ENISA [announced the launch](https://www.enisa.europa.eu/news/the-cra-single-reporting-platform-is-launched) of the platform on 11 September 2026.
+You submit once, on the single reporting platform. Your CSIRT receives it, and ENISA can see it at the same time (Article 14(7)). ENISA [announced the launch](https://www.enisa.europa.eu/news/the-cra-single-reporting-platform-is-launched) of the platform on 11 September 2026.
 
 **Which CSIRT is yours?** Use the first line that fits (Article 14(7)):
 
@@ -68,11 +64,9 @@ You submit once, on the single reporting platform, through the end-point of your
 4. A distributor: the Member State of the one who makes most of your products available.
 5. None of these: the Member State where most of your users are. You may send later reports to the same CSIRT.
 
-Get this right in advance: ENISA warns that a notification sent to the wrong CSIRT may be invalidated (ENISA FAQ 18). For a sole developer outside the EU without a representative, importer or distributor, line 5 applies, so you need user numbers per country.† We found nothing in the guidance on whether an app store counts as a distributor.
+Get this right in advance: ENISA warns that a notification sent to the wrong CSIRT may be invalidated (ENISA FAQ 18). For a sole developer outside the EU without a representative, importer or distributor, line 5 applies, so you need user numbers per country.† Whether an app store counts as a distributor is open; see [who is responsible](cra-ios-android-app.md#who-is-responsible-you-or-the-app-store).
 
 **Which account do you need?** An EU Login account with multi-factor authentication. Create it now. ENISA advises registering on the platform itself only when you need to notify (ENISA FAQ 9).
-
-**Can you get help?** The CSIRTs are to provide helpdesk support on reporting, in particular to small companies (Article 17(6)). That article applies only from 11 December 2027 (Article 71(2)), so ask your CSIRT what it offers today.
 
 ## What do I tell users?
 
@@ -82,7 +76,9 @@ The guidance says that this follows the risk and does not mean publishing every 
 
 ## What if I miss the 24 hours?
 
-Report anyway. Microenterprises and small enterprises are not fined for missing the 24-hour deadline (Article 64(10)(a), as [corrected on 2 July 2025](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555)). The duty to report and the other deadlines remain. The mere act of reporting does not increase your liability (Article 17(4)). Both articles apply from 11 December 2027; Article 14 already applies (Article 71(2)).
+Report anyway. Article 64 on penalties applies from 11 December 2027 (Article 71(2)). It says that microenterprises and small enterprises are not fined for missing the 24-hour deadline (Article 64(10)(a), as [corrected on 2 July 2025](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555)). The duty to report and the other deadlines remain. We did not check whether national rules set penalties before that date.
+
+The mere act of reporting does not increase your liability (Article 17(4)). Article 17 also applies from 11 December 2027; Article 14 already applies.
 
 ## The reporting sheet
 
@@ -153,10 +149,11 @@ There are [binaries for Linux and Windows](../../README.md#install). On macOS, [
 
 - **CRA:** [Regulation (EU) 2024/2847](https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng), the legal text: Articles 3(42), 14, 15, 17, 64(10), 69(3) and 71(2), recital 68.
 - **Guidance:** [Commission guidance C/2026/6013](https://data.europa.eu/eli/C/2026/6013/oj), points 210 to 221. Not legally binding.
+- **FAQ:** [CRA FAQ by the Commission's services](https://digital-strategy.ec.europa.eu/en/library/cyber-resilience-act-implementation-frequently-asked-questions), version 1.4. Not binding, and not an official Commission position.
 - **ENISA:** [FAQ on the single reporting platform](https://www.enisa.europa.eu/node/19439), updated 17 November 2026; [user manual v1.6](https://www.enisa.europa.eu/sites/default/files/2026-12/SRP%20-%20User%20Manual%20-%20ARs%20v1.6.pdf), December 2026.
 
 ---
 
-Updated on 29 December 2026. Last checked: the Regulation on 29 December 2026, against the version published in the Official Journal; the guidance and the ENISA pages on 26 December 2026, points 218 to 221 of the guidance on 23 December 2026. Commands tested with Hullmark 0.1.0.
+Updated on 30 December 2026. Sources last checked on 29 December 2026. Commands tested with Hullmark 0.1.0.
 
-**Disclaimer:** Hullmark is a tool, not legal advice and not a certification. This guide helps you prepare. It does not say whether you have to report a specific event. For a decision about a specific case, read the sources or ask a lawyer.
+**Disclaimer:** This guide is not legal advice and not a certification. It does not say whether you have to report a specific event. For a decision about a specific case, read the sources or ask a lawyer.
