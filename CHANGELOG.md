@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Guides for small makers in `docs/guides/`: whether the CRA applies to an iOS or Android app, how to choose a support period, how to prepare for the 24-hour early warning, and what to do with an SBOM.
+- Two more guides: a CRA risk assessment with a filled-in example and an empty template, and how to write, publish and check a `security.txt`.
 - `SECURITY.md` states the support period: security updates until at least 31 December 2028. The repository has a `.well-known/security.txt`.
 
 ### Changed
