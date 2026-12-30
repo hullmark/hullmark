@@ -13,8 +13,6 @@ use crate::stderr;
 /// Syft's setting for npm development dependencies (Syft 1.57).
 const NPM_DEV_ENV: &str = "SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES";
 
-const NO_GO_STANDARD_LIBRARY: &str = "the SBOM lists Go modules, but not the Go standard library, so it was not checked: tools such as Syft find its version only in a compiled program. Build the program as you release it, and create the SBOM from a directory that contains it";
-
 /// Prints what `sbom`, which Syft made for `dir`, leaves out: warnings
 /// about projects without a lock file, Electron and the Go standard library,
 /// also with `quiet`, because the vulnerability check cannot see them, and a
@@ -33,10 +31,10 @@ pub fn report(dir: &Path, sbom: &Sbom, quiet: bool) {
 /// Returns the warnings, escaped and without `warning: `.
 pub fn report_for_vulns(dir: Option<&Path>, sbom: &mut Sbom, quiet: bool) -> Vec<String> {
     let mut lines = Vec::new();
-    let mut go_reported = false;
+    let mut reported: Vec<Manager> = Vec::new();
     if let Some(dir) = dir {
         let search = find_unlocked(dir, sbom);
-        go_reported = (search.unlocked.iter()).any(|u| u.manager == Manager::GoStandardLibrary);
+        reported = search.unlocked.iter().map(|u| u.manager).collect();
         sbom.mark_npm_packages(&search.npm_own);
         lines = warnings(&search);
         print(&lines);
@@ -46,11 +44,7 @@ pub fn report_for_vulns(dir: Option<&Path>, sbom: &mut Sbom, quiet: bool) -> Vec
         }
     }
     // Also after other warnings: they can be about another project.
-    let mut more = no_dependencies(sbom);
-    let lists_go = (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Go);
-    if lists_go && !go_reported && !sbom.lists_go_standard_library() {
-        more.push(NO_GO_STANDARD_LIBRARY.to_owned());
-    }
+    let more = no_dependencies(sbom, &reported);
     print(&more);
     lines.extend(more);
     lines
@@ -118,29 +112,39 @@ fn warning(unlocked: &Unlocked) -> String {
 /// Warnings if `sbom` lists no dependency at all or none of its Dart
 /// projects, or only one package that can be the product. Syft lists most
 /// projects without marking them, so the SBOM of a project without a lock
-/// file can look like one whose dependencies were checked.
-fn no_dependencies(sbom: &Sbom) -> Vec<String> {
+/// file can look like one whose dependencies were checked. Nothing is said
+/// again about Dart and Go if `reported`, the managers of the warnings about
+/// the directory, has them.
+fn no_dependencies(sbom: &Sbom, reported: &[Manager]) -> Vec<String> {
     let mut lines = Vec::new();
     if sbom.lists_only_npm_packages_of_its_own() {
         lines.push(format!(
             "the SBOM lists npm packages from this directory, but no dependencies. Any that they have are missing and were not checked: Syft leaves out npm development dependencies by default. If there are any, set the environment variable {NPM_DEV_ENV}=true and run this again. If they are still missing, update the lock file"
         ));
     }
-    lines.extend(no_other_dependencies(sbom).map(str::to_owned));
+    lines.extend(no_other_dependencies(sbom, reported).map(str::to_owned));
+    let lists_go = (sbom.components.iter()).any(|c| c.ecosystem == Ecosystem::Go);
+    if lists_go
+        && !sbom.lists_go_standard_library()
+        && !reported.contains(&Manager::GoStandardLibrary)
+    {
+        lines.push("the SBOM lists Go modules, but not the Go standard library, so it was not checked: tools such as Syft find its version only in a compiled program. Build the program as you release it, and create the SBOM from a directory that contains it".to_owned());
+    }
     lines
 }
 
-fn no_other_dependencies(sbom: &Sbom) -> Option<&'static str> {
+fn no_other_dependencies(sbom: &Sbom, reported: &[Manager]) -> Option<&'static str> {
     let components = || sbom.components.iter();
     let is_other = |c: &Component| sbom.may_be_dependency(c) || c.origin == Origin::NpmPackage;
-    if sbom.lacks_dart_dependencies() {
+    let lacks_dart = sbom.lacks_dart_dependencies();
+    if lacks_dart && !reported.contains(&Manager::Dart) {
         return Some(if components().any(is_other) {
             "the SBOM lists a Dart or Flutter project, but no packages from a pubspec.lock. Any dependencies the project has are missing and were not checked: make sure that pubspec.lock exists, and create the SBOM again"
         } else {
             "the SBOM lists only Dart or Flutter projects, no dependencies. Any that they have are missing and were not checked: make sure that pubspec.lock exists, and create the SBOM again"
         });
     }
-    if components().any(|c| sbom.is_product(c)) && !components().any(is_other) {
+    if !lacks_dart && components().any(|c| sbom.is_product(c)) && !components().any(is_other) {
         return Some(
             "the SBOM lists only the product itself, no dependencies. If the product has any, make sure that their lock file exists, and create the SBOM again",
         );

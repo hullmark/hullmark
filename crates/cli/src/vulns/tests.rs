@@ -1131,6 +1131,28 @@ fn a_missing_go_standard_library_is_a_warning() {
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
+/// The warning about the missing lock file says it all.
+#[test]
+fn a_dart_project_without_a_lock_file_gives_one_warning() {
+    let pubspec = "name: app\ndependencies:\n  http: ^1.0.0\n";
+    let files = [("pubspec.yaml", pubspec)];
+    let app = dart("app", "1.0.0", "/pubspec.yaml");
+    let ui_kit = dart("ui_kit", "1.0.0", "/packages/ui_kit/pubspec.yaml");
+    let doc = directory(&[app.clone(), ui_kit]);
+    let (out, warnings) = check_directory(&files, &doc, "{}");
+    assert!(matches!(out.exit, Err(CliError::NothingChecked)));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("the SBOM lacks Dart dependencies of pubspec.yaml"));
+    // A project that names no dependencies has no such warning.
+    let (_, warnings) = check_directory(&[("pubspec.yaml", "name: app\n")], &doc, "{}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("the SBOM lists only Dart or Flutter projects"));
+    // The other package may be a project without its dependencies, too.
+    let (_, warnings) = check_directory(&files, &directory(&[app, tray_app()]), "{}");
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings[1].starts_with("the SBOM lists only one package"));
+}
+
 /// The only package can be a real one, so it is checked, but not called clean.
 #[test]
 fn the_only_package_of_a_directory_is_checked_with_a_warning() {
