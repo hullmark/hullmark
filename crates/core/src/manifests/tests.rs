@@ -1,4 +1,5 @@
 use super::*;
+use crate::sbom::Origin;
 
 /// A directory with the given files, removed on drop.
 struct Project(PathBuf);
@@ -196,6 +197,26 @@ fn electron_is_reported_unless_the_sbom_lists_it() {
     let nightly = [("package.json", &*nightly), app[1]];
     assert_eq!(find(&nightly, &["pkg:npm/electron@22.0.0"]), electron(0));
     assert_eq!(find(&nightly, &["pkg:npm/electron-nightly@22.0.0"]), []);
+    // Syft lists an alias under the name of the package.
+    let alias = |name: &str, target: &str| {
+        let app = format!(r#"{{"devDependencies": {{"{name}": "{target}"}}}}"#);
+        move |purls: &[&str]| find(&[("package.json", &*app), ("yarn.lock", "")], purls)
+    };
+    let (v22, nightly) = ("pkg:npm/electron@22.0.0", "pkg:npm/electron-nightly@22.0.0");
+    let electron_as_nightly = alias("electron", "npm:electron-nightly@22.0.0");
+    assert_eq!(electron_as_nightly(&[]), electron(0));
+    assert_eq!(electron_as_nightly(&[v22]), electron(0));
+    assert_eq!(electron_as_nightly(&[nightly]), []);
+    let shell = alias("shell", "npm:electron@^22.0.0");
+    assert_eq!(shell(&[]), electron(0));
+    assert_eq!(shell(&[v22]), []);
+    let fork = alias("electron", "npm:@castlabs/electron-releases@22.0.0");
+    assert_eq!(fork(&[]), electron(0));
+    assert_eq!(fork(&["pkg:npm/%40castlabs/electron-releases@22.0.0"]), []);
+    // The form of Yarn 2 and later, without a name.
+    let yarn = alias("electron", "npm:^22.0.0");
+    assert_eq!(yarn(&[]), electron(0));
+    assert_eq!(yarn(&[v22]), []);
     // A project without a lock file needs that first.
     let npm = [(Manager::Npm, "package.json".to_owned(), 0)];
     assert_eq!(find(&app[..1], &[]), npm);
@@ -216,7 +237,228 @@ fn npm_development_dependencies_are_looked_up_in_the_sbom() {
     assert!(listed(two, &["pkg:npm/%40a/b@1.0.0", "pkg:npm/c@1.0.0"]));
     assert!(!listed(two, &["pkg:npm/c@1.0.0"]));
     assert!(!listed(NPM, &["pkg:npm/lodash@4.17.20"]));
+    let alias = r#"{"devDependencies": {"old": "npm:@a/b@1.0.0"}}"#;
+    assert!(listed(alias, &["pkg:npm/%40a/b@1.0.0"]));
+    assert!(!listed(alias, &["pkg:npm/old@1.0.0"]));
     assert!(!listed("{", &[]));
+}
+
+/// Also those without a lock file of their own, such as `file:` packages.
+#[test]
+fn the_names_of_own_npm_packages_are_looked_up_in_the_sbom() {
+    let root =
+        r#"{"name": "root", "workspaces": ["packages/*"], "devDependencies": {"vite": "5"}}"#;
+    let files = [
+        ("package.json", root),
+        ("package-lock.json", "{}"),
+        ("packages/a/package.json", r#"{"name": "@ws/A"}"#),
+        ("packages/b/package.json", r#"{"name": 1}"#),
+        ("packages/c/package.json", r#"{"name": "unlisted"}"#),
+        ("packages/d/package.json", "{"),
+        ("web/libs/ui/package.json", r#"{"name": "ui"}"#),
+        ("node_modules/vite/package.json", r#"{"name": "vite"}"#),
+        (
+            "local/package.json",
+            r#"{"name": "local", "dependencies": {"x": "1"}}"#,
+        ),
+    ];
+    let purls = [
+        "pkg:npm/root@1.0.0",
+        "pkg:npm/%40ws/A@1.0.0",
+        "pkg:npm/vite@5.0.0",
+        "pkg:npm/local@1.0.0",
+        "pkg:npm/packages/d@1.0.0",
+        "pkg:npm/libs/ui@1.0.0",
+        "pkg:npm/libs/gone@1.0.0",
+        "pkg:pypi/unlisted@1.0.0",
+    ];
+    let mut sbom = sbom(&purls);
+    let search = find_unlocked(&Project::new("npm-own", &files).0, &sbom);
+    let own: Vec<&str> = search.npm_own.iter().map(String::as_str).collect();
+    assert_eq!(own, ["@ws/A", "libs/ui", "local", "packages/d", "root"]);
+    sbom.mark_npm_packages(&search.npm_own);
+    assert!(!sbom.lists_only_npm_packages_of_its_own());
+    sbom.components.retain(|c| c.origin == Origin::NpmPackage);
+    assert_eq!(sbom.components.len(), 5);
+    assert!(sbom.lists_only_npm_packages_of_its_own());
+}
+
+#[test]
+fn the_go_standard_library_is_reported_unless_the_sbom_lists_it() {
+    let files = [
+        ("go.mod", "module a\n"),
+        ("tools/go.mod", "module b\n"),
+        ("vendor/c/go.mod", "module c\n"),
+    ];
+    let project = Project::new("go", &files);
+    let find = |purls: &[&str]| list(find_unlocked(&project.0, &sbom(purls)));
+    let missing = [(Manager::GoStandardLibrary, "go.mod".to_owned(), 1)];
+    let module = "pkg:golang/github.com/pkg/errors@v0.9.1";
+    let other = "pkg:golang/example.com/stdlib@v1.0.0";
+    for purls in [&[][..], &[module, other], &["pkg:npm/stdlib@1.0.0"]] {
+        assert_eq!(find(purls), missing, "{purls:?}");
+    }
+    for name in ["stdlib", "std"] {
+        assert_eq!(find(&[module, &format!("pkg:golang/{name}@1.22.5")]), []);
+    }
+}
+
+#[test]
+fn projects_of_devices_and_games_are_reported() {
+    let one = |manager, path: &str, text: &str, reported: bool| {
+        let expected: &[_] = if reported { &[(manager, path, 0)] } else { &[] };
+        check("device", &[(path, text)], expected);
+    };
+    let pio = |text, reported| one(Manager::PlatformIo, "fw/platformio.ini", text, reported);
+    pio("[env:a]\nlib_deps = a/b@1.0.0\n", true);
+    pio("[env:a]\n  platform = espressif32\n", true);
+    pio("[platformio]\n; lib_deps = a/b\n", false);
+    let unity = |path, text, reported| one(Manager::Unity, path, text, reported);
+    let json = r#"{"dependencies": {"com.unity.nuget.newtonsoft-json": "2.0.0"}}"#;
+    let modules = r#"{"dependencies": {"com.unity.modules.ui": "1.0.0"}}"#;
+    unity("game/Packages/manifest.json", json, true);
+    unity("game/Packages/manifest.json", modules, false);
+    unity("game/manifest.json", json, false);
+    let conan = |text, reported| one(Manager::Conan, "conanfile.py", text, reported);
+    conan("class A:\n  requires = 'openssl/1.1.1k'\n", true);
+    conan("  self.requires('zlib/1.2.11')\n", true);
+    conan(
+        "  python_requires = 'a/1'\n  self.tool_requires('b/1')\n",
+        false,
+    );
+    let files = [("conanfile.py", "requires = 'a/1'"), ("conan.lock", "{}")];
+    check("device", &files, &[]);
+}
+
+#[test]
+fn an_esp_idf_project_is_reported_once() {
+    let manifest = "dependencies:\n  idf: \">=5.0\"\n";
+    let lock = "dependencies:\n  idf:\n    version: 5.0.0\nmanifest_hash: abc\n";
+    let files = [
+        ("dependencies.lock", lock),
+        ("components/a/idf_component.yml", "version: 1.0.0\n"),
+        ("main/idf_component.yml", manifest),
+        ("main/b/idf_component.yml", manifest),
+        ("managed_components/c/idf_component.yml", manifest),
+    ];
+    let main = "main/idf_component.yml";
+    check("esp", &files, &[(Manager::EspIdf, main, 0)]);
+    check("esp", &files[1..], &[(Manager::EspIdf, main, 1)]);
+    check(
+        "esp",
+        &files[..2],
+        &[(Manager::EspIdf, "dependencies.lock", 0)],
+    );
+    check("esp", &files[1..2], &[]);
+    check("esp", &[("dependencies.lock", "a: 1\n")], &[]);
+}
+
+#[test]
+fn python_files_that_syft_does_not_read_are_reported() {
+    let python = |path| [(Manager::Python, path, 0)];
+    let pylock = "lock-version = '1.0'\n[[packages]]\nname = 'jinja2'\n";
+    let project = "[project]\ndependencies = ['jinja2']\n";
+    for name in ["pylock.toml", "pylock.app.toml"] {
+        check("py-in", &[(name, pylock)], &python(name));
+    }
+    check("py-in", &[("pylock.toml", "lock-version = '1.0'\n")], &[]);
+    check("py-in", &[("pylock.dev.toml", pylock)], &[]);
+    // Once for a project.
+    let both = [("pylock.toml", pylock), ("pyproject.toml", project)];
+    check("py-in", &both, &python("pylock.toml"));
+    let input = ("requirements.in", "jinja2==2.11.2\n");
+    check("py-in", &[input], &python("requirements.in"));
+    let unpinned = [input, ("requirements.txt", "jinja2\n")];
+    check("py-in", &unpinned, &python("requirements.in"));
+    check("py-in", &[("requirements.in", "-e .\n")], &[]);
+    check("py-in", &[("requirements-dev.in", "pytest\n")], &[]);
+    check("py-in", &[("docs/requirements.in", "sphinx\n")], &[]);
+    let pinned = "jinja2==2.11.2\n";
+    check("py-in", &[input, ("requirements.txt", pinned)], &[]);
+    let nested = [
+        ("requirements/requirements.in", "jinja2\n"),
+        ("requirements/requirements.txt", pinned),
+    ];
+    check("py-in", &nested, &[]);
+    check(
+        "py-in",
+        &nested[..1],
+        &python("requirements/requirements.in"),
+    );
+}
+
+#[test]
+fn nuget_packages_outside_project_files_are_reported() {
+    let config = "<packages><package id=\"A\" version=\"1\"/></packages>";
+    let reference = "<PackageReference Include=\"A\" />";
+    let lock = ("app/packages.lock.json", "{}");
+    let old = ("app/packages.config", config);
+    let expected = [(Manager::PackagesConfig, "app/packages.config", 0)];
+    check("nuget-old", &[old], &expected);
+    check("nuget-old", &[old, lock], &[]);
+    check("nuget-old", &[("packages.config", "<packages />")], &[]);
+    for name in ["Directory.Build.props", "Directory.Build.targets"] {
+        let props = (name, reference);
+        let missing = [(Manager::NuGet, name, 0)];
+        check("nuget-old", &[props], &missing);
+        check("nuget-old", &[props, ("app/app.csproj", ""), lock], &[]);
+        check("nuget-old", &[(name, "<Project />")], &[]);
+        // It applies to every project below.
+        let tool = ("tool/tool.fsproj", "");
+        check(
+            "nuget-old",
+            &[props, ("app/app.csproj", ""), lock, tool],
+            &missing,
+        );
+        check("nuget-old", &[props, tool, lock], &missing);
+    }
+}
+
+#[test]
+fn a_nuget_lock_file_covers_only_its_own_project() {
+    let reference = "<PackageReference Include=\"A\" />";
+    let app = ("app.csproj", reference);
+    let missing = [(Manager::NuGet, "app.csproj", 0)];
+    let built = ("bin/Release/net8.0/app.deps.json", "{}");
+    check("nuget-own", &[app, built], &[]);
+    let tool = ("tool/tool.csproj", "");
+    let of_tool = ("tool/bin/Release/net8.0/tool.deps.json", "{}");
+    check("nuget-own", &[app, tool, of_tool], &missing);
+    check("nuget-own", &[app, tool, of_tool, built], &[]);
+    let lock = ("tool/packages.lock.json", "{}");
+    check("nuget-own", &[app, lock], &missing);
+    let old = (
+        "packages.config",
+        "<packages><package id=\"A\"/></packages>",
+    );
+    let missing = [(Manager::PackagesConfig, "packages.config", 0)];
+    check("nuget-own", &[old, lock], &missing);
+}
+
+#[test]
+fn unusual_forms_of_manifests_are_read() {
+    let utf16 = "\u{fffd}\u{fffd}<\0p\0a\0c\0k\0a\0g\0e\0s\0/\0>\0";
+    for text in [utf16, "<packages>\r\n<package\r\n  id=\"A\" /></packages>"] {
+        let expected = [(Manager::PackagesConfig, "packages.config", 0)];
+        check("forms", &[("packages.config", text)], &expected);
+    }
+    let esp = |text: &str, reported: bool| {
+        let name = "main/idf_component.yml";
+        let expected: &[_] = if reported {
+            &[(Manager::EspIdf, name, 0)]
+        } else {
+            &[]
+        };
+        check("forms", &[(name, text)], expected);
+    };
+    esp("\u{feff}dependencies:\n  a/b: 1.0.0\n", true);
+    esp("\"dependencies\" :\n  a/b: 1.0.0\n", true);
+    esp("{dependencies: {a/b: 1.0.0}}\n", true);
+    esp("{version: 1.0.0}\n", false);
+    esp("examples:\n  dependencies: x\n# dependencies: y\n", false);
+    let large = "#".repeat(usize::try_from(MAX_MANIFEST).unwrap() + 1);
+    let expected = [(Manager::EspIdf, "dependencies.lock", 0)];
+    check("forms", &[("dependencies.lock", &large)], &expected);
 }
 
 #[test]

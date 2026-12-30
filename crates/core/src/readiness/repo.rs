@@ -90,7 +90,8 @@ pub enum ProblemKind {
     Utf16,
     /// XML that is not a CycloneDX SBOM, such as a Maven `bom.xml`.
     OtherXml,
-    /// An SBOM that lists no components, or only the product itself and GitHub Actions.
+    /// An SBOM that lists no components, or only the product itself, local Dart
+    /// packages and GitHub Actions.
     NoComponents,
     /// A `security.txt` file that is not UTF-8.
     NotUtf8,

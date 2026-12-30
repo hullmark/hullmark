@@ -2260,6 +2260,13 @@ fn the_only_package_of_a_directory_may_be_the_product() {
         let (sbom, _) = parse(doc.as_bytes()).unwrap();
         assert!(sbom.may_list_only_the_product(), "{doc}");
     }
+    // Advice about a lock file would not help.
+    for purl in ["pkg:vcpkg/plugin@1.0.0", "pkg:cocoapods/AFNetworking@4.0.1"] {
+        for doc in syft_directory(&[(purl, "", "")]) {
+            let (sbom, _) = parse(doc.as_bytes()).unwrap();
+            assert!(!sbom.may_list_only_the_product(), "{doc}");
+        }
+    }
     // A package from the lock file is a dependency.
     let locked = (
         "pkg:pub/http@0.13.2",

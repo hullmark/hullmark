@@ -104,11 +104,12 @@ pub fn run(args: &VulnsArgs, settings: &Settings) -> Result<Exit, CliError> {
 /// fail.
 fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), CliError> {
     let limits = args.size.limits();
-    let (sbom, warnings) = if args.target.is_dir() {
+    let dir = Some(args.target.as_path()).filter(|path| path.is_dir());
+    let (mut sbom, warnings) = if let Some(dir) = dir {
         let exe = syft::find().ok_or(CliError::ToolNotFound("syft"))?;
         let bytes = syft::scan(
             &exe,
-            &args.target,
+            dir,
             settings.offline,
             limits.max_bytes,
             syft::timeout(),
@@ -122,15 +123,8 @@ fn load(args: &VulnsArgs, settings: &Settings) -> Result<(Sbom, Vec<String>), Cl
     for warning in &warnings {
         stderr::line(format!("warning: {warning}"));
     }
-    if args.target.is_dir() {
-        let quiet = settings.verbosity == Verbosity::Quiet;
-        warnings.extend(gaps::report(&args.target, &sbom, quiet));
-    }
-    // Also after other warnings: they can be about another project.
-    if let Some(warning) = gaps::no_dependencies(&sbom) {
-        stderr::line(format!("warning: {warning}"));
-        warnings.push(warning.to_owned());
-    }
+    let quiet = settings.verbosity == Verbosity::Quiet;
+    warnings.extend(gaps::mark_and_report(dir, &mut sbom, quiet));
     Ok((sbom, warnings))
 }
 
@@ -443,8 +437,10 @@ pub(crate) fn aliases(m: &Match) -> (Vec<&str>, String) {
 pub(crate) fn no_findings(report: &VulnReport) -> &'static str {
     match report.dependencies_checked {
         0 if report.summary.checked == 0 => "",
-        0 => {
-            "No OSV record affects the local Dart packages. None of their dependencies was checked.\n"
+        0 => "No OSV record affects the local packages. None of their dependencies was checked.\n",
+        // Next to local packages.
+        1 if report.may_list_only_the_product && report.summary.checked > 1 => {
+            "No OSV record affects the packages that were checked. Only one of them is not a local package. If it is your own product, no dependency was checked.\n"
         }
         1 if report.may_list_only_the_product => {
             "No OSV record affects the only package that was checked. If it is your own product, none of its dependencies was checked.\n"

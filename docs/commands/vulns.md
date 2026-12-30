@@ -93,7 +93,7 @@ Text from OSV and from the SBOM (summaries, names, versions, URLs) is untrusted.
 - a version that packages of this type do not have, such as `latest` for npm. It can be a token, so it is not sent to OSV and not shown. A [warning](#warnings) names these components, so that a report without vulnerabilities does not look complete. A `v` before a whole version (`v4.17.20`) is accepted;
 - a Swift package URL without a namespace, which Syft writes for packages from a registry (`pkg:swift/mona.linkedlist@1.2.0`): OSV knows Swift packages by their repository;
 - a package URL that OSV rejected. The other components are still checked;
-- a package type that Hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`) and others. OSV may have records for them;
+- a package type that Hullmark does not support yet: Linux distribution packages (`deb`, `rpm`, `apk`), GitHub Actions (`pkg:github`), C and C++ packages (`generic`, `conan`, `vcpkg`) and others. OSV may have records for them. See [Packages that `vulns` does not check](sbom.md#packages-that-vulns-does-not-check);
 - a package type OSV does not cover (CocoaPods). A subspec such as `AFNetworking/NSURLSession` is shown under the package URL of its pod.
 
 Review these components another way, for example in the advisories of each project. If a version is missing or cannot be used, correct it in the SBOM and run `vulns` again.
@@ -121,6 +121,8 @@ JSON keeps the names, versions and package URLs of the SBOM, except in `warnings
 
 Syft usually lists your own project without marking it. If the SBOM of a directory has only one package, GitHub Actions aside, Hullmark cannot tell whether that is your project or a dependency. It checks the package, but a warning says that dependencies may be missing.
 
+For npm, `vulns` with a directory can tell: a package is your own if a `package.json` in the directory has its name, or lies in the directory that the lock file gives as its path. Your own packages are checked, because one can be a copy of a published package, but they do not count as checked dependencies. If the SBOM lists nothing else, a warning says so, and `--fail-on` exits with 2 unless a vulnerability that was found reaches the threshold. This also applies to a project that has no dependencies at all. An SBOM file does not contain this information, so there your own packages count as dependencies. The [directories that are not searched](sbom.md#projects-without-a-lock-file) are the same as for lock files.
+
 Dart packages further down in the directory, such as `packages/ui_kit` or a copy in `third_party/`, are checked like any other package, because a copy of a published package can have known vulnerabilities. They do not show that dependencies were checked, which Syft takes from `pubspec.lock`. If nothing else was checked, a warning says so, and `--fail-on` exits with 2 unless a vulnerability that was found reaches the threshold.
 
 ## Severity
@@ -133,7 +135,7 @@ A record about a malicious package (its ID or an alias starts with `MAL-`) is `c
 
 Other records without a valid CVSS v3 vector have the level `unknown`; the table shows the CVSS version, if there is another vector, and JSON the vector. This does not mean that they are harmless. In particular:
 
-- records for the **Go standard library** (`GO-*`) have no severity in OSV;
+- records for the **Go standard library** (`GO-*`) have no severity in OSV. They are found only if the SBOM [lists the standard library](sbom.md#go-standard-library);
 - records with **only a CVSS v4 vector**, as in some newer advisories: Hullmark does not compute v4 scores yet. If a later version does, these records will get a level and can then reach `--fail-on critical`, `high` or `medium`.
 
 `--fail-on critical`, `high` and `medium` do not catch these records; [`--fail-on unknown`](#--fail-on-and-exit-codes) does. Other severity entries in OSV records (such as Ubuntu's) are not used.
@@ -181,8 +183,9 @@ The report is limited to 64 MiB of data in memory. It lists every vulnerability 
 Warnings go to standard error, also with `--quiet`:
 
 - problems found while reading the SBOM (listed below);
-- for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file), and [Electron](sbom.md#npm-development-dependencies) if it is missing;
-- an SBOM that lists only the product, only one package that may be the product, or a Dart or Flutter project but no packages from a `pubspec.lock`;
+- for a directory, [projects whose dependencies Syft cannot see](sbom.md#projects-without-a-lock-file), and [Electron](sbom.md#npm-development-dependencies) and the [Go standard library](sbom.md#go-standard-library) if they are missing;
+- an SBOM that lists only the product, only npm packages of the directory itself, only one package that may be the product, or a Dart or Flutter project but no packages from a `pubspec.lock`;
+- an SBOM that lists Go modules but not the Go standard library;
 - components that were not checked, with the count per reason (the product alone gives no warning). A second warning names the ones whose version cannot be used;
 - values OSV sent that were dropped;
 - in offline mode, the age of cached data that is 24 hours old or older. More recent data gives only a note, which `--quiet` hides and no report contains;
