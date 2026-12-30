@@ -12,6 +12,8 @@ Every answer names the articles, annexes or recitals of the Regulation it is bas
 
 The same references are attached to each item of the readiness checklist in [`rules/cra/`](../rules/cra/).
 
+Four questions have a longer guide with a checklist: [Does the CRA apply to my iOS or Android app?](guides/cra-ios-android-app.md), [How long must I provide security updates?](guides/cra-support-period.md), [Early warning within 24 hours](guides/cra-24-hour-early-warning.md) and [SBOM for the CRA](guides/cra-sbom.md).
+
 ## Questions
 
 Short on time? Read [When do the obligations start?](#when-do-the-obligations-start) and [What should I do now?](#what-should-i-do-now).
@@ -134,7 +136,7 @@ A **severe incident** having an impact on the security of your product has a sim
 Also:
 
 - After either event, you inform the affected users, and where appropriate all users, about it and, where necessary, about what they can do (Article 14(8)).
-- Micro and small enterprises are not fined for missing the 24-hour early warning deadlines (Article 64(10)(a), as corrected in the [corrigendum of 2 July 2025](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555)). The duty to report, and the other deadlines, remain.
+- Article 64 on penalties applies from 11 December 2027 (Article 71(2)). It says that microenterprises and small enterprises are not fined for missing the 24-hour early warning deadlines (Article 64(10)(a), as corrected in the [corrigendum of 2 July 2025](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202590555)). The duty to report has applied since 11 September 2026. The exemption does not change that duty or the other deadlines.
 - The guidance says you do not have to report retroactively an exploitation you were already aware of before 11 September 2026. If you become aware of active exploitation on or after that date, the duty applies even if the vulnerability was known earlier (Guidance point 217).
 - [`hullmark deadlines`](commands/deadlines.md) calculates these dates from the times you enter.
 
@@ -154,7 +156,7 @@ Yes, if the CRA applies to your product, from 11 December 2027 (Article 71(2)). 
 
 - The SBOM is part of the technical documentation and is given to a market surveillance authority on reasoned request, where the authority needs it to check the requirements of Annex I (Annex VII, point 8).
 - You do not have to publish it (Annex II, point 9; recital 77).
-- If your product relies on your own backend (remote data processing), that backend is part of the product (Article 3(1) and 3(2)), so the SBOM should cover it too.
+- If your product relies on your own backend (remote data processing), that backend is part of the product (Article 3(1) and 3(2)), so the SBOM should cover it too; that is our reading.
 - Hullmark reads CycloneDX and SPDX JSON SBOMs and generates CycloneDX with Syft.
 - The Commission may set the format and elements of the SBOM by implementing act (Article 13(24)). We found no such act in the EU Publications Office database on 26 December 2026.
 
@@ -231,4 +233,4 @@ It has no telemetry, and what it sends over the network is described in [privacy
 
 ---
 
-Last updated: 29 December 2026. We checked the Regulation text on 24 December 2026, and last checked the passages we cite from the guidance, the ENISA FAQ and Delegated Regulation (EU) 2025/1535 on 26 December 2026.
+Last updated: 30 December 2026. We checked the Regulation text on 24 December 2026, and last checked the passages we cite from the guidance, the ENISA FAQ and Delegated Regulation (EU) 2025/1535 on 26 December 2026.
