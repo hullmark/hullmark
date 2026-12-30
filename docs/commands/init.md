@@ -78,7 +78,7 @@ RFC 9116 requires an `Expires` field and recommends that it be less than a year 
 
 ## Signing `security.txt`
 
-RFC 9116 recommends signing `security.txt` with an OpenPGP cleartext signature, so that readers can check that it comes from you. `init` writes an unsigned draft. Sign it only after your last edit (any change breaks the signature), for example with `gpg --clearsign`, and publish the signed file. A signed file should include a `Canonical` field (`--canonical`), so that a copy served elsewhere cannot be passed off as yours.
+RFC 9116 recommends signing `security.txt` with an OpenPGP cleartext signature, so that readers can check that it comes from you. `init` writes an unsigned draft. Sign it only after your last edit (any change breaks the signature), for example with `gpg --clearsign`, and publish the signed file. A signed file should include a `Canonical` field (`--canonical`), so that a copy served elsewhere cannot be passed off as yours. [`check`](check.md#automatic-checks) checks the fields of a signed file, such as `Expires`, but not the signature.
 
 ## Existing files
 

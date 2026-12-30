@@ -308,11 +308,30 @@ fn security_txt_must_be_valid() {
         )]
     );
 
-    let signed = format!("-----BEGIN PGP SIGNED MESSAGE-----\n{SECURITY_TXT}");
-    dir.write(".well-known/security.txt", &signed);
+    let sign = |text: &str| {
+        format!(
+            "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n{text}-----BEGIN PGP SIGNATURE-----\n\nabcd\n-----END PGP SIGNATURE-----\n"
+        )
+    };
+    dir.write(".well-known/security.txt", &sign(SECURITY_TXT));
     let signed = dir.run(&check);
     assert!(signed.passed.is_some());
-    assert_eq!(signed.warnings.len(), 1);
+    assert_eq!(
+        signed.warnings,
+        [problem(
+            ".well-known/security.txt",
+            ProblemKind::SecurityTxt(Problem::Signed)
+        )]
+    );
+    // The signature does not hide that the file has expired.
+    let old = SECURITY_TXT.replace("2027", "2020");
+    dir.write(".well-known/security.txt", &sign(&old));
+    let expired = dir.run(&check);
+    assert_eq!(expired.passed, None);
+    assert_eq!(
+        kinds(&expired),
+        [ProblemKind::SecurityTxt(Problem::Expired { line: 5 })]
+    );
 
     dir.write(".well-known/security.txt", "Contact: [REPLACE: address]\n");
     let draft = dir.run(&check);

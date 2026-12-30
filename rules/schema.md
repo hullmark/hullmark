@@ -208,7 +208,8 @@ For `file_exists` and `file_contains`, a file only counts if it has at most
 1 MiB, is not empty or only whitespace, and does not contain the placeholder
 `[REPLACE:` left by `hullmark init` (a draft that is not filled in yet). A
 file named `security.txt` must also pass the format checks of RFC 9116 (an
-`Expires` more than a year ahead and a signed file only give warnings).
+`Expires` more than a year ahead only gives a warning). In a signed file the
+fields are checked, but the signature is not; a warning says so.
 
 `sbom` reads a file of at most 50 MiB like `hullmark sbom inspect`
 (CycloneDX JSON 1.4 to 1.7, SPDX JSON 2.2 and 2.3), and the file must list

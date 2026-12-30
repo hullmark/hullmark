@@ -129,9 +129,9 @@ impl Repo {
     /// `file_contains` check (with its `ignore_case` option; with `heading`,
     /// at the start of a Markdown heading outside code blocks and HTML
     /// comments), and, if it is named `security.txt`, passes
-    /// [`security_txt::validate`]; `Expires` more than a year ahead and a
-    /// signed file are only warnings. Problems are returned in the result,
-    /// not as errors.
+    /// [`security_txt::validate`]; `Expires` more than a year ahead and an
+    /// OpenPGP signature, which is not verified, are only warnings. Problems
+    /// are returned in the result, not as errors.
     ///
     /// For an `sbom` check, the file may have up to [`MAX_CHECKED_SBOM_SIZE`]
     /// bytes and only has to be an SBOM that

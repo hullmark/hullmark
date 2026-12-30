@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `check` no longer counts a `security.txt` whose `Contact` has no address, such as `mailto:`, `tel:` or `https://` with nothing after it. `Policy` and `Canonical` need a host too. The score of a project with such a file goes down.
+- `check` checks the fields of a `security.txt` with an OpenPGP signature. Until now it counted every signed file, also an expired one or one without a contact. The signature itself is still not checked, and the report has a warning that says so.
 - `check`: the note on technical documentation now says that the single set of documentation of Article 31(3) is for high-risk AI systems as referred to in Article 12, not for every product that other EU acts cover.
 
 ## [0.1.0] - 2026-12-29

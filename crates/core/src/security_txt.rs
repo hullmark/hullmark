@@ -16,10 +16,10 @@ pub enum Problem {
     /// The file is larger than [`MAX_SIZE`].
     #[error("the file is larger than {MAX_SIZE} bytes")]
     TooLarge,
-    /// The file is signed with OpenPGP, which is not checked yet. RFC 9116
-    /// recommends signing, so `check` reports this as a warning
-    /// rather than an error.
-    #[error("OpenPGP-signed files are not checked")]
+    /// The file has an OpenPGP cleartext signature, which is not verified.
+    /// The fields are checked. RFC 9116 recommends signing, so `check`
+    /// reports this as a warning rather than an error.
+    #[error("the OpenPGP signature is not checked")]
     Signed,
     /// A line has a control character other than the line ending.
     #[error("line {line}: control character")]
@@ -80,20 +80,32 @@ pub enum Problem {
 /// may appear once; `Policy` and `Canonical` must be `https://` URIs with a
 /// host. Unknown fields are allowed, as RFC 9116 asks.
 ///
+/// In a file with an OpenPGP cleartext signature, the lines up to the
+/// signature are checked, and [`Problem::Signed`] is added. Armor headers
+/// such as `Hash: SHA256` have the form of unknown fields.
+///
 /// Returns every problem found; an empty list means the format is valid.
 pub fn validate(text: &str, now: SystemTime) -> Vec<Problem> {
     if text.len() > MAX_SIZE {
         return vec![Problem::TooLarge];
     }
-    if text.starts_with("-----BEGIN PGP SIGNED MESSAGE-----") {
-        return vec![Problem::Signed];
-    }
+    let signed = text.lines().next().map(str::trim_end) == Some(SIGNED_MESSAGE);
     let now = unix_seconds(now);
     let mut problems = Vec::new();
     let (mut contact, mut expires, mut languages) = (false, None, None);
     for (n, raw) in text.split('\n').enumerate() {
         let line = n + 1;
-        let raw = raw.strip_suffix('\r').unwrap_or(raw);
+        let mut raw = raw.strip_suffix('\r').unwrap_or(raw);
+        if signed {
+            if n == 0 {
+                continue;
+            }
+            if raw.trim_end() == SIGNATURE {
+                break;
+            }
+            // Signing puts `- ` before lines that start with a dash.
+            raw = raw.strip_prefix("- ").unwrap_or(raw);
+        }
         if raw.chars().any(|c| c.is_control() && c != '\t') {
             problems.push(Problem::ControlCharacter { line });
             continue;
@@ -116,8 +128,7 @@ pub fn validate(text: &str, now: SystemTime) -> Vec<Problem> {
                 contact = true;
                 let ok = is_uri(value)
                     && (is_mailto(value) || is_tel(value) || https_authority(value).is_some());
-                let expected = "a mailto: URI with an address, a tel: URI with a number or an https:// URI with a host";
-                (!ok).then(|| invalid("Contact", expected))
+                (!ok).then(|| invalid("Contact", CONTACT_FORM))
             }
             "expires" if expires.is_some() => Some(Problem::Repeated {
                 line,
@@ -160,8 +171,21 @@ pub fn validate(text: &str, now: SystemTime) -> Vec<Problem> {
     if expires.is_none() {
         problems.push(Problem::Missing("Expires"));
     }
+    if signed {
+        problems.push(Problem::Signed);
+    }
     problems
 }
+
+/// The first line of a text with an OpenPGP cleartext signature.
+const SIGNED_MESSAGE: &str = "-----BEGIN PGP SIGNED MESSAGE-----";
+
+/// The line that ends the signed text.
+const SIGNATURE: &str = "-----BEGIN PGP SIGNATURE-----";
+
+/// What `Contact` must be.
+const CONTACT_FORM: &str =
+    "a mailto: URI with an address, a tel: URI with a number or an https:// URI with a host";
 
 /// Whitespace in the RFC 9116 grammar (`WSP`).
 const WSP: [char; 2] = [' ', '\t'];
@@ -374,9 +398,44 @@ mod tests {
             );
         }
         assert_eq!(check(&"#".repeat(MAX_SIZE + 1)), [Problem::TooLarge]);
+    }
+
+    /// `text` as `gpg --clearsign` writes it, with a made-up signature.
+    fn sign(text: &str) -> String {
+        let text = text.replace("\n-", "\n- -");
+        format!(
+            "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n{text}-----BEGIN PGP SIGNATURE-----\n\niHUEARYKAB0WIQ\n=abcd\n-----END PGP SIGNATURE-----\n"
+        )
+    }
+
+    #[test]
+    fn checks_the_fields_of_a_signed_file() {
+        for text in [sign(VALID), sign(VALID).replace('\n', "\r\n")] {
+            assert_eq!(check(&text), [Problem::Signed], "{text}");
+        }
         assert_eq!(
-            check("-----BEGIN PGP SIGNED MESSAGE-----\n"),
-            [Problem::Signed]
+            check(&sign(
+                "Contact: mailto:\nExpires: 2020-06-01T00:00:00Z\n-X: a\nno colon\n"
+            )),
+            [
+                Problem::InvalidValue {
+                    line: 4,
+                    field: "Contact",
+                    expected: CONTACT_FORM
+                },
+                Problem::Expired { line: 5 },
+                Problem::InvalidLine { line: 7 },
+                Problem::Signed
+            ]
         );
+        let missing = [
+            Problem::Missing("Contact"),
+            Problem::Missing("Expires"),
+            Problem::Signed,
+        ];
+        assert_eq!(check(&sign("# no Contact: here\n")), missing);
+        assert_eq!(check("-----BEGIN PGP SIGNED MESSAGE-----\n"), missing);
+        // Text after the signature is not signed.
+        assert_eq!(check(&format!("{}{VALID}", sign("# a\n"))), missing);
     }
 }
