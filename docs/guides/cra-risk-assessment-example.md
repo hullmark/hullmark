@@ -23,7 +23,7 @@ The assessment is part of the technical documentation (Article 13(4)). This appl
 | Can I leave out parts of vulnerability handling? | Plan for all of it. Recital 54 says that manufacturers should meet all of these requirements throughout the support period. | Recital 54; Annex I Part II |
 | When do I update it? | As appropriate during the [support period](cra-support-period.md), and where applicable when you learn of new vulnerabilities or get relevant information from others. | Article 13(3) and 13(7) |
 | Is there an official form or scale? | Articles 13(2) to 13(4) set none. The scale below is our suggestion. | Article 13(2) to 13(4) |
-| Must I publish it? | Not as far as we found.† An authority can ask for it with a reasoned request. The user information does name known or foreseeable circumstances that may lead to significant risks. | Article 13(22); Annex II, point 5 |
+| Must I publish it? | Generally not, as far as we found.† One exception: if your product is free and open-source software in an Annex III category and you use self-assessment on the basis of Article 32(5), the technical documentation has to be public, and the assessment is part of it. An authority can ask for it with a reasoned request. The user information does name known or foreseeable circumstances that may lead to significant risks. | Articles 13(4), 13(22) and 32(5); Annex II, point 5 |
 | One assessment for iOS and Android? | The guidance allows a shared one if the cybersecurity properties do not differ. It must reflect different software stacks or update mechanisms. | Guidance points 174 to 177 |
 
 ## A short method
@@ -53,7 +53,7 @@ Ten rows about your product are more useful than fifty copied ones.
 
 Example Lists and its maker do not exist. The measures and ratings show the level of detail. They are not advice for a real product, and they do not mean that such a product would meet the Regulation. The list of risks is not complete; your product will have others.
 
-Keep your own assessment out of public repositories: it lists your weak points.
+Keep your own assessment out of public repositories, unless it has to be public (Article 32(5)): it lists your weak points.
 
 **Example Lists 3.2**, apps for Android and iOS with a backend. Assessment 1.0 of 10 January 2028, before release. Prepared by the developer, approved by the owner. Next review by July 2028.
 
@@ -92,14 +92,14 @@ Keep your own assessment out of public repositories: it lists your weak points.
 | R8 | A sync error makes all phones retry at once and overloads other services | 2 × 2 = 4, medium | Growing, random waiting time between retries; a switch on the server to pause sync | 1 × 2 = 2, low |
 | R9 | A list with passwords is shared by a public link | 2 × 2 = 4, medium | Links expire after 7 days and can be revoked; app and instructions say not to store passwords | 1 × 2 = 2, low |
 | R10 | Data stays on the server after a user leaves | 2 × 2 = 4, medium | "Delete account and data" in the app, backups deleted after 30 days | 1 × 2 = 2, low |
-| R11 | The hosting or e-mail provider is breached, and attackers read lists or password reset links | 2 × 3 = 6, high | Database and backups encrypted with a key kept at another provider, no lists in e-mails, reset links work once and for 15 minutes | 1 × 3 = 3, medium |
+| R11 | The hosting or e-mail provider is breached, and attackers read lists or password reset links | 2 × 3 = 6, high | Database and backups encrypted with a key kept at another provider, no lists in e-mails, reset links work once and for 15 minutes, a reset also needs the second factor if it is on, and the app reports every reset on the user's other devices | 1 × 3 = 3, medium |
 
 **Why the remaining medium risks are sufficiently addressed** (owner, 10 January 2028):
 
 - **R2:** a missed check would affect many users, but every endpoint has a test and a second person reviews changes. We look at it again after any report from outside.
 - **R5:** new vulnerabilities cannot be ruled out, but we scan every night, close flaws that can be reached from the internet within 48 hours, and limit what the API account can do. We look at it again if we miss a target time twice.
 - **R6:** an attacker would need a hardware key and the approval of a second person. We look at it again at any sign of misuse in the account logs.
-- **R11:** a stolen copy of the database cannot be read without the key, and a reset link is of use only for 15 minutes. We look at it again when we change a provider or one reports an incident.
+- **R11:** a stolen copy of the database cannot be read without the key. An attacker inside the running server or the e-mail system could still reach some data; that needs rare access, and users see every password reset in the app. We look at it again when we change a provider or one reports an incident.
 
 If you work alone, write what you do instead of a second person, for example an alert for every sign-in to your store and build accounts.
 
@@ -149,7 +149,7 @@ Copy this into a file next to your technical documentation. Read the text of [An
 ```markdown
 # Cybersecurity risk assessment: PRODUCT, VERSION
 
-Keep it out of public repositories: it lists your weak points.
+Keep it out of public repositories, unless it has to be public (Article 32(5)): it lists your weak points.
 
 Date and version of this assessment:
 Prepared by / approved by:
@@ -230,7 +230,7 @@ Point (1), level of security based on the risks:
 
 ## Sources
 
-- **CRA:** [Regulation (EU) 2024/2847](https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng), the legal text: Articles 3, 13, 69 and 71, Annexes I, II and VII, recitals 54 and 55.
+- **CRA:** [Regulation (EU) 2024/2847](https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng), the legal text: Articles 3, 13, 32, 69 and 71, Annexes I, II and VII, recitals 54 and 55.
 - **Guidance:** [Commission guidance C/2026/6013](https://data.europa.eu/eli/C/2026/6013/oj), points 156 to 177. Not legally binding.
 
 ---
