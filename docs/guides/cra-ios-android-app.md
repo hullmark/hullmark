@@ -74,7 +74,7 @@ Ready-made services, such as a support chat, are treated like components: assess
 
 ## How Hullmark can help
 
-[Hullmark](https://github.com/hullmark/hullmark) is an open-source command-line tool that helps you prepare. It does not decide whether the CRA applies to your app. `hullmark check` asks about your app and lists the gaps, each with the article it comes from; it supports self-assessment. `hullmark sbom generate` creates an SBOM with [Syft](https://github.com/anchore/syft), if Syft is installed, and `hullmark vulns` checks it for known vulnerabilities. There are [binaries for Linux and Windows](../../README.md#install). On macOS, [build from source](../../README.md#build-from-source).
+[Hullmark](https://github.com/hullmark/hullmark) is an open-source command-line tool that helps you prepare. It does not decide whether the CRA applies to your app. `hullmark check` asks about your app and lists the gaps, each with a reference to the Regulation; it supports self-assessment. `hullmark sbom generate` creates an SBOM with [Syft](https://github.com/anchore/syft), if Syft is installed, and `hullmark vulns` checks it for known vulnerabilities. There are [binaries for Linux and Windows](../../README.md#install). On macOS, [build from source](../../README.md#build-from-source).
 
 Syft reads the lock files of a project, not the finished app. [SBOM for the CRA](cra-sbom.md) shows which file your platform needs and what the commands print.
 
