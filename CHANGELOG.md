@@ -10,7 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - A warning if a Go project is scanned without its compiled program: the SBOM then lacks the Go standard library, and `vulns` could report no known vulnerabilities without checking it. `vulns` also warns about an SBOM file that lists Go modules but not the standard library. The warnings are printed with `--quiet` too, and are in the JSON, Markdown and SARIF reports.
-
 - Warnings if a directory has a PlatformIO (`platformio.ini`), ESP-IDF (`idf_component.yml`, `dependencies.lock`), Conan (`conanfile.py` without `conan.lock`) or Unity (`Packages/manifest.json`) project, whose dependencies Syft does not list. Next to another project without vulnerabilities, `vulns` said nothing about them.
 - The warnings about missing lock files also cover `pylock.toml`, `requirements.in`, `packages.config` and `PackageReference` in `Directory.Build.props` or `Directory.Build.targets`.
 
