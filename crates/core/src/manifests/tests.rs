@@ -245,21 +245,26 @@ fn npm_development_dependencies_are_looked_up_in_the_sbom() {
 
 /// Also those without a lock file of their own, such as `file:` packages.
 #[test]
-fn the_names_of_own_npm_packages_are_looked_up_in_the_sbom() {
-    let root =
-        r#"{"name": "root", "workspaces": ["packages/*"], "devDependencies": {"vite": "5"}}"#;
+fn own_npm_packages_are_looked_up_in_the_sbom() {
+    let root = r#"{"name": "root", "version": "1.0.0", "workspaces": ["packages/*"], "devDependencies": {"vite": "5"}}"#;
     let files = [
         ("package.json", root),
         ("package-lock.json", "{}"),
-        ("packages/a/package.json", r#"{"name": "@ws/A"}"#),
+        (
+            "packages/a/package.json",
+            r#"{"name": "@ws/A", "version": "1.0.0"}"#,
+        ),
         ("packages/b/package.json", r#"{"name": 1}"#),
         ("packages/c/package.json", r#"{"name": "unlisted"}"#),
         ("packages/d/package.json", "{"),
         ("web/libs/ui/package.json", r#"{"name": "ui"}"#),
-        ("node_modules/vite/package.json", r#"{"name": "vite"}"#),
+        (
+            "node_modules/vite/package.json",
+            r#"{"name": "vite", "version": "5.0.0"}"#,
+        ),
         (
             "local/package.json",
-            r#"{"name": "local", "dependencies": {"x": "1"}}"#,
+            r#"{"name": "local", "version": "1.0.0", "dependencies": {"x": "1"}}"#,
         ),
     ];
     let purls = [
@@ -274,8 +279,11 @@ fn the_names_of_own_npm_packages_are_looked_up_in_the_sbom() {
     ];
     let mut sbom = sbom(&purls);
     let search = find_unlocked(&Project::new("npm-own", &files).0, &sbom);
-    let own: Vec<&str> = search.npm_own.iter().map(String::as_str).collect();
-    assert_eq!(own, ["@ws/A", "libs/ui", "local", "packages/d", "root"]);
+    let own: BTreeSet<String> = search.npm_own.iter().map(Purl::full_name).collect();
+    assert_eq!(
+        Vec::from_iter(own),
+        ["@ws/A", "libs/ui", "local", "packages/d", "root"]
+    );
     sbom.mark_npm_packages(&search.npm_own);
     assert!(!sbom.lacks_npm_dependencies());
     sbom.components.retain(|c| c.origin == Origin::NpmPackage);
@@ -286,6 +294,30 @@ fn the_names_of_own_npm_packages_are_looked_up_in_the_sbom() {
     sbom.components
         .push(crate::sbom::Component::from_purl(python));
     assert!(sbom.lacks_npm_dependencies());
+}
+
+/// A test or an example can have the name of a dependency.
+#[test]
+fn an_npm_package_with_another_version_is_a_dependency() {
+    let is_own = |manifest: &str, purl: &str| {
+        let project = Project::new("npm-version", &[("test/ini/package.json", manifest)]);
+        !find_unlocked(&project.0, &sbom(&[purl])).npm_own.is_empty()
+    };
+    let ini = r#"{"name": "ini", "version": "0.0.1"}"#;
+    assert!(is_own(ini, "pkg:npm/ini@0.0.1"));
+    assert!(!is_own(ini, "pkg:npm/ini@4.1.1"));
+    let without = r#"{"name": "ini"}"#;
+    assert!(!is_own(without, "pkg:npm/ini@4.1.1"));
+    // Syft gives no version if the lock file has none, and Yarn its own.
+    for purl in [
+        "pkg:npm/ini",
+        "pkg:npm/ini@0.0.0-use.local",
+        "pkg:npm/ini@file:test%2Fini",
+    ] {
+        assert!(is_own(ini, purl) && is_own(without, purl), "{purl}");
+    }
+    // The path of the directory, as in a lock file.
+    assert!(is_own(ini, "pkg:npm/test/ini@4.1.1"));
 }
 
 #[test]

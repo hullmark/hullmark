@@ -17,6 +17,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use crate::file::{ReadError, read_limited};
+use crate::osv::YARN_LOCAL_VERSION;
+use crate::purl::Purl;
 use crate::sbom::Sbom;
 
 /// Levels of directories searched below the root.
@@ -134,11 +136,12 @@ pub struct Search {
     /// Whether npm development dependencies are declared and the SBOM lists
     /// all of them, as with pnpm.
     pub npm_dev_listed: bool,
-    /// The names under which the SBOM lists the packages that have a
+    /// The package URLs in the SBOM of the packages that have a
     /// `package.json` in the directory: the npm project itself, the packages
-    /// of its workspace and other local ones. Files that were not searched or
-    /// read are missing.
-    pub npm_own: BTreeSet<String>,
+    /// of its workspace and other local ones. Name and version must be the
+    /// same, or the SBOM names the directory. Files that were not searched
+    /// or read are missing.
+    pub npm_own: BTreeSet<Purl>,
 }
 
 /// Searches `root` for manifests that declare dependencies but have no lock
@@ -228,20 +231,22 @@ fn find_with(root: &Path, sbom: &Sbom, limits: &Limits) -> Search {
 }
 
 /// What the SBOM lists.
-struct Listed {
+struct Listed<'a> {
     /// npm and vcpkg packages by package URL type and name.
     packages: BTreeSet<(String, String)>,
+    npm: Vec<&'a Purl>,
     go_standard_library: bool,
 }
 
-impl Listed {
-    fn new(sbom: &Sbom) -> Self {
-        let purls = sbom.components.iter().filter_map(|c| c.purl.as_ref());
+impl<'a> Listed<'a> {
+    fn new(sbom: &'a Sbom) -> Self {
+        let purls = || sbom.components.iter().filter_map(|c| c.purl.as_ref());
         Self {
-            packages: purls
+            packages: purls()
                 .filter(|purl| ["npm", "vcpkg"].contains(&purl.ty()))
                 .map(|purl| (purl.ty().to_owned(), purl.full_name()))
                 .collect(),
+            npm: purls().filter(|purl| purl.ty() == "npm").collect(),
             go_standard_library: sbom.lists_go_standard_library(),
         }
     }
@@ -645,7 +650,7 @@ impl Files {
     /// The manifests that declare dependencies without a lock file, the
     /// least deeply nested ones first. Stops when `reader` is exhausted:
     /// without the content nothing can be said.
-    fn unlocked(&self, reader: &Reader<'_>, listed: &Listed) -> Vec<(Manager, &Path)> {
+    fn unlocked(&self, reader: &Reader<'_>, listed: &Listed<'_>) -> Vec<(Manager, &Path)> {
         // `None` if the manifest cannot be read.
         let mut swift: BTreeMap<&Path, Option<BTreeSet<String>>> = BTreeMap::new();
         let mut names_left = MAX_SWIFT_NAMES;
@@ -834,19 +839,20 @@ impl Files {
     fn check_npm<'a>(
         &'a self,
         reader: &Reader<'_>,
-        listed: &Listed,
+        listed: &Listed<'_>,
         unlocked: &mut Vec<(Manager, &'a Path)>,
-    ) -> (bool, BTreeSet<String>) {
-        let mut own = BTreeSet::new();
-        let has_npm = listed.packages.iter().any(|(ty, _)| ty == "npm");
+    ) -> (bool, BTreeSet<Purl>) {
+        // Paths, and versions by name.
+        let mut own_paths = BTreeSet::new();
+        let mut own: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let without_lock: BTreeSet<&Path> = unlocked.iter().map(|(_, path)| *path).collect();
         let (mut declared, mut missing) = (false, false);
         for (_, path) in self.manifests.iter().filter(|(m, _)| *m == Manager::Npm) {
             // npm omits a package's name from the lock file if it equals the
             // name of its directory. Syft then lists the path instead.
-            own.extend(path_names(parent(path)).filter(|name| listed.has("npm", name)));
+            own_paths.extend(path_names(parent(path)).filter(|name| listed.has("npm", name)));
             let has_lock = !without_lock.contains(path.as_path());
-            if !has_lock && !has_npm {
+            if !has_lock && listed.npm.is_empty() {
                 continue;
             }
             let json = (reader.read(path, MAX_MANIFEST)).and_then(|text| parse_json(&text));
@@ -854,11 +860,10 @@ impl Files {
                 missing |= has_lock;
                 continue;
             };
-            let name = json.get("name").and_then(serde_json::Value::as_str);
-            own.extend(
-                name.filter(|name| listed.has("npm", name))
-                    .map(str::to_owned),
-            );
+            let field = |key| Some(json.get(key)?.as_str()?.to_owned());
+            if let Some(name) = field("name").filter(|name| listed.has("npm", name)) {
+                own.entry(name).or_default().extend(field("version"));
+            }
             if !has_lock {
                 continue;
             }
@@ -890,6 +895,19 @@ impl Files {
                 unlocked.push((Manager::Electron, path));
             }
         }
+        let is_own = |purl: &&Purl| {
+            let name = purl.full_name();
+            own_paths.contains(&name)
+                || own.get(&name).is_some_and(|versions| {
+                    purl.version().is_none_or(|v| {
+                        // A published version starts with a digit.
+                        let is_local =
+                            v == YARN_LOCAL_VERSION || !v.starts_with(|c: char| c.is_ascii_digit());
+                        is_local || versions.contains(v)
+                    })
+                })
+        };
+        let own = listed.npm.iter().copied().filter(is_own).cloned().collect();
         (declared && !missing, own)
     }
 
@@ -1093,7 +1111,7 @@ fn parse_json(text: &str) -> Option<serde_json::Value> {
 /// Whether the `vcpkg.json` in `path` names packages for the product and the
 /// SBOM does not list all of them. Those of vcpkg itself and of its packages
 /// (`ports`) are not manifests of the product.
-fn lacks_vcpkg_dependencies(path: &Path, text: &str, listed: &Listed) -> bool {
+fn lacks_vcpkg_dependencies(path: &Path, text: &str, listed: &Listed<'_>) -> bool {
     let of_vcpkg = |c: Component<'_>| {
         ["ports", "vcpkg", "vcpkg_installed"].contains(&&*c.as_os_str().to_string_lossy())
     };

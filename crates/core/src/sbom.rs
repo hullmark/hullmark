@@ -156,14 +156,13 @@ impl Sbom {
             )
     }
 
-    /// Marks the npm components with one of `names` as packages of the
+    /// Marks the components with one of `purls` as npm packages of the
     /// scanned directory ([`Origin::NpmPackage`]). Syft lists them like
-    /// dependencies; [`crate::manifests::Search::npm_own`] has their names.
-    pub fn mark_npm_packages(&mut self, names: &BTreeSet<String>) {
+    /// dependencies; [`crate::manifests::Search::npm_own`] finds them.
+    pub fn mark_npm_packages(&mut self, purls: &BTreeSet<Purl>) {
         for component in &mut self.components {
-            let purl = component.purl.as_ref().filter(|purl| purl.ty() == "npm");
             if component.origin == Origin::Other
-                && purl.is_some_and(|purl| names.contains(&purl.full_name()))
+                && (component.purl.as_ref()).is_some_and(|purl| purls.contains(purl))
             {
                 component.origin = Origin::NpmPackage;
             }

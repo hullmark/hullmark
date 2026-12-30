@@ -1077,10 +1077,13 @@ fn npm_packages_of_the_directory_are_no_dependencies() {
     let files = [
         (
             "package.json",
-            r#"{"name":"root","workspaces":["packages/*"],"devDependencies":{"vite":"5"}}"#,
+            r#"{"name":"root","version":"1.0.0","workspaces":["packages/*"],"devDependencies":{"vite":"5"}}"#,
         ),
         ("package-lock.json", "{}"),
-        ("packages/a/package.json", r#"{"name":"@ws/a"}"#),
+        (
+            "packages/a/package.json",
+            r#"{"name":"@ws/a","version":"1.0.0"}"#,
+        ),
     ];
     let root = from_purl("root", "pkg:npm/root@1.0.0");
     let member = from_purl("@ws/a", "pkg:npm/%40ws/a@1.0.0");
