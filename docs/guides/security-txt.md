@@ -17,7 +17,7 @@ Canonical: https://example.com/.well-known/security.txt
 
 Replace every value with your own, and publish the file at `https://<your domain>/.well-known/security.txt`.
 
-The CRA does not mention `security.txt`. It asks manufacturers for a contact address for vulnerability reports, a disclosure policy and a single point of contact for users. The file helps with the first and links to the second. It does not replace the third.†
+The CRA does not mention `security.txt`. It asks manufacturers for a contact address for vulnerability reports, a disclosure policy and a single point of contact for users. The file can give the address and link to the policy. It does not replace the contact for users.†
 
 † marks **our reading**: a conclusion the sources do not state directly.
 
@@ -29,7 +29,7 @@ If the CRA [applies to your product](cra-ios-android-app.md):
 |---|---|---|
 | Contact address | Make it easy to share information about possible vulnerabilities in your product and in the components in it. This includes a contact address for reports. | Annex I Part II, point 6 |
 | Disclosure policy | Put a coordinated vulnerability disclosure policy in place and enforce it. | Annex I Part II, point 5; Article 13(8) |
-| Single point of contact | Users can reach you directly and rapidly, also to report vulnerabilities. They can easily identify it and choose how to contact you, and it is not limited to automated tools. | Article 13(17) |
+| Single point of contact | Users can reach you directly and rapidly, also to report vulnerabilities. The contact is easy to find, users can choose how to reach you, and it is not limited to automated tools. | Article 13(17) |
 | User information | Name the single point of contact, and say where to find the policy. | Annex II, point 2 |
 | Technical documentation | Include the policy, and evidence that you provide the contact address. | Annex VII, point 2(b) |
 
@@ -76,7 +76,7 @@ RFC 9116 says that the file neither grants nor denies permission for security te
 ## How do I publish it?
 
 - **Address:** `https://<your domain>/.well-known/security.txt`, over HTTPS, with the content type `text/plain` and UTF-8 (RFC 9116, section 3).
-- **Domain:** the file covers only the domain it is on, not its subdomains. It may also cover your products and services (section 3.1). For an app or a device, use the website that you name in the store or the manual,† and list the products in your policy.
+- **Domain:** the file covers only the domain it is on, not its subdomains or parent domains. It may also cover your products and services (section 3.1). For an app or a device, use the website that you name in the store or the manual,† and list the products in your policy.
 - **Policy:** publish the text of `SECURITY.md` at the address in `Policy`.
 - **Test it** from outside your network:
 
@@ -92,17 +92,11 @@ Some website tools skip folders that start with a dot. Jekyll, for example, leav
 
 ## Should I sign it?
 
-RFC 9116 recommends an OpenPGP signature, but does not require it (section 2.3). It helps people notice a changed file, if they know and trust your key. If you do not use OpenPGP yet, publish the unsigned file first and keep it up to date.†
+RFC 9116 recommends an OpenPGP signature, but does not require it (section 2.3). If you do not use OpenPGP yet, publish the unsigned file and keep it up to date.†
 
-To sign it with [GnuPG](https://gnupg.org), first set `Canonical` and finish all changes. Then run these in the folder of the file:
+If you do, set `Canonical`, finish all changes and keep an unsigned copy. Sign with `gpg --clearsign security.txt` and publish the result, `security.txt.asc`, as `security.txt`. After any change, also a new `Expires` date, edit the unsigned copy and sign again.
 
-```sh
-gpg --clearsign security.txt
-mv security.txt.asc security.txt
-gpg --verify security.txt
-```
-
-The first command writes the signed text to `security.txt.asc`, and the second replaces your file with it. `gpg --verify` should print `Good signature`. Any later change breaks the signature, also a new `Expires` date: edit the unsigned text and sign again. Publish your public key on your website.
+Publish your public key on your website, and its fingerprint in one more place that does not depend on the website. Someone who can replace the file on your website can replace the key next to it too.
 
 ## How do I check it?
 
@@ -117,11 +111,12 @@ $ hullmark check --answers answers.toml --no-report
 [...]
 ```
 
-`[...]` marks lines left out. "Found" means that the file is there and passed the format checks. If the date has passed, the same item is a gap:
+`[...]` marks lines left out. "Found" means that the file is there and `check` found no error in it. Read any `warning:` lines below it. If the date has passed, the same item is a gap:
 
 ```text
   [high] vuln.contact: Vulnerability contact and single point of contact
       .well-known/security.txt: line 2: the Expires date has passed
+[...]
 ```
 
 What `check` does not see:
@@ -149,7 +144,7 @@ What `check` does not see:
 
 - [ ] Set up a contact address that at least two people can read, if you are more than one.
 - [ ] Create `security.txt` and the disclosure policy, and replace all placeholders.
-- [ ] Run `hullmark check`, or compare the file with the table of mistakes.
+- [ ] Run `hullmark check`, and compare the file with the table of mistakes.
 - [ ] Publish both, open the addresses from outside and send a test message.
 - [ ] Name the contact and the address of the policy in the app or manual (Article 13(17); Annex II, point 2).
 - [ ] Put the policy and evidence of the contact address, for example a dated copy of the page,† into the technical documentation (Annex VII, point 2(b)).
