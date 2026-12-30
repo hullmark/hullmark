@@ -554,6 +554,8 @@ fn problem(p: &FileProblem, needle: Option<&Needle>, s: Style) -> String {
         ProblemKind::NotUtf8 => "not UTF-8".to_owned(),
         ProblemKind::InvalidPath => "not a plain relative path, not checked".to_owned(),
         ProblemKind::Unreadable(kind) => format!("cannot be read ({kind})"),
+        ProblemKind::More(1) => "and 1 more problem".to_owned(),
+        ProblemKind::More(n) => format!("and {n} more problems"),
     };
     format!("{}: {}", s.code(&p.path), s.esc(&what))
 }

@@ -212,7 +212,8 @@ mark, and does not contain the placeholder
 `[REPLACE:` left by `hullmark init` (a draft that is not filled in yet). A
 file named `security.txt` must also pass the format checks of RFC 9116 (an
 `Expires` more than a year ahead only gives a warning). In a signed file the
-fields are checked, but the signature is not; a warning says so. The paths are
+fields are checked, but the signature is not; a warning says so. If it has no
+signature after the text, it does not pass. The paths are
 tried in order, and the first file that counts is enough; problems of the files
 before it, other than missing text, are warnings.
 

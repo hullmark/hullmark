@@ -414,6 +414,29 @@ fn problems_of_earlier_files_are_warnings() {
 }
 
 #[test]
+fn a_file_with_many_problems_lists_ten() {
+    let dir = TestDir::new();
+    let first = ".well-known/security.txt";
+    let check = contains(&[first, "security.txt"], "Contact:");
+    let bad = |line| ProblemKind::SecurityTxt(Problem::InvalidLine { line });
+    let ten: Vec<ProblemKind> = (3..13).map(bad).collect();
+    for (lines, more) in [(10, None), (11, Some(1)), (32_000, Some(31_990))] {
+        dir.write(first, &format!("{SECURITY_TXT}{}", "x\n".repeat(lines)));
+        let expected: Vec<ProblemKind> = (ten.iter().cloned())
+            .chain(more.map(ProblemKind::More))
+            .collect();
+        assert_eq!(kinds(&dir.run(&check)), expected, "{lines}");
+        // The same as warnings, next to a file that counts.
+        dir.write("security.txt", SECURITY_TXT);
+        let result = dir.run(&check);
+        assert_eq!(result.passed.as_deref(), Some("security.txt"));
+        let warnings: Vec<ProblemKind> = result.warnings.into_iter().map(|w| w.kind).collect();
+        assert_eq!(warnings, expected, "{lines}");
+        std::fs::remove_file(dir.repo().join("security.txt")).unwrap_or_default();
+    }
+}
+
+#[test]
 fn only_regular_files_of_limited_size_count() {
     let dir = TestDir::new();
     std::fs::create_dir_all(dir.repo().join("SECURITY.md")).unwrap_or_default();

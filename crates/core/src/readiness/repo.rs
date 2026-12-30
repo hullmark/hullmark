@@ -15,6 +15,9 @@ use crate::security_txt;
 /// have their own limit, [`MAX_CHECKED_SBOM_SIZE`].
 pub const MAX_CHECKED_FILE_SIZE: u64 = 1024 * 1024;
 
+/// How many problems of one file a [`CheckResult`] lists.
+const MAX_PROBLEMS: usize = 10;
+
 /// A repository directory whose files checks may read.
 #[derive(Debug, Clone)]
 pub struct Repo {
@@ -29,12 +32,13 @@ pub struct CheckResult {
     /// check failed.
     pub passed: Option<String>,
     /// If the check failed, the problems of files that were found but do not
-    /// count, in the order of the rule's paths. Empty with `passed == None`: none of the files
-    /// exists. An `sbom` check gives only the problem of the file that is
-    /// closest to counting.
+    /// count, in the order of the rule's paths: at most the first 10 of each
+    /// file, then [`ProblemKind::More`]. Empty with `passed == None`: none of
+    /// the files exists. An `sbom` check gives only the problem of the file
+    /// that is closest to counting.
     pub problems: Vec<FileProblem>,
-    /// Problems of the files tried before the one that passed, except that
-    /// the text is missing, then remarks on the file that passed, such as an
+    /// Problems of the files tried before the one that passed (as many as in
+    /// `problems`), except that the text is missing, then remarks on the file that passed, such as an
     /// `Expires` date more than a year ahead in `security.txt`. An `sbom`
     /// check gives none.
     pub warnings: Vec<FileProblem>,
@@ -95,6 +99,8 @@ pub enum ProblemKind {
     InvalidPath,
     /// The file could not be read; the I/O error kind.
     Unreadable(ErrorKind),
+    /// The file has this many more problems, which are not listed.
+    More(usize),
 }
 
 impl Repo {
@@ -127,8 +133,8 @@ impl Repo {
     /// A file counts only if it is a regular file of at most
     /// [`MAX_CHECKED_FILE_SIZE`] inside the repository (symbolic links are
     /// followed only while they stay inside), is not in UTF-16 (by its byte
-    /// order mark), is not empty or blank, does
-    /// not contain the placeholder `[REPLACE:`, contains the text of a
+    /// order mark), is not empty or blank, does not contain the placeholder
+    /// `[REPLACE:`, contains the text of a
     /// `file_contains` check (with its `ignore_case` option; with `heading`,
     /// at the start of a Markdown heading outside code blocks and HTML
     /// comments), and, if it is named `security.txt`, passes
@@ -484,7 +490,8 @@ fn without_number(text: &[u8]) -> &[u8] {
     }
 }
 
-/// The problems and warnings of one file's content.
+/// The problems (at most [`MAX_PROBLEMS`], then their number) and warnings of
+/// one file's content.
 fn examine(
     path: &str,
     bytes: &[u8],
@@ -522,6 +529,11 @@ fn examine(
             }
             Err(_) => errors.push(ProblemKind::NotUtf8),
         }
+    }
+    let more = errors.len().saturating_sub(MAX_PROBLEMS);
+    if more > 0 {
+        errors.truncate(MAX_PROBLEMS);
+        errors.push(ProblemKind::More(more));
     }
     (errors, warnings)
 }

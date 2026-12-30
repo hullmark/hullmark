@@ -25,6 +25,21 @@ pub enum Problem {
     /// reports this as a warning rather than an error.
     #[error("the OpenPGP signature is not checked")]
     Signed,
+    /// The file starts like one with an OpenPGP cleartext signature, but has
+    /// no signature.
+    #[error(
+        "the OpenPGP signature is missing: the file starts like a signed one, but has no line \"{SIGNATURE}\"; it may be cut off, so sign and save it again"
+    )]
+    SignatureMissing,
+    /// A `security.txt` field stands before the empty line that starts the
+    /// signed text, where only headers such as `Hash: SHA512` belong.
+    #[error(
+        "line {line}: this field does not count, because the signed text starts after the first empty line; sign the file again"
+    )]
+    FieldBeforeSignedText {
+        /// The first such line.
+        line: usize,
+    },
     /// A line has a control character other than the line ending.
     #[error("line {line}: control character")]
     ControlCharacter {
@@ -92,9 +107,11 @@ pub fn is_named(path: &str) -> bool {
 /// host. Unknown fields are allowed, as RFC 9116 asks.
 ///
 /// A byte order mark is a problem; the text after it is checked as usual.
-/// In a file with an OpenPGP cleartext signature, the lines up to the
-/// signature are checked, and [`Problem::Signed`] is added. Armor headers
-/// such as `Hash: SHA256` have the form of unknown fields.
+/// In a file with an OpenPGP cleartext signature, the lines from the first
+/// empty line to the signature are checked, and [`Problem::Signed`] is added.
+/// Before that empty line are headers such as `Hash: SHA512`, which are not
+/// read as fields. Without a signature after the text,
+/// [`Problem::SignatureMissing`] is added instead.
 ///
 /// Returns every problem found; an empty list means the format is valid.
 pub fn validate(text: &str, now: SystemTime) -> Vec<Problem> {
@@ -110,6 +127,9 @@ pub fn validate(text: &str, now: SystemTime) -> Vec<Problem> {
         problems.push(Problem::ByteOrderMark);
     }
     let (mut contact, mut expires, mut languages) = (false, None, None);
+    // For a signed file: whether we are before the signed text, whether a
+    // field was found there, and whether the text ends with a signature.
+    let (mut in_headers, mut misplaced, mut signature) = (signed, false, false);
     for (n, raw) in text.split('\n').enumerate() {
         let line = n + 1;
         let mut raw = raw.strip_suffix('\r').unwrap_or(raw);
@@ -118,7 +138,16 @@ pub fn validate(text: &str, now: SystemTime) -> Vec<Problem> {
                 continue;
             }
             if raw.trim_end() == SIGNATURE {
+                signature = true;
                 break;
+            }
+            if in_headers {
+                in_headers = !raw.trim_matches(WSP).is_empty();
+                if !misplaced && is_known_field(raw) {
+                    misplaced = true;
+                    problems.push(Problem::FieldBeforeSignedText { line });
+                }
+                continue;
             }
             // Signing puts `- ` before lines that start with a dash.
             raw = raw.strip_prefix("- ").unwrap_or(raw);
@@ -189,7 +218,11 @@ pub fn validate(text: &str, now: SystemTime) -> Vec<Problem> {
         problems.push(Problem::Missing("Expires"));
     }
     if signed {
-        problems.push(Problem::Signed);
+        problems.push(if signature {
+            Problem::Signed
+        } else {
+            Problem::SignatureMissing
+        });
     }
     problems
 }
@@ -201,11 +234,24 @@ const SIGNED_MESSAGE: &str = "-----BEGIN PGP SIGNED MESSAGE-----";
 const SIGNATURE: &str = "-----BEGIN PGP SIGNATURE-----";
 
 /// What `Contact` must be.
-const CONTACT_FORM: &str =
-    "a mailto: URI with an address, a tel: URI with a number or an https:// URI with a host";
+const CONTACT_FORM: &str = "a mailto: URI with an address that contains @, a tel: URI with a number or an https:// URI with a host";
 
 /// Whitespace in the RFC 9116 grammar (`WSP`).
 const WSP: [char; 2] = [' ', '\t'];
+
+/// Whether a line is one of the fields that [`validate`] checks.
+fn is_known_field(line: &str) -> bool {
+    let name = line.split_once(':').map_or("", |(name, _)| name);
+    [
+        "Contact",
+        "Expires",
+        "Preferred-Languages",
+        "Policy",
+        "Canonical",
+    ]
+    .iter()
+    .any(|field| name.eq_ignore_ascii_case(field))
+}
 
 /// Field names are printable US-ASCII without `:` (RFC 5322).
 fn valid_name(name: &str) -> bool {
@@ -378,6 +424,7 @@ mod tests {
             ("Contact: mailto:", "Contact"),
             ("Contact: mailto:security", "Contact"),
             ("Contact: mailto:security@", "Contact"),
+            ("Contact: mailto:security%40example.com", "Contact"),
             ("Contact: MAILTO:@example.com", "Contact"),
             ("Contact: mailto:?subject=a@example.com", "Contact"),
             ("Contact: tel:", "Contact"),
@@ -402,6 +449,8 @@ mod tests {
         }
         for contact in [
             "MAILTO:security@example.com?subject=a%20b",
+            "mailto:security%2Buri%2Bencoded@example.com",
+            "mailto:a@example.com,b@example.com",
             "tel:+1-201-555-0123",
             "tel:911;phone-context=+1",
             "HTTPS://example.com",
@@ -463,8 +512,51 @@ mod tests {
             Problem::Signed,
         ];
         assert_eq!(check(&sign("# no Contact: here\n")), missing);
-        assert_eq!(check("-----BEGIN PGP SIGNED MESSAGE-----\n"), missing);
         // Text after the signature is not signed.
         assert_eq!(check(&format!("{}{VALID}", sign("# a\n"))), missing);
+    }
+
+    #[test]
+    fn a_signed_file_without_a_signature_is_cut_off() {
+        let whole = sign(VALID);
+        let (cut, _) = whole.split_once(SIGNATURE).unwrap();
+        for text in [cut.to_owned(), cut.replace('\n', "\r\n")] {
+            assert_eq!(check(&text), [Problem::SignatureMissing], "{text}");
+        }
+        assert_eq!(
+            check(&format!("{SIGNED_MESSAGE}\n")),
+            [
+                Problem::Missing("Contact"),
+                Problem::Missing("Expires"),
+                Problem::SignatureMissing
+            ]
+        );
+    }
+
+    #[test]
+    fn headers_of_the_signature_are_not_fields() {
+        // Several headers, and an empty line with spaces.
+        let headers = "Hash: SHA256\nHash: SHA512\nNotDashEscaped: You need GnuPG\n \n";
+        let text = sign(VALID).replace("Hash: SHA512\n\n", headers);
+        assert_eq!(check(&text), [Problem::Signed]);
+        // Without the empty line, no field is signed.
+        for (header, line) in [("", 3), ("Hash: SHA512\n", 4)] {
+            let text = sign(VALID).replace("Hash: SHA512\n\n", header);
+            assert_eq!(
+                check(&text),
+                [
+                    Problem::FieldBeforeSignedText { line },
+                    Problem::Missing("Contact"),
+                    Problem::Missing("Expires"),
+                    Problem::Signed
+                ],
+                "{text}"
+            );
+        }
+        let text = sign(VALID).replace("SHA512\n", "SHA512\ncontact: tel:1\n");
+        assert_eq!(
+            check(&text),
+            [Problem::FieldBeforeSignedText { line: 3 }, Problem::Signed]
+        );
     }
 }

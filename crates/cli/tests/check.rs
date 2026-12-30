@@ -251,6 +251,32 @@ fn a_draft_next_to_the_finished_file_is_a_warning() {
 }
 
 #[test]
+fn many_problems_of_a_file_are_counted() {
+    let project = Project::new();
+    let valid = project.read(".well-known/security.txt");
+    let bad = format!("{valid}{}", "x\n".repeat(30_000));
+    project.write(".well-known/security.txt", &bad);
+    project.write("security.txt", &bad);
+    let args = ["--answers", &answers("paid-eu-partial.toml"), "--force"];
+    let more = "and 29990 more problems\n";
+    let gap = stdout(&project.run(&args));
+    assert!(
+        gap.contains(&format!("\n      .well-known/security.txt: {more}")),
+        "{gap}"
+    );
+    assert_eq!(gap.matches(more).count(), 2);
+    assert!(project.read("CRA-READINESS.md").len() < 100_000);
+    project.write("static/.well-known/security.txt", &valid);
+    let met = stdout(&project.run(&args));
+    assert!(
+        met.contains(&format!("\n      warning: security.txt: {more}")),
+        "{met}"
+    );
+    assert_eq!(met.matches(more).count(), 2);
+    assert!(project.read("CRA-READINESS.md").len() < 100_000);
+}
+
+#[test]
 fn a_problem_names_its_file_once() {
     let project = Project::new();
     project.write(
